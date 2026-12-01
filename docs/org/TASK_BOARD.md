@@ -31,10 +31,10 @@ Wave 1 tasks are mutually independent by file ownership. Migrations: only E1 may
 | G1 | G Audit | Adversarial security/privacy audit of DB, RLS, functions, Worker, dispatcher, site islands | audit-G1 | `audit/security` | docs/audit/AUDIT-SECURITY.md, audit/repro/security/** | – | IN_PROGRESS |
 | G2 | G Audit | Adversarial logic audit of business rules (eligibility, publishing, expiry, /go, outbox, sponsorship, metrics) | audit-G2 | `audit/logic` | docs/audit/AUDIT-LOGIC.md, audit/repro/logic/** | – | IN_PROGRESS |
 | H1 | H QA | Independent browser tests: journeys, states, 360px/320px, a11y (axe), page weight | qa-H1 | `test/H1-e2e` | tests/e2e/**, playwright config, test fixtures, package.json scripts/devDeps | – | IN_PROGRESS |
-| D1 | D Platform | Clear npm audit (Astro major upgrade), pin Actions, Dependabot, CI e2e job slot | platform-D1 | `feature/platform-hardening` | apps/site/package.json, package-lock.json, .github/** | – | IN_PROGRESS |
+| D1 | D Platform | Clear npm audit (Astro major upgrade), pin Actions, Dependabot, CI e2e job slot | platform-D1 | `feature/platform-hardening` | apps/site/package.json, package-lock.json, .github/** | – | INTEGRATED (d55286e..7f9fe0c) |
 | E1 | E Data | Opportunity source registry, check cadence, duplicate-candidate detection (deterministic, no AI) | data-E1 | `feature/source-registry` | db/migrations/0006_*, db/test/40_*, docs/13-sources.md, scripts/db-test.sh (append only) | – | IN_PROGRESS |
 | B1 | B Research | Competitors, vendor limits/pricing/terms verification, source landscape across disciplines | research-B1 | `research/market` | docs/research/** | – | IN_PROGRESS |
-| C1 | C Design | Design reference board, IA/sitemap, journeys, component inventory (no final visuals) | design-C1 | `design/research` | docs/design/** | – | IN_PROGRESS |
+| C1 | C Design | Design reference board, IA/sitemap, journeys, component inventory (no final visuals) | design-C1 | `design/research` | docs/design/** | – | INTEGRATED (51aff13; refs graded S/U — no page actually viewed) |
 | I* | I Remediation | Fix verified wave-1 findings, one branch per finding | – | `fix/GB-F-nnn` | per finding | G1, G2 | READY (waits) |
 | J1 | J Integration | Merge wave-1 branches, run full gates, record evidence | orchestrator | integration | – | all wave 1 | READY (waits) |
 | F1 | F Growth | SEO foundations (sitemap.xml, canonical, JSON-LD, OG) | – | `feature/seo` | apps/site (non-visual) | D1 | READY (wave 2) |
