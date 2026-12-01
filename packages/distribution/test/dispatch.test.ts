@@ -60,3 +60,15 @@ test('D-07 a "skip:" render outcome is skipped without retry or failure count', 
   const r = await dispatchOnce(d);
   assert.equal(r.failed, 0); assert.match(String(completed[0][2]), /^SKIPPED skip:/);
 });
+
+test('D-08 a row cancelled after it was claimed (account deleted, consent withdrawn) is not handed to the provider', async () => {
+  const { d, sentTo, completed, logs } = deps({ email: [row(1, 'P1'), row(2, 'P1', 'b@c.co')] }, { handoff: async (id) => id !== 1 });
+  const r = await dispatchOnce(d);
+  assert.deepEqual(sentTo, ['b@c.co']); assert.equal(r.sent, 1);
+  assert.deepEqual(completed.map((c) => c[0]), [2]);            // the cancelled row is left as the database set it
+  assert.ok(logs.includes('cancelled_before_send'));
+});
+test('D-09 without a handoff dependency the dispatcher behaves as before', async () => {
+  const { d, sentTo } = deps({ email: [row(1, 'P1')] });
+  await dispatchOnce(d); assert.equal(sentTo.length, 1);
+});
