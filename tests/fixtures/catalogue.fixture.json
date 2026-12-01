@@ -1,0 +1,527 @@
+[
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000001",
+      "programme_slug": "fixture-open-scholarship",
+      "programme_name": "Fixture Undergraduate Scholarship (TEST)",
+      "type": "scholarship",
+      "disciplines": [
+        "engineering",
+        "sciences"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": "Annual tuition award of ₦500,000 (fictional).",
+      "funding_level": "full",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "200L",
+        "300L"
+      ],
+      "eligible_states": [
+        "LA",
+        "OG"
+      ],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-open-scholarship.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 101,
+      "eligibility": {
+        "rule": {
+          "all": []
+        },
+        "verified": false,
+        "source_conflict": false,
+        "version": 1
+      },
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [
+        {
+          "field": "deadline",
+          "url": "https://fixture-open-scholarship.example.org/programme",
+          "quote": "Applications close on the date shown (fictional quote).",
+          "retrieved_at": "2026-11-28T10:00:00Z"
+        }
+      ],
+      "_fixture": {
+        "deadline_days": 20,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "8eca21bf6cb3e6becf5da3ffb082779494662f7a4f234654d3bceb7a84256025"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000002",
+      "programme_slug": "fixture-closing-today",
+      "programme_name": "Fixture Closing Today Award (TEST)",
+      "type": "award",
+      "disciplines": [
+        "general"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": "US$5,000 prize (fictional).",
+      "funding_level": "partial",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "any"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-closing-today.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 102,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 0,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "d5f32efc7e50d265d8b806231b22cde62c1bc3dcaf5f320ec46789402a049f5a"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000003",
+      "programme_slug": "fixture-closing-tomorrow",
+      "programme_name": "Fixture Closing Tomorrow Internship (TEST)",
+      "type": "internship",
+      "disciplines": [
+        "business"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": null,
+      "funding_level": "none",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "300L",
+        "400L"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-closing-tomorrow.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 103,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 1,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "69e3cd6dfb126a14012d27f07a7f448aa1232ba5fadbeac1e2aa4165e3a8605d"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000004",
+      "programme_slug": "fixture-closing-in-three-days",
+      "programme_name": "Fixture Three Day Fellowship (TEST)",
+      "type": "fellowship",
+      "disciplines": [
+        "health"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": "₦25,000 monthly stipend (fictional).",
+      "funding_level": "full",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "graduate"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-closing-in-three-days.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 104,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 3,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "ccfddb18e40a60b32069e611ff30a2dccd92f87195e92a1ace8b5a1454a281d3"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000005",
+      "programme_slug": "fixture-rolling-training",
+      "programme_name": "Fixture Rolling Training (TEST)",
+      "type": "training",
+      "disciplines": [
+        "computing"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": true,
+      "opens_at": null,
+      "benefit": "Free online course.",
+      "funding_level": null,
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "any"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-rolling-training.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 105,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": null,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "3f12fdbffa5066a37b4c162053ed2d6acaa1848acc9894e738c45fd97e046e16"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000006",
+      "programme_slug": "fixture-closed-grant",
+      "programme_name": "Fixture Closed Research Grant (TEST)",
+      "type": "grant",
+      "disciplines": [
+        "sciences"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": "US$5,000 research grant (fictional).",
+      "funding_level": "full",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "masters",
+        "phd"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-closed-grant.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "closed",
+      "version_id": 106,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": -10,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "5c8a893b771fdf6dfeeb27a1fe12c33158a8b50d047bb6a27c19efd86d4b9c51"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000007",
+      "programme_slug": "fixture-fee-competition",
+      "programme_name": "Fixture Fee Charging Competition (TEST)",
+      "type": "competition",
+      "disciplines": [
+        "arts"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": null,
+      "funding_level": null,
+      "fee_required": true,
+      "fee_note": "₦5,000 entry fee, stated on the organiser page (TEST)",
+      "levels": [
+        "any"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-fee-competition.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 107,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 10,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "a7a8b80895be13c8b6e936296f8df620a5e2c074dcd20530c124d2fe63ab5792"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000008",
+      "programme_slug": "fixture-organic-listing",
+      "programme_name": "Fixture Organic Listing With No Sponsor (TEST)",
+      "type": "bootcamp",
+      "disciplines": [
+        "computing"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": null,
+      "funding_level": null,
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "100L",
+        "200L"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-organic-listing.example.org/programme",
+      "apply_url": "https://apply.fixture-organic-listing.example.org/form",
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 108,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 14,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "1f6afe9adfeba81a583217f3110feeaa5feb9c08486ac2d75dde08e91768892f"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000009",
+      "programme_slug": "fixture-multi-everything",
+      "programme_name": "Fixture Multi Discipline Hackathon (TEST)",
+      "type": "hackathon",
+      "disciplines": [
+        "computing",
+        "engineering",
+        "business",
+        "arts",
+        "health"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": "Prizes of ₦1,000,000 and US$2,000 (fictional).",
+      "funding_level": "partial",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "100L",
+        "200L",
+        "300L",
+        "400L",
+        "500L",
+        "graduate"
+      ],
+      "eligible_states": [
+        "LA",
+        "AB",
+        "KN"
+      ],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-multi-everything.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 109,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 6,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "996327536d8f087438d8f7bcc8ed074bdc0a4d0844a0cec677d9911db31b659c"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000010",
+      "programme_slug": "fixture-long-title",
+      "programme_name": "Fixture Extraordinarily Long Titled International Postgraduate Research Fellowship For Emerging Scholars In Sub-Saharan African Universities Across Engineering Medicine And Agriculture (TEST)",
+      "type": "fellowship",
+      "disciplines": [
+        "engineering",
+        "health",
+        "agriculture"
+      ],
+      "summary": "[TEST FIXTURE] A deliberately long summary to test wrapping on a 320 pixel screen: Averyveryveryverylongunbrokenword and then some more ordinary words so it runs over several lines.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": null,
+      "funding_level": "full",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-long-title.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 110,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 30,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "1f5a8870ae021d691c112098f32837dc5143a5cf79e895a45af47b57453f7a1d"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000011",
+      "programme_slug": "fixture-no-deadline",
+      "programme_name": "Fixture Deadline Not Announced Exchange (TEST)",
+      "type": "exchange",
+      "disciplines": [
+        "general"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": null,
+      "funding_level": null,
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-no-deadline.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 111,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": null,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "f17ec814befe29a0634f9186d906a34225a7633243728c656a2b6e1edb63f5f4"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000012",
+      "programme_slug": "fixture-usd-conference",
+      "programme_name": "Fixture USD Conference Travel Grant (TEST)",
+      "type": "conference",
+      "disciplines": [
+        "sciences"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": "US$1,200 travel support (fictional).",
+      "funding_level": "partial",
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "graduate"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-usd-conference.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "published",
+      "version_id": 112,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "_fixture": {
+        "deadline_days": 45,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "45ed20563c437d07a7c293cf5f7e3884ede5cbe6a570776333cde6b09f84d040"
+  }
+]
