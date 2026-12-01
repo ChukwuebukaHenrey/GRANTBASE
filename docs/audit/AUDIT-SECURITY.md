@@ -369,3 +369,89 @@ Shown by `sec00_sound_controls.sql` (all lines `secure`) unless noted.
 - **Supabase default privileges:** checked only by reasoning (SEC-03 residual).
 - **Penetration testing:** none of the deployed site was attempted (none exists).
 - **Dependency vulnerabilities:** `npm audit` was not run (no network policy for advisories); recommend Dependabot plus `npm audit --omit=dev` in CI.
+
+---
+
+## 0006 source registry (cycle-1 audit of new code, G1b)
+
+- **Scope:** `db/migrations/0006_sources.sql`, `db/test/40_sources.sql` and `docs/13-sources.md` at `aaf5f05` (written by team E1).
+- **Reproduction:** `audit/repro/security/sec20_source_registry.sql` and `sec20_source_hosts.mjs`. Both run through `run.sh`, which loads every migration including 0006:
+
+  ```bash
+  REPRO_DB=gb_audit_g1b PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres SKIP_SITE_BUILD=1 bash audit/repro/security/run.sh
+  ```
+
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SEC-20 | Medium | CONFIRMED | The GB037 aggregator-evidence guard can be bypassed through host-matching gaps: a `www`-registered source, a trailing dot, the SEC-02 userinfo and backslash forms, or a port or subdomain on non-aggregator secondaries; the publish-time backstop shares the same matcher |
+| SEC-21 | Low | CONFIRMED | An editor can lift GB037 by reclassifying the aggregator as a primary `portal` (docs say "nobody can override it") |
+| SEC-22 | Low | CONFIRMED | An editor can register an "aggregator" on a public suffix (`https://edu.ng`), which blocks evidence and every republish for that whole suffix |
+| SEC-23 | Low | CONFIRMED | Append-only `source_check.checked_by` (and `source.created_by`, `permission_checked_by`) reference `auth.users` with no ON DELETE, so a former staff member's account cannot be deleted |
+
+### SEC-20 · GB037 can be bypassed through host-matching gaps
+- **Severity:** Medium
+- **Requirement:** docs/13 §"Aggregators are leads, not evidence": the whole host and its subdomains for aggregators; "anything under the registered URL" for other secondary sources; enforced at evidence write and at publish.
+- **Evidence:**
+  - `0006_sources.sql:169-176` (`app.is_secondary_url`) matches `app.url_host(s.url) = any(app.host_suffixes(app.url_host(p_url)))`.
+  - `host_suffixes` (`:17-19`) yields the host and its *parents* only. So a source registered as `https://www.agg/` covers neither `agg` nor `blog.agg`, and a trailing-dot host `agg.` yields `{agg., …}`.
+  - `url_host` is the SEC-02 regex: it stops at `:` (userinfo) and keeps `\`.
+  - Non-aggregator secondaries need a case-insensitive *string prefix* of the registered URL, so a port, a missing or different `www`, or `m.` all escape.
+  - `cycle_evidence.url` is checked only against `^https://` (`0001:98`), so all of these forms can be stored.
+- **Reproduction:** `sec20_source_registry.sql`, as editor1.
+  - Controls are refused with GB037: plain host, uppercase, subdomain, `:443`, `www.` host, registered social path.
+  - These are accepted: `https://opportunitydesk.example/…` and `https://blog.opportunitydesk.example/…` (source registered as `https://www.opportunitydesk.example/`), `https://scholarsagg.example./…`, `https://example.org:x@scholarsagg.example/…`, `https://scholarsagg.example\.example.org/…`, `https://facebook.com/oppsng/…`, `https://m.facebook.com/oppsng/…` and `https://www.facebook.com:443/oppsng/…`.
+  - `publish_cycle` then succeeds, with 8 secondary-source evidence rows (the backstop `guard_publish_evidence`, `:189-197`, uses the same function).
+  - `sec20_source_hosts.mjs` shows the browser host for each is the aggregator.
+- **Root cause:** a string-suffix comparison on a non-canonical host extracted by a permissive regex, with no canonicalisation of either side. The www-registered case is likely to happen by accident: editors paste the address bar.
+- **Impact:** facts sourced from aggregators (which are often stale or copied, and sometimes scam-adjacent) are published as "quoted from the official page"; the provenance promise on `/p/{slug}` breaks.
+- **Fixes:**
+  1. **(Recommended)** Canonicalise once, in a shared `app.canonical_host(url)` that applies to evidence URLs, source URLs and apply links (and also fixes SEC-02): reject `@`, `\`, whitespace and a trailing dot; strip the port; lowercase. Add strict URL check constraints on `cycle_evidence.url`, as already done for `source.url` (`0006:83`).
+  2. Store `source.host` normalised with a leading `www.` stripped, and match aggregators on `canonical evidence host = host or ends with '.' || host`, so `www.agg`, `agg` and `blog.agg` are all covered.
+  3. For non-aggregator secondaries, compare the canonical host (ignoring `www.` and `m.`) plus the path prefix, not the raw string prefix.
+- **Acceptance test:** every "accepted" URL in `sec20` raises GB037 (or fails the URL check), and the controls still raise.
+- **Residual risk:** aggregators not yet in the registry are not caught at all (by design: the registry is opt-in).
+
+### SEC-21 · An editor lifts GB037 by reclassifying the source
+- **Severity:** Low (audited, deliberate act)
+- **Evidence:** `0006:360` (`staff_rw`) and `0006:368-369` grant editors UPDATE on `kind` and `is_primary`. The constraints only forbid `aggregator` with `is_primary`. docs/13 says "Nobody can override it, admins included."
+- **Reproduction:** `sec20` (SEC-21 block). editor2 sets the aggregator to `kind='portal', is_primary=true`, quotes it and publishes. Only `admin_event` records the reclassification.
+- **Fixes:**
+  1. **(Recommended)** Make `kind`, `is_primary` and `url` admin-only after insert (column grant plus a trigger raising GB020 for non-admins), or allow changes only while no `cycle_evidence` row matches the source.
+  2. Alternatively, keep an immutable `was_aggregator` flag and keep blocking such sources.
+- **Acceptance test:** an editor's UPDATE of `kind` or `is_primary` on an aggregator raises. An admin's is audited.
+
+### SEC-22 · Aggregator registered on a public suffix blocks a whole suffix
+- **Severity:** Low (availability; editor-only)
+- **Evidence:**
+  - The source URL regex (`0006:83`) accepts `https://edu.ng`.
+  - `host_suffixes('unilag.edu.ng')` contains `edu.ng`, so every `*.edu.ng` (and likewise `gov.ng`, `com.ng`, `org.ng`, `co.uk`, …) evidence URL becomes "secondary".
+  - Because of the publish backstop, every *re*publish of an existing listing that quotes such a page fails as well. This includes deadline corrections, which are the safety path for savers.
+- **Reproduction:** `sec20` (SEC-22 block). An editor inserts the `https://edu.ng` aggregator; publishing a listing that quotes `https://unilag.edu.ng/scholarships` then fails with GB037.
+- **Fixes:**
+  1. **(Recommended)** Reject sources whose host is a public suffix: keep a small list for the markets served (`ng`, `com.ng`, `edu.ng`, `gov.ng`, `org.ng`, `sch.ng`, `co.uk`, `ac.uk` …), or require at least one label beyond a known suffix.
+  2. Make aggregator registration admin-only.
+- **Acceptance test:** inserting `https://edu.ng` or `https://gov.ng` raises a check violation.
+
+### SEC-23 · Append-only check log blocks deletion of staff accounts
+- **Severity:** Low (privacy / NDPA erasure for former staff)
+- **Evidence:** `0006:111` (`source_check.checked_by`), `:100` (`source.created_by`) and `:95` (`permission_checked_by`) all reference `auth.users(id)` with no `ON DELETE` action. `source_check` is append-only (`:164-165`), so the reference can never be nulled.
+- **Reproduction:** `sec20` (SEC-23 block). A fresh editor whose only footprint is one `record_source_check` calls `delete_me()`, which fails with a foreign-key violation on `source_check_checked_by_fkey`. The same will happen when an admin deletes the auth user.
+- **Context:** `publication_version.approved_by` (0001) has the same property for publishers. Keeping approver identity may be intended as audit evidence, but then it should be a documented, legal-reviewed retention, not an accident.
+- **Fixes:**
+  1. **(Recommended)** Point staff references at a pseudonymous `public.staff_identity(id)` row that is never deleted: keep the uuid, drop the email on departure.
+  2. Alternatively, use `on delete set null` and let the append-only trigger allow exactly that column change.
+  3. Record the retention decision in docs/legal.
+- **Acceptance test:** deleting a former editor's auth user succeeds, and their check-log rows remain with a pseudonymous or null `checked_by`.
+
+### 0006: checked and found SOUND
+Shown in `sec20` (all lines `secure`) and by reading the code.
+
+- **Access:** anon cannot read `source` or `source_check`. Signed-in non-staff see no rows (RLS), cannot insert sources, and get GB020 from `sources_due`, `duplicate_candidates` and `record_source_check`. `duplicate_candidates` exposes draft titles only to staff (acceptable).
+- **Append-only log:** `source_check` cannot be written directly by staff (SELECT-only grant). UPDATE, DELETE and TRUNCATE are blocked by trigger, even for the owner. Sources have no DELETE grant.
+- **Check bookkeeping:**
+  - Editors cannot write `last_checked_at`, `next_check_due`, `created_by`, `created_at` or the permission stamps (column grants, and the trigger overwrites the stamps).
+  - `next_check_due` is recomputed on every write: `created_at` if the source was never checked, otherwise `last_checked_at + check_every_days`. A change to the interval is honoured.
+  - `record_source_check` locks the row (`for update`), validates the outcome, permission and active flag, and stamps `checked_by` from `auth.uid()`.
+- **Functions:** every SECURITY DEFINER function in 0006 pins `search_path = public, pg_temp`, checks `is_staff()` first, and takes no caller identity as an argument. All new `app.*` helpers are revoked from PUBLIC; only `app.title_tokens` is granted to authenticated, which is needed for the GIN index expression and is immutable and harmless. 0006 does **not** fix SEC-03 (`app.set_status` etc. are still PUBLIC).
+- **Source URL check** (`:83`): https only, strict hostname charset, so no userinfo, backslash or whitespace in the host; uniqueness is case-insensitive.
+- **Existing publish rules unchanged:** `publish_cycle`, `cycle_snapshot` and `v_public_cycle` are untouched. The new `cycle.source_id` is not in the snapshot. The `publication_version` trigger only adds a refusal.
