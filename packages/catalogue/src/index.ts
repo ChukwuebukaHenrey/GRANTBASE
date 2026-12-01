@@ -109,26 +109,39 @@ export interface PublicDoc {
 export interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
   closing?: 'week' | 'month'; noFee?: boolean; includeClosed?: boolean; sort?: 'deadline' | 'recent' }
 
-/** Filter + sort used by /browse. Closed items are hidden unless asked for; rolling items sort after dated ones. */
-export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
-  const now = Date.parse(nowIso);
+/** The facts a filter looks at. Shared by browse() (build time) and the Discover page script (data attributes on each card),
+ *  so the client filter cannot drift from the tested rule (docs/CANONICAL_SPEC "browse page must mirror browse"). */
+export interface FilterFacts { type: string; disciplines: string[]; levels: string[]; states: string[]; deadline: string | null; fee: boolean }
+
+/** One listing against the filters. Empty levels/states never exclude (docs/08); "closing" needs a dated deadline. */
+export function matchesFilters(f: FilterFacts, q: BrowseQuery, nowIso: string): boolean {
+  if (q.type && f.type !== q.type) return false;
+  if (q.discipline && !f.disciplines.includes(q.discipline) && !f.disciplines.includes('general')) return false;
+  if (q.level && f.levels.length > 0 && !f.levels.includes(q.level) && !f.levels.includes('any')) return false;
+  if (q.state && f.states.length > 0 && !f.states.includes(q.state)) return false;
+  if (q.noFee && f.fee) return false;
   const horizon = q.closing === 'week' ? 7 : q.closing === 'month' ? 31 : Infinity;
-  const out = docs.filter((d) => {
-    if (!q.includeClosed && d.status !== 'published') return false;
-    if (q.type && d.type !== q.type) return false;
-    if (q.discipline && !d.disciplines.includes(q.discipline) && !d.disciplines.includes('general')) return false;
-    if (q.level && d.levels.length > 0 && !d.levels.includes(q.level) && !d.levels.includes('any')) return false;
-    if (q.state && d.eligible_states.length > 0 && !d.eligible_states.includes(q.state)) return false;
-    if (q.noFee && d.fee_required) return false;
-    if (horizon !== Infinity) {
-      if (!d.deadline_at) return false;
-      const days = (Date.parse(d.deadline_at) - now) / 86_400_000;
-      if (days < 0 || days > horizon) return false;
-    }
-    return true;
-  });
-  const dl = (d: PublicDoc) => (d.deadline_at ? Date.parse(d.deadline_at) : Number.MAX_SAFE_INTEGER);
-  return out.sort(q.sort === 'recent' ? (a, b) => b.version_id - a.version_id : (a, b) => dl(a) - dl(b) || a.programme_name.localeCompare(b.programme_name));
+  if (horizon !== Infinity) {
+    if (!f.deadline) return false;
+    const days = (Date.parse(f.deadline) - Date.parse(nowIso)) / 86_400_000;
+    if (days < 0 || days > horizon) return false;
+  }
+  return true;
+}
+
+/** Sort used by Discover: deadline soonest first with undated last, or newest version first for `recent`. */
+export function compareListings(sort: BrowseQuery['sort'], a: { deadline: string | null; version: number; name: string }, b: { deadline: string | null; version: number; name: string }): number {
+  if (sort === 'recent') return b.version - a.version;
+  const dl = (x: { deadline: string | null }) => (x.deadline ? Date.parse(x.deadline) : Number.MAX_SAFE_INTEGER);
+  return dl(a) - dl(b) || a.name.localeCompare(b.name);
+}
+
+/** Filter + sort used by /discover. Closed items are hidden unless asked for; rolling items sort after dated ones. */
+export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
+  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: d.deadline_at, fee: d.fee_required });
+  const key = (d: PublicDoc) => ({ deadline: d.deadline_at, version: d.version_id, name: d.programme_name });
+  return docs.filter((d) => (q.includeClosed || d.status === 'published') && matchesFilters(facts(d), q, nowIso))
+    .sort((a, b) => compareListings(q.sort, key(a), key(b)));
 }
 
 /** Display labels for opportunity types. Keys must equal opp_type codes in the seed migration (test C-TAX). */

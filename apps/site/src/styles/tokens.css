@@ -71,7 +71,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font-family: var(--font-body); font-size: var(--text-base); color: var(--color-text); background: var(--color-canvas);
-  line-height: 1.5; overflow-wrap: anywhere; }
+  line-height: 1.5; overflow-wrap: break-word; }
 @media (min-width: 1200px) { body { font-size: 1.0625rem; } }
 h1, h2, h3, h4 { font-family: var(--font-heading); color: var(--color-text); letter-spacing: -0.02em; line-height: 1.15; margin: 0 0 var(--space-3); text-wrap: balance; }
 h1 { font-size: var(--text-xl); font-weight: 600; }
@@ -116,6 +116,7 @@ table { border-collapse: collapse; }
 .btn.secondary { background: transparent; color: var(--ink); border-color: var(--ink); }
 .btn.secondary:hover { background: var(--ivory); }
 .btn.danger { background: var(--color-danger); border-color: var(--color-danger); color: var(--white); }
+.search-row .btn { flex: none; white-space: nowrap; }
 .btn.small { min-height: var(--tap-min); padding: 0 var(--space-4); font-size: var(--text-sm); }
 .btn[disabled], .btn[aria-disabled=true] { opacity: 0.55; cursor: not-allowed; transform: none; }
 .btn[aria-busy=true] { cursor: progress; }

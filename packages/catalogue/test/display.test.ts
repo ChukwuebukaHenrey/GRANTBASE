@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { levelsText, statesText, closedNotice, listingJsonLd, homeSelection, placementsFor, deadlineText, isOpen, NOT_SPECIFIED } from '../src/display.ts';
-import type { PublicDoc } from '../src/index.ts';
+import { parseDiscover, discoverQuery, appliedFilterCount, matchesQuery, filterOptions } from '../src/display.ts';
+import { browse, matchesFilters, type PublicDoc } from '../src/index.ts';
 
 const doc = (o: Partial<PublicDoc>): PublicDoc => ({ cycle_id: 'c', programme_slug: 's', programme_name: 'N', type: 'scholarship', disciplines: ['engineering'],
   summary: 'x', org_name: null, label: '2027 intake', deadline_at: null, rolling: false, opens_at: null, benefit: null, funding_level: null, fee_required: false,
@@ -56,4 +57,34 @@ test('placements resolve only active slots on open listings', () => {
     { placement_id: '3', cycle_id: 'a', slot: 'home_featured', starts_at: '2027-02-01T00:00:00Z', ends_at: '2027-03-01T00:00:00Z' }];
   assert.deepEqual(placementsFor('browse_inline', pl, docs, now).map((d) => d.cycle_id), ['a']);
   assert.deepEqual(placementsFor('home_featured', pl, docs, now), []);
+});
+
+test('QA-05/QA-08 Discover URL state round-trips q and sort; unknown values are dropped', () => {
+  const s = parseDiscover(new URLSearchParams('q=engineering+scholarship&type=scholarship&closing=week&nofee=1&sort=recent'));
+  assert.equal(s.q, 'engineering scholarship'); assert.equal(s.sort, 'recent'); assert.equal(s.nofee, true);
+  assert.equal(discoverQuery(s), '?q=engineering+scholarship&type=scholarship&closing=week&nofee=1&sort=recent');
+  assert.equal(parseDiscover(new URLSearchParams('closing=year&sort=x')).closing, '');
+  assert.equal(discoverQuery(parseDiscover(new URLSearchParams(''))), '');
+  assert.equal(appliedFilterCount(s), 3);
+});
+
+test('local search needs every word and ignores accents and case', () => {
+  assert.ok(matchesQuery('SIWES / industrial training Lagos', 'siwes lagos'));
+  assert.ok(!matchesQuery('SIWES / industrial training Ogun', 'siwes lagos'));
+  assert.ok(matchesQuery('Café Law', 'cafe'));
+  assert.ok(matchesQuery('anything', '   '));
+});
+
+test('client filter predicate is the same rule browse() uses; options come from live data (QA-06)', () => {
+  const now = '2027-01-01T00:00:00Z';
+  const docs = [doc({ cycle_id: 'a', deadline_at: '2027-01-05T22:59:00Z', levels: ['300L'] }), doc({ cycle_id: 'c', deadline_at: '2027-03-01T00:00:00Z', fee_required: true }),
+    doc({ cycle_id: 'd', rolling: true, disciplines: ['general'], type: 'grant' }), doc({ cycle_id: 'e', deadline_at: '2027-01-03T00:00:00Z', eligible_states: ['IM'], disciplines: ['law'] })];
+  const qs = [{}, { closing: 'week' as const }, { level: '200L' }, { discipline: 'engineering', noFee: true }, { type: 'grant' }];
+  for (const q of qs) {
+    const viaPredicate = docs.filter((d) => matchesFilters({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states,
+      deadline: d.deadline_at, fee: d.fee_required }, q, now)).map((d) => d.cycle_id).sort();
+    assert.deepEqual(browse(docs, q, now).map((d) => d.cycle_id).sort(), viaPredicate);
+  }
+  assert.deepEqual(filterOptions(docs).levels, ['300L']);
+  assert.deepEqual(filterOptions(docs).disciplines, ['law', 'engineering']);   // taxonomy order
 });

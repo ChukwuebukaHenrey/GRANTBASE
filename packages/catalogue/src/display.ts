@@ -18,7 +18,31 @@ export const STATE_LABEL: Record<string, string> = {
   ON: 'Ondo', OS: 'Osun', OY: 'Oyo', PL: 'Plateau', RI: 'Rivers', SO: 'Sokoto', TA: 'Taraba', YO: 'Yobe', ZA: 'Zamfara',
 };
 
-export const NOT_SPECIFIED = 'Not specified by the organiser';
+export const DISCIPLINE_LABEL: Record<string, string> = {
+  general: 'Open to all disciplines', medicine_health: 'Medicine and health', law: 'Law and legal studies', engineering: 'Engineering',
+  computing: 'Software and computing', ai_data: 'AI and data science', web3: 'Web3 and blockchain', business: 'Business, finance and entrepreneurship',
+  agriculture: 'Agriculture and food', sciences: 'Natural sciences', environment: 'Environment and climate', education: 'Education',
+  social_sciences: 'Social sciences and policy', arts_design: 'Arts, design and media', humanities: 'Humanities and languages',
+  development: 'Social impact and development', vocational: 'Vocational trades and artisans',
+};
+
+/** Filter options built only from values present in live listings (docs/05 S2, QA-06), in taxonomy order. */
+export function filterOptions(docs: PublicDoc[]): { types: string[]; disciplines: string[]; levels: string[] } {
+  const order = (map: Record<string, string>) => (a: string, b: string) => {
+    const keys = Object.keys(map); const ia = keys.indexOf(a), ib = keys.indexOf(b);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
+  };
+  const types = [...new Set(docs.map((d) => d.type))];
+  const disciplines = [...new Set(docs.flatMap((d) => d.disciplines))].filter((d) => d !== 'general').sort(order(DISCIPLINE_LABEL));
+  const levels = [...new Set(docs.flatMap((d) => d.levels))].filter((l) => l !== 'any').sort(order(LEVEL_LABEL));
+  return { types, disciplines, levels };
+}
+
+export const disciplineLabel = (code: string) => label(DISCIPLINE_LABEL, code);
+export const levelLabel = (code: string) => label(LEVEL_LABEL, code);
+export const stateLabel = (code: string) => label(STATE_LABEL, code);
+
+export const NOT_SPECIFIED ='Not specified by the organiser';
 
 export const FUNDING_LABEL: Record<string, string> = { full: 'Fully funded', partial: 'Partly funded', none: 'No funding' };
 
@@ -123,3 +147,38 @@ export const HOME_CATEGORIES = [
   { type: 'internship', title: 'Internships', hint: 'Early-career experience' },
   { type: 'fellowship', title: 'Fellowships', hint: 'Research and development' },
 ] as const;
+
+// ---------------------------------------------------------------- Discover URL state (docs/05 S2; ADR-40)
+export function normaliseText(s: string): string {
+  return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+/** Simple local search: every word of the query must appear in the listing text. Never broadens to "any word". */
+export function matchesQuery(haystack: string, q: string): boolean {
+  const words = normaliseText(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const text = normaliseText(haystack);
+  return words.every((w) => text.includes(w));
+}
+
+export interface DiscoverState { q: string; type: string; discipline: string; level: string; closing: '' | 'week' | 'month'; nofee: boolean; sort: 'deadline' | 'recent' }
+
+/** Reads /discover?q=&type=&discipline=&level=&closing=&nofee=1&sort=recent. Unknown values are dropped, never guessed. */
+export function parseDiscover(params: URLSearchParams): DiscoverState {
+  const closing = params.get('closing');
+  return { q: (params.get('q') ?? '').trim().slice(0, 200), type: params.get('type') ?? '', discipline: params.get('discipline') ?? '',
+    level: params.get('level') ?? '', closing: closing === 'week' || closing === 'month' ? closing : '',
+    nofee: params.get('nofee') === '1', sort: params.get('sort') === 'recent' ? 'recent' : 'deadline' };
+}
+/** The shareable query string for a state (defaults omitted, stable key order). */
+export function discoverQuery(s: DiscoverState): string {
+  const p = new URLSearchParams();
+  if (s.q) p.set('q', s.q);
+  for (const k of ['type', 'discipline', 'level', 'closing'] as const) if (s[k]) p.set(k, s[k]);
+  if (s.nofee) p.set('nofee', '1');
+  if (s.sort === 'recent') p.set('sort', 'recent');
+  const str = p.toString();
+  return str ? `?${str}` : '';
+}
+/** Number of filters applied (shown on the mobile Filters button). Search text and sort are not filters. */
+export function appliedFilterCount(s: DiscoverState): number {
+  return [s.type, s.discipline, s.level, s.closing].filter(Boolean).length + (s.nofee ? 1 : 0);
+}

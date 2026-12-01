@@ -26,7 +26,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
     <form action="/discover" method="get" role="search" class="hero-search">
       <label for="q">Search opportunities</label>
       <div class="search-row">
-        <input id="q" name="q" type="search" placeholder="Try “engineering scholarship” or “SIWES Lagos”" autocomplete="off" />
+        <input id="q" name="q" type="search" placeholder="e.g. engineering scholarship" autocomplete="off" />
         <button class="btn" type="submit">Search</button>
       </div>
     </form>
@@ -99,7 +99,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   @media (min-width: 810px) { .hero { padding: var(--space-8) var(--space-8) var(--space-8); margin-top: var(--space-6); } }
   .hero-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 14px; border-radius: var(--radius-pill); background: var(--white); font-size: var(--text-sm); margin: 0 0 var(--space-4); }
   .hero-pill::before, .hero-pill::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); }
-  .hero h1 { font-size: var(--text-display); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; max-width: 16ch; margin: 0 auto var(--space-4); }
+  .hero h1 { font-size: var(--text-display); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; max-width: 19ch; margin: 0 auto var(--space-4); }
   .hero-sub { max-width: 38rem; margin: 0 auto var(--space-6); color: var(--muted); font-size: 1.0625rem; line-height: 1.6; }
   .hl { display: inline-block; padding: 0 8px; border-radius: 10px; color: var(--ink); line-height: 1.5; }
   .hl.clay { background: var(--clay); } .hl.white { background: var(--white); } .hl.ink { background: var(--ink); color: var(--white); }
@@ -117,7 +117,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   .tile { position: relative; display: grid; gap: 2px; min-height: 76px; padding: var(--space-3) 36px var(--space-3) var(--space-3); border-radius: 14px; background: var(--ivory);
     color: var(--ink); text-decoration: none; }
   .tile:hover { background: #ECE9DA; }
-  .tile-title { font-family: var(--font-heading); font-size: 1.0625rem; font-weight: 500; letter-spacing: -0.01em; }
+  .tile-title { font-family: var(--font-heading); font-size: 1rem; font-weight: 500; letter-spacing: -0.01em; }
   @media (min-width: 810px) { .tile-title { font-size: 1.3rem; } }
   .tile-hint { font-size: var(--text-sm); color: var(--muted); }
   .tile-arrow { position: absolute; top: 14px; right: 12px; }

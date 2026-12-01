@@ -2,7 +2,7 @@
 // Opportunity card (docs/05 Card; design: 18px radius, 9px gap). Renders only; every rule comes from packages/catalogue.
 // The title link covers the whole card; there is no second interactive control inside it.
 import { countdownLabel, countdownTone, formatDeadline } from '../../../../packages/catalogue/src/index.ts';
-import { levelsText, statesText, fundingText, shortDate } from '../../../../packages/catalogue/src/display.ts';
+import { levelsText, statesText, fundingText, shortDate, disciplineLabel, levelLabel, stateLabel } from '../../../../packages/catalogue/src/display.ts';
 import { TYPE_LABEL, type PublicDoc } from '../lib/data';
 interface Props { doc: PublicDoc; now: string; sponsored?: boolean; heading?: 'h2' | 'h3' }
 const { doc, now, sponsored = false, heading = 'h3' } = Astro.props;
@@ -11,7 +11,10 @@ const funding = fundingText(doc.funding_level);
 const states = statesText(doc.eligible_states);
 const levels = doc.levels.length ? levelsText(doc.levels) : null;
 const context = [levels, states].filter(Boolean).join(' · ');
-const search = [doc.programme_name, doc.org_name, doc.summary, TYPE_LABEL[doc.type], doc.disciplines.join(' ')].join(' ').toLowerCase();
+// Text the Discover search matches against (all words must appear); Pagefind adds full-page matches when available.
+const search = [doc.programme_name, doc.org_name, doc.summary, doc.label, doc.benefit, TYPE_LABEL[doc.type], doc.type,
+  ...doc.disciplines.map(disciplineLabel), ...doc.levels.map(levelLabel), ...doc.eligible_states.map(stateLabel)]
+  .filter(Boolean).join(' ').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 ---
 <article class:list={['card', 'opp', { sponsored }]} data-cycle={doc.cycle_id} data-type={doc.type} data-disciplines={doc.disciplines.join(' ')}
   data-levels={doc.levels.join(' ')} data-states={doc.eligible_states.join(' ')} data-deadline={doc.deadline_at ?? ''} data-fee={String(doc.fee_required)}
