@@ -6,8 +6,45 @@ on:
   workflow_dispatch:
 concurrency: { group: deploy-production, cancel-in-progress: false }   # builds queue; never two at once
 permissions: { contents: read }
+# Actions are pinned to full commit SHAs (docs/09-operations.md, supply chain); Dependabot bumps them weekly.
 jobs:
+  # Secrets guard. Before the production environment is configured, every push to main would otherwise fail the
+  # deploy jobs noisily. On `push` we skip with a notice instead; on workflow_dispatch / repository_dispatch someone
+  # asked for a deploy on purpose, so missing secrets fail the run loudly. Secrets cannot be read in `if:`, hence this job.
+  guard:
+    runs-on: ubuntu-24.04
+    environment: production      # the secrets live in this environment, so the guard must read it too
+    permissions: {}
+    outputs:
+      site: ${{ steps.check.outputs.site }}
+      worker: ${{ steps.check.outputs.worker }}
+    steps:
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          missing() { m=""; for v in "$@"; do [ -n "${!v}" ] || m="$m $v"; done; echo "$m"; }
+          site_missing=$(missing CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_KEY)
+          worker_missing=$(missing CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID)
+          for t in site worker; do
+            eval "mm=\$${t}_missing"
+            if [ -z "$mm" ]; then echo "$t=true" >> "$GITHUB_OUTPUT"; continue; fi
+            echo "$t=false" >> "$GITHUB_OUTPUT"
+            if [ "$EVENT" = push ]; then
+              echo "::notice title=Deploy of $t skipped::Missing secrets in the production environment:$mm. Nothing was deployed."
+            else
+              echo "::error title=Cannot deploy $t::Missing secrets in the production environment:$mm"; fail=1
+            fi
+          done
+          [ -z "$fail" ]
   site:
+    needs: guard
+    if: needs.guard.outputs.site == 'true'
     runs-on: ubuntu-24.04
     environment: production
     env:
@@ -18,9 +55,9 @@ jobs:
       PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
       SITE_ORIGIN: https://grantbase.ng
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: "22.18" }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
       - run: npm ci
       - name: Fetch approved catalogue (fails the build, keeping the old site, if checks fail)
         run: node scripts/fetch-catalogue.ts
@@ -32,13 +69,14 @@ jobs:
         run: sleep 30 && node scripts/verify-deploy.ts
         env: { SUPABASE_SERVICE_KEY: "${{ secrets.SUPABASE_SERVICE_KEY }}" }
   worker:
-    if: github.event_name != 'repository_dispatch'
+    needs: guard
+    if: github.event_name != 'repository_dispatch' && needs.guard.outputs.worker == 'true'
     runs-on: ubuntu-24.04
     environment: production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: "22.18" }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
       - run: npm ci
       - run: npx wrangler deploy
         working-directory: apps/worker
