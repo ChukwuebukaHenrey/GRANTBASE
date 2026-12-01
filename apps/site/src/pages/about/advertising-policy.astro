@@ -1,5 +1,7 @@
 ---
+// Renders docs/legal/advertising-policy.md.
 import Base from '../../layouts/Base.astro';
 import { Content } from '../../../../../docs/legal/advertising-policy.md';
 ---
-<Base title="Advertising and editorial independence policy"><article style="max-width:44rem"><Content /></article></Base>
+<Base title="Advertising and editorial independence policy" current="advertising-policy"><article class="prose legal"><Content /></article></Base>
+<style>.legal { padding-top: var(--space-6); }</style>
