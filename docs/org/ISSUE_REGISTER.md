@@ -12,7 +12,7 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-011 | High | /go allowlist + structural risk fooled by `\\` and `user@` URLs → redirect to attacker host | SEC-02 | R1 (SQL) + R4 (Worker re-check) | IN_PROGRESS |
 | GB-F-012 | High | One editor self-certifies safeguards: org domain edits unaudited (GB031 bypass), four-eyes bypass, risk floor copied, self-verified rules; GB034 blocks legitimate 2nd editor | SEC-07, LOG-03, LOG-14 | R1 | IN_PROGRESS |
 | GB-F-013 | High | Unpublished deadline edits drive expiry, reminders, calendar; past-deadline/rolling cycles never close | LOG-01, LOG-22, SEC-10(cal), A1 I18 | R2 | IN_PROGRESS |
-| GB-F-014 | High (latent) | Eligibility engine: unknown vocabulary → definite verdict or crash; preferred criteria evaluate TRUE; reasons contradict verdict; age vs today | LOG-06..10 | R3 | IN_PROGRESS |
+| GB-F-014 | High (latent) | Eligibility engine: unknown vocabulary → definite verdict or crash; preferred criteria evaluate TRUE; reasons contradict verdict; age vs today | LOG-06..10 | R3 | REVIEW — R3 merged (e8bf4c1); orchestrator re-run: npm test 115/115, typecheck clean, eligibility repro 23/24 (LOG-08 design question open); G2 cycle-2 re-verification in progress |
 | GB-F-015 | Medium | JSON/JSON-LD on /p/{slug} breakable with `</script>` → HTML injection / meta-refresh redirect | SEC-08 | C2 (pages) + R4 (catalogue check rejects `<`) | IN_PROGRESS |
 | GB-F-016 | Medium | Report-based quarantine abusable (two reports by one person; re-quarantine after clear) | SEC-04, LOG-13 | R2 | IN_PROGRESS |
 | GB-F-017 | Medium | Editors read all outbox emails + raw confirmation tokens (double opt-in forgeable) | SEC-06 | R2 | IN_PROGRESS |
