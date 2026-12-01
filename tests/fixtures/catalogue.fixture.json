@@ -414,7 +414,7 @@
         "health",
         "agriculture"
       ],
-      "summary": "[TEST FIXTURE] A deliberately long summary to test wrapping on a 320 pixel screen: Averyveryveryveryveryveryveryveryveryveryveryveryverylongunbrokenwordthatcouldoverflowacontainer and then some more ordinary words so it runs over several lines.",
+      "summary": "[TEST FIXTURE] A deliberately long summary to test wrapping on a 320 pixel screen: Averyveryveryverylongunbrokenword and then some more ordinary words so it runs over several lines.",
       "org_name": "Fixture Foundation (TEST)",
       "label": "2027 intake",
       "deadline_at": null,

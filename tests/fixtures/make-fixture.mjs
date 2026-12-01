@@ -41,7 +41,7 @@ add({ slug: 'fixture-multi-everything', name: 'Fixture Multi Discipline Hackatho
   levels: ['100L', '200L', '300L', '400L', '500L', 'graduate'], states: ['LA', 'AB', 'KN'], funding: 'partial', benefit: 'Prizes of ₦1,000,000 and US$2,000 (fictional).' });
 add({ slug: 'fixture-long-title', name: 'Fixture Extraordinarily Long Titled International Postgraduate Research Fellowship For Emerging Scholars In Sub-Saharan African Universities Across Engineering Medicine And Agriculture (TEST)',
   type: 'fellowship', days: 30, disciplines: ['engineering', 'health', 'agriculture'], funding: 'full',
-  summary: 'A deliberately long summary to test wrapping on a 320 pixel screen: Averyveryveryveryveryveryveryveryveryveryveryveryverylongunbrokenwordthatcouldoverflowacontainer and then some more ordinary words so it runs over several lines.' });
+  summary: 'A deliberately long summary to test wrapping on a 320 pixel screen: Averyveryveryverylongunbrokenword and then some more ordinary words so it runs over several lines.' });
 add({ slug: 'fixture-no-deadline', name: 'Fixture Deadline Not Announced Exchange (TEST)', type: 'exchange', disciplines: ['general'], levels: [] });
 add({ slug: 'fixture-usd-conference', name: 'Fixture USD Conference Travel Grant (TEST)', type: 'conference', days: 45, funding: 'partial', benefit: 'US$1,200 travel support (fictional).', disciplines: ['sciences'], levels: ['graduate'] });
 

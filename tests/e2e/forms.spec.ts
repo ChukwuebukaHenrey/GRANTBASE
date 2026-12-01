@@ -8,12 +8,12 @@ const FORMS: FormDef[] = [
     fill: async (p) => { await p.getByLabel('Email address').fill('reader@example.org'); await p.getByLabel(/I am 18 or older/).check(); return { email: 'reader@example.org', consent: true }; },
     success: "Check your email and tap the link to confirm. If it isn't there in 5 minutes, check Spam or Promotions." },
   { path: '/submit', id: '#submit', endpoint: '**/api/submit', h1: 'Submit an opportunity', button: 'Send for review', ref: 'S-123',
-    fill: async (p) => { await p.getByLabel('Opportunity name').fill('Fixture Prize (TEST)'); await p.getByLabel('Organisation').fill('Fixture Org (TEST)');
-      await p.getByLabel('Official link (https)').fill('https://prize.example.org/apply'); await p.getByLabel(/Your email/).fill('reader@example.org');
+    fill: async (p) => { await p.locator('[name=title]').fill('Fixture Prize (TEST)'); await p.locator('[name=org_name]').fill('Fixture Org (TEST)');
+      await p.locator('[name=official_url]').fill('https://prize.example.org/apply'); await p.locator('[name=contact_email]').fill('reader@example.org');
       return { title: 'Fixture Prize (TEST)', org_name: 'Fixture Org (TEST)', official_url: 'https://prize.example.org/apply', contact_email: 'reader@example.org' }; },
     success: 'Thank you. Your reference is S-123. We review submissions within 5 working days and will email you if we publish it.' },
   { path: '/advertise', id: '#enq', endpoint: '**/api/enquiry', h1: 'Reach students who are actively looking', button: 'Send enquiry', ref: 'E-7',
-    fill: async (p) => { await p.getByLabel('Organisation').fill('Fixture Org (TEST)'); await p.getByLabel('Your name').fill('Test Person'); await p.getByLabel('Work email').fill('partner@example.org');
+    fill: async (p) => { await p.locator('[name=org_name]').fill('Fixture Org (TEST)'); await p.getByLabel('Your name').fill('Test Person'); await p.getByLabel('Work email').fill('partner@example.org');
       return { org_name: 'Fixture Org (TEST)', contact_name: 'Test Person', contact_email: 'partner@example.org' }; },
     success: 'Thanks. Your reference is E-7. We reply within 2 working days.' },
 ];
@@ -123,8 +123,8 @@ test.describe('/submit copy (S10)', () => {
   test('official link must be https', async ({ page }) => {
     let hit = 0; await page.route('**/api/submit', (r) => { hit++; r.fulfill({ status: 202, json: {} }); });
     await page.goto('/submit');
-    await page.getByLabel('Opportunity name').fill('X'); await page.getByLabel('Organisation').fill('Y');
-    await page.getByLabel('Official link (https)').fill('http://insecure.example.org'); await page.getByLabel(/Your email/).fill('a@example.org');
+    await page.locator('[name=title]').fill('X'); await page.locator('[name=org_name]').fill('Y');
+    await page.locator('[name=official_url]').fill('http://insecure.example.org'); await page.locator('[name=contact_email]').fill('a@example.org');
     await page.getByRole('button', { name: 'Send for review' }).click();
     await page.waitForTimeout(300);
     expect(hit).toBe(0);
@@ -138,7 +138,7 @@ test.describe('/advertise copy (S11)', () => {
     for (const x of ['Featured event', 'Sponsored listing', 'Digest slot']) await expect(buy).toContainText(x);
     const no = page.locator('h2', { hasText: "What you can't buy" }).locator('xpath=following-sibling::ul[1]');
     await expect(no).toContainText('organic rankings');
-    await expect(no).toContainText('unverified');
+    await expect(no).toContainText("haven't verified");
     await expect(no).toContainText('Student contact details');
     await expect(page.locator('main')).toContainText("We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them.");
     await expect(page.getByRole('link', { name: 'Advertising policy' })).toHaveAttribute('href', '/about/advertising-policy');

@@ -134,8 +134,8 @@ test.describe('shared card', () => {
     expect(unknown).not.toMatch(/funded|No funding/);
   });
 
-  test('summary is clamped to 2 lines', async ({ page }) => {
-    known('QA-04', 'card summary is not line-clamped (docs/05 card: "summary (≤ 2 lines, clamp)")');
+  test('summary is clamped to 2 lines', async ({ page }, info) => {
+    if (info.project.name !== 'desktop-1280') known('QA-04', 'card summary is not line-clamped (docs/05 card: "summary (≤ 2 lines, clamp)")');
     const p = card(page, 'Extraordinarily Long Titled').locator('p', { hasText: 'deliberately long summary' });
     const { h, lh } = await p.evaluate((e) => ({ h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight) }));
     expect(h).toBeLessThanOrEqual(lh * 2 + 1);
