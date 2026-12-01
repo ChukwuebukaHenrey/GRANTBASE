@@ -70,6 +70,7 @@
 /* ---------------------------------------------------------------- base */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+[hidden] { display: none !important; }   /* component display rules must never reveal a hidden element */
 body { margin: 0; font-family: var(--font-body); font-size: var(--text-base); color: var(--color-text); background: var(--color-canvas);
   line-height: 1.5; overflow-wrap: break-word; }
 @media (min-width: 1200px) { body { font-size: 1.0625rem; } }
