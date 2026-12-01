@@ -6,8 +6,8 @@ Sized for a team of one to three people. Everything here is free-tier or already
 
 | Signal | Source | Alert when | Who acts |
 |---|---|---|---|
-| Deploy verification | `deploy.yml` → `verify-deploy.ts` exits 2 on `mismatch` | any mismatch | admin, same day: the live page differs from what was approved |
-| Builds | GitHub Actions failure email | any failed `deploy` run | admin: catalogue check or build broke; old site keeps serving |
+| Deploy verification | `deploy.yml` → `verify-deploy.ts` fetches each pending version's LIVE page, compares its served facts (name, deadline, official URL, fee) with the approved snapshot and polls up to `VERIFY_TIMEOUT_MS` (10 min). Exit 2 = mismatch, exit 3 = a version never went live or could not be verified | any non-zero exit | admin, same day: the live page differs from, or never reached, what was approved |
+| Builds | GitHub Actions failure email | any failed `deploy` run | admin: catalogue check or build broke; old site keeps serving. `fetch-catalogue.ts` fails on an empty catalogue, a drop below 40 % of the live count, duplicate cycles, fixture or `example.*`/`.test` data, `<` in script-embedded fields, or a paged fetch whose rows do not equal the server's exact count. Deliberate cases: rerun with `ALLOW_SHRINK=1` or `ALLOW_EMPTY_CATALOGUE=1` |
 | `/go` health | Worker observability (Cloudflare dashboard) | 5xx > 1 % over 15 min, or interstitial rate > 5 % (means DB unreachable) | admin |
 | `/go` latency | Worker analytics | p95 > 400 ms from NG for a day | review topology (docs/01-runtime.md) |
 | Dispatcher | `select status, count(*) from outbox group by 1` (saved query) + Edge Function logs | any `dead` row; `pending` P0/P1 older than 30 min; `quota_exhausted` log 3 days running | admin |
@@ -20,7 +20,7 @@ Sized for a team of one to three people. Everything here is free-tier or already
 
 Errors in the browser: optional Sentry (free tier) for the islands and the Worker via `SENTRY_DSN`; scrub emails and tokens in `beforeSend`. Not wired in code yet (next step 7 in docs/12-build-plan.md).
 
-Logging rule everywhere: no raw IPs, no email addresses, no tokens in logs. The Worker logs nothing personal by construction; the dispatcher logs outbox ids only.
+Logging rule everywhere: no raw IPs, no email addresses, no tokens in logs. Bearer tokens live in URLs (`/u/{token}`, `/cal/{token}.ics`, `/confirm?token=`, legacy `?key=`), so the Worker logs a redacted route label only and Cloudflare invocation logs (which record full URLs) are disabled in `wrangler.toml`; keep Logpush off for this Worker or redact the path and query. Prefer `X-Webhook-Key` over `?key=` for the email provider. The Worker logs nothing personal by construction; the dispatcher logs outbox ids only.
 
 ## Environments
 
@@ -33,13 +33,13 @@ See docs/01-runtime.md §Environments. Promotion path: PR → CI green → merge
 | Supabase service key | Worker secret, GitHub secret | Worker, verify job | yearly or on suspicion | redeploy Worker; update GitHub |
 | Supabase service role key | auto-injected in Edge Functions | dispatcher | with the above | – |
 | Supabase anon key | Pages build env, GitHub | browser, build | rarely | rebuild site |
-| `TURNSTILE_SECRET` | Worker | forms | yearly | none |
+| `TURNSTILE_SECRET` | Worker (optional vars: `TURNSTILE_HOSTNAMES`, `TURNSTILE_REQUIRE_ACTION`) | forms | yearly | none |
 | `IP_HASH_SECRET` | Worker | click/report dedupe | yearly | same-day dedupe resets |
 | `UNSUBSCRIBE_SECRET` | Worker **and** dispatcher (must match) | unsubscribe links | only if leaked | every existing unsubscribe link stops working; `/u` page then offers manual unsubscribe by email (add before rotating) |
 | `PAYSTACK_SECRET` | Worker | webhook signature | per Paystack guidance | none if updated together |
 | `EMAIL_WEBHOOK_SECRET` | Worker + provider webhook URL | bounce webhook | yearly | update the provider URL at the same time |
 | `BREVO_API_KEY` | Edge Function secret | dispatcher | yearly | none |
-| `DISPATCH_SECRET` | Edge Function secret + Vault | cron → dispatcher | yearly | update both, then `select cron.schedule(...)` is unchanged (it reads Vault) |
+| `DISPATCH_SECRET` | Edge Function secret + Vault (**at least 32 characters**; the dispatcher answers 500 and does nothing if unset or shorter, and compares in constant time; deploy with `--no-verify-jwt`, this secret is the only gate) | cron → dispatcher | yearly | update both, then `select cron.schedule(...)` is unchanged (it reads Vault) |
 | `GITHUB_DISPATCH_TOKEN` | Edge Function secret | trigger builds | 90 days (fine-grained PAT expiry) | builds stop silently if it expires: calendar reminder |
 | `CLOUDFLARE_API_TOKEN` | GitHub | deploys | yearly | none |
 
