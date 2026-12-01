@@ -1,0 +1,43 @@
+== audit/repro/logic/sql/00_setup.sql
+== audit/repro/logic/sql/10_reminders.sql
+VIOLATION  LOG-01c reminders must follow the approved deadline (20 days away), not a draft | observed: rem:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000003:1, rem:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000003:2, rem:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000003:7
+VIOLATION  LOG-01d calendar feed must show the approved deadline | observed: feed=2026-12-02 03:06:43.706939+00 snapshot=2026-12-21T15:06:43.68331+00:00
+VIOLATION  LOG-11 a save 5 h before the deadline must not plan a "7 days" reminder (or two reminders at once) | observed: rem:00000000-0000-0000-0000-0000000000b2:00000000-0000-0000-0002-000000000004:7 days=7, rem:00000000-0000-0000-0000-0000000000b2:00000000-0000-0000-0002-000000000004:2 days=2
+VIOLATION  LOG-01a unpublished past-date edit must not close a public listing | observed: v_public_cycle status=closed while its approved snapshot deadline=2026-12-21T15:06:43.678452+00:00
+VIOLATION  LOG-01b public listing must close when its APPROVED deadline passes | observed: 2 days after the approved deadline status=published; go_resolve status=published (redirects)
+VIOLATION  LOG-12 after a published extension, a new 7-day reminder must be planned for the NEW deadline | observed: reminders for cycle 5: rem:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000005:7 sent (dedupe key rem:{member}:{cycle}:7 already used by the old deadline)
+== audit/repro/logic/sql/20_status_bypass.sql
+SPEC-HOLDS LOG-02 precondition: cycle 20 quarantined and blocked at /go | observed: quarantined
+VIOLATION  LOG-02a an EDITOR must not be able to republish a quarantined cycle (GB032: admin only) | observed: editor: "OK draft" then "OK {"notified": 0, "version_id": 9}"; status=published; blocklist rows=0; go_resolve blocklisted=false
+VIOLATION  LOG-02b an EDITOR must not be able to republish a withdrawn cycle (GB022: admin reinstate first) | observed: editor: "OK in_review" then "OK {"notified": 0, "version_id": 10}"; public view status=published (blocklist kept: t, so /go 410s while the site lists it as open)
+== audit/repro/logic/sql/25_trust_anchor.sql
+VIOLATION  LOG-03a a lookalike domain set by the publishing editor must not pass as "the organisation's own domain" | observed: single editor publish: OK {"notified": 0, "version_id": 11}; structural_risk=0; organisation.verified_at=; /go allowed=true
+VIOLATION  LOG-03b a medium-risk listing must not reach the public without a second person by re-creating it | observed: lowering the score: ERROR GB033 only an admin can lower a risk score | cloning the row with risk 0 and publishing alone: OK {"notified": 0, "version_id": 12}
+VIOLATION  LOG-03c eligibility_spec.verified must require a different second encoder | observed: OK true
+VIOLATION  LOG-03d changes to organisation.official_domain (the /go trust anchor) must be audited | observed: admin_event entities recorded: cycle
+== audit/repro/logic/sql/26_four_eyes.sql
+VIOLATION  LOG-14 a second editor who changed nothing must be able to publish a medium-risk listing | observed: editor B: ERROR GB034 medium-risk listing: a different editor must review and publish it; admin_event rows by B since last publication: 1
+== audit/repro/logic/sql/30_quarantine.sql
+VIOLATION  LOG-13b one person reporting on two days must not count as two independent reporters | observed: status after the same person's 2nd report=quarantined
+VIOLATION  LOG-13c after an admin clears a quarantine, ONE new report must not re-quarantine (needs two new independent reporters) | observed: open reports counted=3; status=quarantined
+== audit/repro/logic/sql/40_go.sql
+VIOLATION  LOG-15a a link an admin approved at publish (GB031 override) must be reachable through /go | observed: published by admin; /go allowed=false -> decideRedirect "blocked: destination not on allowlist" (410 "This link is no longer available")
+VIOLATION  LOG-15b a fee-charging listing (structural risk 50) published 0 h ago must get the interstitial | observed: go_resolve risk_score=0 (editor score only; structural_risk=50 is ignored at /go) -> direct 302
+VIOLATION  LOG-15c a risky listing whose link changed today must be treated as "recently published" at /go | observed: published_hours_ago=720 (uses first publication only)
+VIOLATION  LOG-16d a click that was refused (410 withdrawn) must not count as a filtered (human, delivered) click | observed: click row is_filtered=f filter_reason=
+VIOLATION  LOG-16e a HEAD request is recorded with filter_reason "head" | observed: filter_reason=browser
+== audit/repro/logic/sql/50_digest.sql
+VIOLATION  LOG-17a a re-checked listing first published 60 days ago must not appear under "New this week" | observed: digest "new" contains cycle 61: t
+VIOLATION  LOG-17b one listing must count once toward the 5-item thin-week threshold | observed: cycle 63 is in BOTH "new" and "closing": counted twice by jsonb_array_length(new)+jsonb_array_length(closing) and listed twice in the email
+== audit/repro/logic/sql/60_lifecycle.sql
+VIOLATION  LOG-18 a saver must be told about the SECOND withdrawal (now a scam) too | observed: notified=0; withdrawn rows for the saver: withdrawn:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000070:w
+VIOLATION  LOG-22a a rolling cycle whose final deadline passed must close | observed: status=published, deadline 1 day ago; /go status=published
+VIOLATION  LOG-22b publishing a cycle whose deadline has already passed must be refused or published as closed | observed: publish_cycle with deadline 2 days ago: OK {"notified": 0, "version_id": 27} (public as "published" until the next expire_cycles run, then counted as "new" in the digest)
+== audit/repro/logic/sql/80_outbox_commercial.sql
+VIOLATION  LOG-23a a message the provider already accepted must not be claimed (sent) again | observed: row re-claimed for a 2nd send; attempts=2
+VIOLATION  LOG-23b a late failure report must not turn a sent message back into pending | observed: status=pending (will be sent a third time)
+VIOLATION  LOG-19b two payments that together cover the price must activate the campaign (or flag it for review) | observed: campaign status=awaiting_payment after 2 x 25,000 for a 50,000 price
+VIOLATION  LOG-24 a closed cycle must not remain in the active "Sponsored" read model | observed: cycle status=closed, active placement rows=1
+SPEC-HOLDS SOUND payment never touches catalogue or eligibility: v_public_cycle has no sponsor fields | observed: no sponsor keys in any public doc
+SPEC-HOLDS SOUND consume_quota allows exactly cap under sequential calls | observed: exactly 3 of 7
+SPEC-HOLDS SOUND a never-published cycle is not resolvable at /go | observed: found=false

@@ -1,0 +1,73 @@
+not ok 1 - LOG-07a NOT over a preferred criterion must not block anyone
+  error: `OBSERVED verdict=not_eligible, failed=[] (a "Doesn't match" with no stated reason)`
+not ok 2 - LOG-07b a preferred criterion inside ANY must not satisfy a required alternative
+    OBSERVED verdict=meets_listed_criteria: a NON-matching preferred leaf is treated as T and makes ANY true
+not ok 3 - LOG-06a education_level using the taxonomy code "masters" (docs/08 study_level) -> must not be not_eligible
+  error: 'OBSERVED not_eligible: LEVELS has "master", taxonomy has "masters" -> everyone fails'
+not ok 4 - LOG-06b an unmapped credential (e.g. MBBS, LLB, B.Eng) must not be not_eligible for a bachelor requirement
+  error: 'OBSERVED not_eligible: unknown credential type scored as level 0'
+not ok 5 - LOG-06c PGD holder meets a "PGD required" rule
+    OBSERVED not_eligible: equivalence maps pgd (4.5) DOWN to bachelor (4) before comparing
+not ok 6 - LOG-06d grade class written as "2:1" (common Nigerian notation) must not fail a first-class holder
+  error: 'OBSERVED not_eligible: CLASS_RANK["2:1"] is undefined -> comparison false -> F'
+not ok 7 - LOG-06e unsupported comparison operator must give U, not F
+  error: 'OBSERVED not_eligible: unknown op falls through to "between" with v[1] undefined'
+not ok 8 - LOG-06f "between" with a single bound must give U, not F
+  error: 'OBSERVED not_eligible'
+not ok 9 - LOG-06g an unsupported predicate field must give "check the official page", not crash the panel
+    OBSERVED THREW TypeError: Cannot read properties of undefined (reading 'status')
+not ok 10 - LOG-06h an unknown node kind must give "check the official page", not "Nothing rules you out"
+    OBSERVED no_blockers_found (status=undefined)
+not ok 11 - LOG-06i an empty ALL (no requirements encoded) must not claim "You meet the listed criteria"
+  error: 'OBSERVED meets_listed_criteria for an empty rule and an empty profile'
+not ok 12 - LOG-06j profile level options offered on /account ("final_year") vs a 400L rule -> must not be a definite "doesn't match"
+  error: 'OBSERVED not_eligible: overlapping profile vocabulary is treated as definite non-membership'
+not ok 13 - LOG-06k several licence records of one type: any valid record satisfies the rule
+    OBSERVED not_eligible: only the first (expired, renewed) record is checked
+not ok 14 - LOG-08 an age rule without as_of gives different verdicts depending on the day the page is opened
+    OBSERVED meets_listed_criteria on 1 Dec vs not_eligible on 12 Feb for the same listing and profile
+not ok 15 - LOG-09 an unverified leaf that happens to be true must not produce the strongest positive verdict
+  error: 'OBSERVED meets_listed_criteria although leaf "lvl" is unverified'
+not ok 16 - LOG-10a a met alternative pathway must not be listed as "Doesn't match" under "You meet the listed criteria"
+    OBSERVED badge="You meet the listed criteria" with reasons=[degree] -> page renders "Doesn't match: degree"
+not ok 17 - LOG-10b a NOT requirement that fails must be named in "Doesn't match"
+  error: `OBSERVED UK resident: badge="Doesn't match your profile" reasons=[] (no reason given)`
+not ok 18 - LOG-10c a satisfied NOT requirement must not be listed as a mismatch
+  error: `OBSERVED NG resident told "Doesn't match: ng; Not resident in the UK"`
+ok 19 - SOUND Kleene AND/OR/NOT/IF over unknowns (hand-written truth table)
+ok 20 - SOUND missing profile information alone never yields not_eligible (invariant 3), for every supported field
+ok 21 - SOUND unverified leaf that is false cannot exclude, including through NOT and IF
+ok 22 - SOUND birth year only: decides only when every birthday in that year agrees
+ok 23 - SOUND HND vs bachelor is "check source" unless the organiser accepts HND; partial completeness never says "meets"
+ok 24 - SOUND a rule that is not two-person verified, or a source conflict, always shows "Check the official page"
+not ok 25 - LOG-04 the countdown shown on the page must match the visitor's day, not the build day
+  error: 'OBSERVED page says "2 days left" on 2027-02-12; truth "Closes today"; client refresh script present: false'
+not ok 26 - LOG-05a a programme with two open cycles (recurring: "biannual" is a valid value) must not stop every site build
+    OBSERVED build refused: two published cycles share slug nnpc-scholarship (publish_cycle allowed both; withdrawals/expiries stop reaching the site)
+not ok 27 - LOG-05b a real seasonal drop (many cycles archived 30 days after a shared deadline) must not freeze the site forever
+    OBSERVED catalogue shrank from 40 to 19; prev count comes from the live site, which never updates while builds fail -> no recovery without a manual override (none exists)
+not ok 28 - LOG-05c spec S1: an empty catalogue must fail the build ("the old site stays")
+  error: 'OBSERVED checkCatalogue([], null) -> [] : an empty site would be deployed'
+not ok 29 - LOG-21a a page whose body is stale but whose head echoes the DB hash must not be marked live
+  error: 'OBSERVED "live": the check proves the build saw the row, not that the page shows it'
+not ok 30 - LOG-21b a version that never reaches the live site must make verify-deploy fail, not exit 0
+  error: `OBSERVED outcome "not yet live (page shows nothing)" -> process exits 0 forever (withdrawn cycles' last version also stays pending forever)`
+not ok 31 - LOG-16a a real Android phone (CUBOT brand) is a human, not a bot
+    OBSERVED bot (/bot/i matches "CUBOT")
+not ok 32 - LOG-16b sponsor report days must be Lagos days (spec: all dates WAT)
+    OBSERVED bucket 2026-12-01
+not ok 33 - LOG-16c the click ledger can attribute a click to a paid placement (click.placement_id is written somewhere)
+  error: 'OBSERVED go_resolve never sets placement_id and /go takes no placement parameter: paid and organic clicks are indistinguishable'
+not ok 34 - LOG-11 a reminder planned late (saved 5 h before the deadline) must not say "Closes in 7 days"
+  error: 'OBSERVED subject "Closes in 7 days: Example Scholarship (2027 intake)" while the deadline is 5 hours away (see sql/10_reminders.sql for how two such rows are planned at once)'
+not ok 35 - LOG-20 a cycle_corrected email must never state "Rolling (no fixed deadline)" for a dated cycle
+  error: 'OBSERVED "Deadline now: Rolling (no fixed deadline)" sent for a withdrawn, dated cycle'
+not ok 36 - LOG-13a the reporter identity used for quarantine must be stable for one person across days
+    OBSERVED same IP -> two different reporter_hash values on consecutive days -> counted as 2 independent reporters (sql/30_quarantine.sql shows the quarantine)
+not ok 37 - LOG-19 a non-NGN Paystack charge must not be recorded as naira
+  error: 'OBSERVED record_payment(p_amount=500) with no currency: US$500 is stored as ₦500'
+ok 38 - SOUND /go never redirects a withdrawn, quarantined, blocklisted, closed, unknown or unreachable listing
+ok 39 - SOUND countdown uses Lagos calendar days across the UTC midnight boundary
+# tests 39
+# pass 8
+# fail 31
