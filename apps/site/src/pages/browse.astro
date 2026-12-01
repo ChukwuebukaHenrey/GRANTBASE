@@ -1,0 +1,63 @@
+---
+import Base from '../layouts/Base.astro';
+import Card from '../components/OpportunityCard.astro';
+import { browse } from '../../../../packages/catalogue/src/index.ts';
+import { DOCS, TYPE_LABEL } from '../lib/data';
+const now = new Date().toISOString();
+const all = browse(DOCS, {}, now);
+// Taxonomy options come from what is live, so a filter never leads to an empty page by construction.
+const types = [...new Set(all.map((d) => d.type))].sort();
+const disciplines = [...new Set(all.flatMap((d) => d.disciplines))].filter((d) => d !== 'general').sort();
+---
+<Base title="Browse opportunities">
+  <h1>Browse opportunities</h1>
+  <form id="filters" style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-4)" aria-label="Filters">
+    <label>Type <select name="type"><option value="">Any</option>{types.map((t) => <option value={t}>{TYPE_LABEL[t] ?? t}</option>)}</select></label>
+    <label>Field <select name="discipline"><option value="">Any</option>{disciplines.map((d) => <option value={d}>{d.replaceAll('_', ' ')}</option>)}</select></label>
+    <label>Level <select name="level"><option value="">Any</option>{['100L','200L','300L','400L','500L','final_year','graduate','nysc','masters','phd'].map((l) => <option value={l}>{l.replace('_', ' ')}</option>)}</select></label>
+    <label>Closing <select name="closing"><option value="">Any time</option><option value="week">This week</option><option value="month">This month</option></select></label>
+    <label><input type="checkbox" name="nofee" /> No application fee</label>
+  </form>
+  <link href="/pagefind/pagefind-ui.css" rel="stylesheet" />
+  <div id="pagefind-search"></div><!-- text search over listing pages (index built by `pagefind --site dist`) -->
+  <script is:inline src="/pagefind/pagefind-ui.js"></script>
+  <script>
+    // processed (bundled) script, so the site CSP needs no 'unsafe-inline'
+    window.addEventListener('DOMContentLoaded', () => {
+      const PagefindUI = (window as unknown as { PagefindUI?: new (o: object) => { triggerSearch(q: string): void } }).PagefindUI;
+      if (!PagefindUI) return;   // index missing (dev server): filters still work
+      const ui = new PagefindUI({ element: '#pagefind-search', showSubResults: false, showImages: false,
+        translations: { placeholder: 'Search opportunities', zero_results: 'No matches for “[SEARCH_TERM]”. Check the spelling, or try a broader word like “scholarship”.' } });
+      const q = new URLSearchParams(location.search).get('q'); if (q) ui.triggerSearch(q);
+    });
+  </script>
+  <p id="count" class="muted" aria-live="polite">{all.length} open</p>
+  <div id="results" style="display:grid;gap:var(--space-3)">{all.map((d) => <Card doc={d} now={now} />)}</div>
+  <p id="empty" class="muted" hidden>No open opportunities match these filters. <a href="/browse">Clear filters</a> or <a href="/subscribe">get the weekly digest</a> so you hear about new ones.</p>
+  <script>
+    // Client-side filtering over the pre-rendered cards. Same rules as packages/catalogue browse() (tested there).
+    const form = document.getElementById('filters') as HTMLFormElement;
+    const cards = [...document.querySelectorAll<HTMLElement>('#results article')];
+    const params = new URLSearchParams(location.search);
+    for (const [k, v] of params) { const el = form.elements.namedItem(k) as HTMLInputElement | null; if (el) el.type === 'checkbox' ? (el.checked = v === '1') : (el.value = v); }
+    function apply() {
+      const f = new FormData(form); const now = Date.now();
+      const horizon = f.get('closing') === 'week' ? 7 : f.get('closing') === 'month' ? 31 : Infinity;
+      let shown = 0;
+      for (const c of cards) {
+        const d = c.dataset; const lv = d.levels ? d.levels.split(' ') : []; const ds = (d.disciplines ?? '').split(' ');
+        const days = d.deadline ? (Date.parse(d.deadline) - now) / 864e5 : Infinity;
+        const ok = (!f.get('type') || d.type === f.get('type'))
+          && (!f.get('discipline') || ds.includes(String(f.get('discipline'))) || ds.includes('general'))
+          && (!f.get('level') || lv.length === 0 || lv.includes(String(f.get('level'))) || lv.includes('any'))
+          && (!f.get('nofee') || d.fee !== 'true') && (horizon === Infinity || (days >= 0 && days <= horizon));
+        c.hidden = !ok; if (ok) shown++;
+      }
+      document.getElementById('count')!.textContent = `${shown} open`;
+      document.getElementById('empty')!.hidden = shown > 0;
+      const q = new URLSearchParams(); for (const [k, v] of f) if (v) q.set(k, v === 'on' ? '1' : String(v));
+      history.replaceState(null, '', q.size ? `?${q}` : location.pathname);
+    }
+    form.addEventListener('change', apply); apply();
+  </script>
+</Base>

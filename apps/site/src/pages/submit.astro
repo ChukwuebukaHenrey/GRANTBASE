@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+import Form from '../components/TurnstileForm.astro';
+---
+<Base title="Submit an opportunity">
+  <h1>Submit an opportunity</h1>
+  <p>Know a scholarship, internship or competition Nigerian students should see? Send us the official link. An editor checks every submission against the organiser's own page before it appears. Listing is free and always will be.</p>
+  <Form id="submit" endpoint="/api/submit" submitLabel="Send for review" success="Thank you. Your reference is {ref}. We review submissions within 5 working days and will email you if we publish it.">
+    <label>I am<br /><select name="kind"><option value="public">A student or member of the public</option><option value="organiser">From the organisation running it</option><option value="ambassador">A Grantbase campus ambassador</option></select></label>
+    <label>Opportunity name<br /><input name="title" required maxlength="200" style="width:100%" /></label>
+    <label>Organisation<br /><input name="org_name" required maxlength="160" style="width:100%" /></label>
+    <label>Official link (https)<br /><input name="official_url" type="url" required pattern="https://.*" style="width:100%" /></label>
+    <label>Deadline, if you know it<br /><input name="deadline_text" maxlength="100" placeholder="e.g. 28 February 2027" /></label>
+    <label>Your email (so we can ask questions)<br /><input name="contact_email" type="email" required style="width:100%;max-width:24rem" /></label>
+    <label>Anything else<br /><textarea name="notes" maxlength="2000" rows="3" style="width:100%"></textarea></label>
+    <p class="muted">We only publish opportunities that are free to apply for, or that state any fee clearly. We will not publish anything we can't confirm on the organiser's own website.</p>
+  </Form>
+</Base>

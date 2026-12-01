@@ -1,0 +1,102 @@
+---
+// Listing detail. Carries gb-version/gb-hash markers that scripts/verify-deploy.ts reads after each deploy.
+import Base from '../../layouts/Base.astro';
+import { formatDeadline, countdownLabel, host } from '../../../../../packages/catalogue/src/index.ts';
+import { bySlug, TYPE_LABEL, type Row } from '../../lib/data';
+export function getStaticPaths() { return [...bySlug().entries()].map(([slug, row]) => ({ params: { slug }, props: { row } })); }
+const { row } = Astro.props as { row: Row };
+const d = row.doc; const now = new Date().toISOString(); const closed = d.status !== 'published';
+const evidence = (d as unknown as { evidence: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
+const jsonLd = { '@context': 'https://schema.org', '@type': 'Event', name: d.programme_name, description: d.summary,
+  ...(d.deadline_at ? { endDate: d.deadline_at } : {}), organizer: d.org_name ? { '@type': 'Organization', name: d.org_name, url: d.official_url } : undefined,
+  eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode', isAccessibleForFree: !d.fee_required };
+---
+<Base title={`${d.programme_name} (${d.label})`} description={d.summary}>
+  <Fragment slot="head">
+    <meta name="gb-version" content={String(d.version_id)} />
+    <meta name="gb-hash" content={row.snapshot_hash} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  </Fragment>
+  <p class="muted"><a href="/browse">Browse</a> › {TYPE_LABEL[d.type] ?? d.type}</p>
+  {closed && <p class="card" role="status" style="background:var(--color-urgent-bg)"><strong>Applications have closed.</strong> {d.programme_name} usually runs every year. <a href="/subscribe">Get the weekly digest</a> to hear when it reopens.</p>}
+  <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
+  <h1 style="margin-bottom:var(--space-1)">{d.programme_name}</h1>
+  <p class="muted" style="margin-top:0">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
+  <div style="display:grid;gap:var(--space-6);grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));align-items:start">
+    <section>
+      <p>{d.summary}</p>
+      <dl>
+        <dt><strong>Deadline</strong></dt><dd>{d.deadline_at ? formatDeadline(d.deadline_at) : d.rolling ? 'Rolling: applications reviewed as they arrive' : 'Not announced'}
+          {!closed && <span class="badge urgent" data-countdown={d.deadline_at ?? ''} data-rolling={String(d.rolling)}> {countdownLabel(d.deadline_at, now, d.rolling)}</span>}</dd>
+        {d.benefit && <><dt><strong>What you get</strong></dt><dd>{d.benefit}</dd></>}
+        <dt><strong>Who can apply</strong></dt><dd>{d.levels.length ? d.levels.join(', ').replaceAll('_', ' ') : 'Any level'}{d.eligible_states.length ? ` · residents of ${d.eligible_states.join(', ')}` : ''}</dd>
+        <dt><strong>Cost to apply</strong></dt><dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : 'Free to apply'}</dd>
+        <dt><strong>Last checked</strong></dt><dd>{d.last_checked_at ? formatDeadline(d.last_checked_at).replace(/, \d\d:\d\d WAT$/, '') : 'Not yet'} against the official page</dd>
+      </dl>
+    </section>
+    <aside class="card">
+      {!closed && <a class="btn" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply on the official site</a>}
+      <p class="muted">You will leave Grantbase for <strong>{host(d.apply_url ?? d.official_url)}</strong>. Grantbase never charges you.</p>
+      {!closed && <button class="btn secondary" type="button" data-save={d.cycle_id}>Save and remind me</button>}
+      <p id="save-msg" class="muted" role="status"></p>
+      <details id="fit"><summary>Check my fit</summary><div data-fit={d.cycle_id}></div></details>
+    </aside>
+  </div>
+  </div>
+  <section style="margin-top:var(--space-8)" data-pagefind-ignore>
+    <h2>Where this information comes from</h2>
+    {evidence.length ? <ul>{evidence.map((e) => <li><q>{e.quote}</q> — <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>, checked {e.retrieved_at?.slice(0, 10)}</li>)}</ul>
+      : <p class="muted">No quotes recorded.</p>}
+    <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
+  </section>
+  <section id="report" class="card" style="margin-top:var(--space-6)">
+    <h2 style="margin-top:0">Report a problem</h2>
+    <form data-report={d.cycle_id}>
+      <fieldset style="border:0;padding:0"><legend>What's wrong?</legend>
+        {[['deadline','The deadline is wrong'],['link','The link is broken or goes somewhere else'],['eligibility','Who can apply is wrong'],['scam','This looks like a scam or asks for money'],['other','Something else']].map(([v, l]) =>
+          <label style="display:block;min-height:var(--tap-min)"><input type="radio" name="field" value={v} required /> {l}</label>)}
+      </fieldset>
+      <label>Details (optional)<br /><textarea name="note" maxlength="1000" rows="3" style="width:100%"></textarea></label>
+      <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY}></div>
+      <button class="btn" type="submit">Send report</button>
+      <p class="muted" role="status" data-report-msg></p>
+    </form>
+  </section>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <script>
+    import { supabase } from '../../lib/supabase';
+    // Save: requires sign-in; RLS only lets a member save published cycles for themselves.
+    document.querySelector<HTMLButtonElement>('[data-save]')?.addEventListener('click', async (e) => {
+      const id = (e.currentTarget as HTMLElement).dataset.save!; const msg = document.getElementById('save-msg')!;
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) { location.href = `/account?next=${encodeURIComponent(location.pathname)}&save=${id}`; return; }
+      const { error } = await supabase.from('save').upsert({ member_id: data.user.id, cycle_id: id });
+      msg.textContent = error ? 'Could not save. Please try again.' : 'Saved. We will remind you 7 days and 2 days before the deadline.';
+    });
+    document.querySelector<HTMLFormElement>('[data-report]')?.addEventListener('submit', async (e) => {
+      e.preventDefault(); const f = e.currentTarget as HTMLFormElement; const fd = new FormData(f);
+      const out = f.querySelector('[data-report-msg]')!;
+      const r = await fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        cycle_id: f.dataset.report, field: fd.get('field'), note: fd.get('note'), turnstile: fd.get('cf-turnstile-response') }) });
+      out.textContent = r.status === 202 ? 'Thank you. An editor will check this within 2 working days.' : r.status === 429 ? 'Too many reports from your connection. Try again in a minute.' : 'We could not send that. Please try again.';
+      if (r.status === 202) f.reset();
+    });
+  </script>
+  <script type="application/json" id="gb-eligibility" set:html={JSON.stringify({ e: (d as unknown as { eligibility: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null })} />
+  <script>
+    // Check my fit: the eligibility engine runs in the browser against a profile kept on this device (localStorage
+    // "gb.profile"). Nothing is sent to Grantbase unless the member turns on profile sync (consent: profile_matching).
+    import { fitView } from '../../../../../packages/eligibility/src/ui.ts';
+    const box = document.querySelector<HTMLElement>('[data-fit]')!;
+    const { e, completeness } = JSON.parse(document.getElementById('gb-eligibility')!.textContent!);
+    let profile = null; try { profile = JSON.parse(localStorage.getItem('gb.profile') ?? 'null'); } catch { /* storage blocked */ }
+    if (!profile) box.innerHTML = '<p class="muted">Add your level, course and state on your <a href="/account#profile">profile</a> to check your fit. It stays on this device.</p>';
+    else {
+      const v = fitView(e, completeness, profile, new Date().toISOString().slice(0, 10));
+      const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+      box.innerHTML = `<p><span class="badge ${v.tone}">${esc(v.badge)}</span></p><p>${esc(v.line)}</p>` +
+        (v.reasons.length ? `<p>Doesn't match: ${v.reasons.map(esc).join('; ')}</p>` : '') +
+        (v.ask.length ? `<p class="muted">Add to your profile for a clearer answer: ${v.ask.map(esc).join(', ')}</p>` : '');
+    }
+  </script>
+</Base>

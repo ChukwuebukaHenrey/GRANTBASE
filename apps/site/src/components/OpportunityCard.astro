@@ -1,0 +1,22 @@
+---
+import { countdownLabel, daysLeft } from '../../../../packages/catalogue/src/index.ts';
+import { TYPE_LABEL, type PublicDoc } from '../lib/data';
+interface Props { doc: PublicDoc; now: string; sponsored?: boolean }
+const { doc, now, sponsored = false } = Astro.props;
+const FUNDING: Record<string, string> = { full: 'Fully funded', partial: 'Partly funded', none: 'No funding' };
+const urgent = doc.deadline_at ? daysLeft(doc.deadline_at, now) <= 7 : false;
+---
+<article class="card" data-cycle={doc.cycle_id} data-type={doc.type} data-disciplines={doc.disciplines.join(' ')}
+  data-levels={doc.levels.join(' ')} data-states={doc.eligible_states.join(' ')} data-deadline={doc.deadline_at ?? ''} data-fee={String(doc.fee_required)}
+  style={sponsored ? 'background:var(--color-sponsored-bg)' : undefined}>
+  {sponsored && <p class="muted" style="margin:0 0 var(--space-1);text-transform:uppercase;letter-spacing:.04em">Sponsored</p>}
+  <p class="muted" style="margin:0">{TYPE_LABEL[doc.type] ?? doc.type}{doc.org_name && ` · ${doc.org_name}`}</p>
+  <h3 style="margin:var(--space-1) 0;font-size:var(--text-lg)"><a href={`/p/${doc.programme_slug}`}>{doc.programme_name}</a></h3>
+  <p style="margin:0 0 var(--space-2)">{doc.summary}</p>
+  <p style="margin:0;display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center">
+    <span class={`badge ${urgent ? 'urgent' : ''}`} data-countdown={doc.deadline_at ?? ''} data-rolling={String(doc.rolling)}>
+      {countdownLabel(doc.deadline_at, now, doc.rolling)}</span>
+    {doc.fee_required && <span class="badge danger">Application fee</span>}
+    {FUNDING[doc.funding_level ?? ''] && <span class="muted">{FUNDING[doc.funding_level ?? '']}</span>}
+  </p>
+</article>

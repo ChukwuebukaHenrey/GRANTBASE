@@ -1,0 +1,42 @@
+/* Design tokens. Every value marked SLOT is a placeholder until the visual references arrive
+   (docs/11-visual-handoff.md). Components use ONLY these variables, so a re-skin touches this file alone. */
+:root {
+  --color-brand: #1F4E79;            /* SLOT color.brand.primary */
+  --color-brand-contrast: #FFFFFF;   /* SLOT color.brand.on-primary */
+  --color-text: #1A1A1A;             /* SLOT color.text.primary */
+  --color-text-muted: #5C5C5C;       /* SLOT color.text.secondary */
+  --color-surface: #FFFFFF;          /* SLOT color.surface.default */
+  --color-canvas: #F4F5F7;           /* SLOT color.surface.canvas */
+  --color-border: #E2E4E8;           /* SLOT color.border.default */
+  --color-urgent: #8A4B00;           /* SLOT color.status.warning.text  (closes ≤ 7 days) */
+  --color-urgent-bg: #FFF4E5;        /* SLOT color.status.warning.bg */
+  --color-danger: #A1260D;           /* SLOT color.status.critical.text (blocked, scam warnings) */
+  --color-danger-bg: #FDECEA;        /* SLOT color.status.critical.bg */
+  --color-ok: #1E6B3A;               /* SLOT color.status.good.text (meets listed criteria) */
+  --color-ok-bg: #E8F5EC;            /* SLOT color.status.good.bg */
+  --color-sponsored-bg: #F6F1FF;     /* SLOT color.sponsored.bg (must differ from organic cards) */
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;   /* SLOT font.family.body */
+  --font-heading: var(--font-body);  /* SLOT font.family.heading */
+  --text-sm: 0.875rem; --text-base: 1rem; --text-lg: 1.25rem; --text-xl: 1.75rem;   /* SLOT type scale */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px;  /* SLOT spacing */
+  --radius: 8px;                     /* SLOT radius.card */
+  --shadow-card: none;               /* SLOT elevation.card */
+  --tap-min: 44px;                   /* fixed: minimum touch target (WCAG 2.5.8 + low-end Android) */
+  --content-max: 72rem;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-body); color: var(--color-text); background: var(--color-canvas); line-height: 1.5; }
+a { color: var(--color-brand); }
+:focus-visible { outline: 3px solid var(--color-brand); outline-offset: 2px; }
+.wrap { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-4); }
+.btn { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 var(--space-4); border-radius: var(--radius);
+  background: var(--color-brand); color: var(--color-brand-contrast); text-decoration: none; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.btn.secondary { background: transparent; color: var(--color-brand); border: 1px solid var(--color-brand); }
+.card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-4); box-shadow: var(--shadow-card); }
+.muted { color: var(--color-text-muted); font-size: var(--text-sm); }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--text-sm); font-weight: 600; }
+.badge.urgent { color: var(--color-urgent); background: var(--color-urgent-bg); }
+.badge.danger { color: var(--color-danger); background: var(--color-danger-bg); }
+.badge.ok { color: var(--color-ok); background: var(--color-ok-bg); }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

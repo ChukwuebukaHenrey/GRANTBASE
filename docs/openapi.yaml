@@ -1,0 +1,377 @@
+openapi: 3.1.0
+info:
+  title: Grantbase API
+  version: 1.0.0
+  summary: Public edge routes (Cloudflare Worker) and the member/staff database functions (Supabase PostgREST).
+  description: |
+    Two servers share one contract.
+
+    * **Edge** (`https://grantbase.ng`): the Worker in `apps/worker`. Holds the Supabase service key. Every public
+      form posts here, never to Supabase, so Turnstile and rate limits cannot be skipped.
+    * **Data** (`https://<project-ref>.supabase.co/rest/v1`): PostgREST, called from the browser with the anon key
+      plus the signed-in user's JWT. Row-level security and in-function role checks decide what each caller can do.
+      Service-only functions (go_resolve, submit_report, subscribe_request …) are NOT callable here (SQL test T16).
+
+    Error bodies from the Edge are `{"error":{"code","message"}}`; `message` is safe to show users.
+    Errors from the Data server carry a `GBnnn` code in `message`; map it with `packages/platform/src/errors.ts`.
+servers:
+  - url: https://grantbase.ng
+    description: Edge (production)
+  - url: https://staging.grantbase.ng
+    description: Edge (staging)
+tags:
+  - { name: redirect, description: Outbound links to official pages }
+  - { name: forms, description: Public forms (Turnstile + per-IP rate limit) }
+  - { name: email-links, description: Links inside emails }
+  - { name: webhooks, description: Provider callbacks }
+  - { name: member, description: Signed-in members (Data server) }
+  - { name: staff, description: Editors and admins (Data server) }
+paths:
+  /go/{cycleId}:
+    parameters:
+      - { name: cycleId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: t, in: query, description: Per-recipient click token (email/Telegram); never contains personal data., schema: { type: string, maxLength: 64 } }
+      - { name: s, in: query, description: "Channel: web, email, telegram, whatsapp, partner.", schema: { type: string, maxLength: 20, default: web } }
+    get:
+      tags: [redirect]
+      summary: Send the visitor to the approved official link, or explain why not
+      description: |
+        Decision order (packages/platform `decideRedirect`, tests W-01..W-04, T08, T09, T19):
+        blocklisted → 410 blocked; database unreachable → 200 interstitial (fail closed, never an unchecked redirect);
+        unknown → 404; link not on the organisation's domain or allowlist → 410; withdrawn/quarantined → 410;
+        closed/archived → 410 closed; risk ≥ 20 and published < 72 h ago → 200 interstitial; otherwise 302.
+        The target always comes from the latest approved snapshot, never the editable row.
+        Every request is logged as a click; HEAD, bots, link scanners, link previews and repeats within 10 s are logged as filtered.
+      responses:
+        '302':
+          description: Redirect to the official page.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Referrer-Policy: { schema: { type: string, const: no-referrer } }
+        '200': { $ref: '#/components/responses/HtmlPage' }
+        '404': { $ref: '#/components/responses/HtmlPage' }
+        '410': { $ref: '#/components/responses/HtmlPage' }
+    head:
+      tags: [redirect]
+      summary: Same as GET; logged as a filtered click
+      responses:
+        '302': { description: Redirect }
+        '200': { description: Interstitial }
+        '410': { description: Blocked or closed }
+  /api/report:
+    post:
+      tags: [forms]
+      summary: Report a problem with a listing
+      description: Two reports from different people quarantine the listing and block /go until an admin reviews it (T10, T20b).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cycle_id, field, turnstile]
+              additionalProperties: false
+              properties:
+                cycle_id: { type: string, format: uuid }
+                field: { type: string, enum: [deadline, link, eligibility, scam, other] }
+                note: { type: string, maxLength: 1000 }
+                turnstile: { type: string }
+      responses:
+        '202': { description: Received (also returned for duplicates), content: { application/json: { schema: { type: object, properties: { status: { const: received } } } } } }
+        '404': { description: Unknown listing, content: { application/json: { schema: { type: object, properties: { status: { const: not_found } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/submit:
+    post:
+      tags: [forms]
+      summary: Suggest an opportunity for editors to verify
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [org_name, title, official_url, contact_email, turnstile]
+              properties:
+                kind: { type: string, enum: [public, organiser, ambassador], default: public }
+                org_name: { type: string, maxLength: 160 }
+                title: { type: string, maxLength: 200 }
+                official_url: { type: string, format: uri, pattern: '^https://' }
+                contact_email: { type: string, format: email, maxLength: 254 }
+                deadline_text: { type: string, maxLength: 100 }
+                notes: { type: string, maxLength: 2000 }
+                turnstile: { type: string }
+      responses:
+        '202': { description: Queued for review, content: { application/json: { schema: { type: object, properties: { reference: { type: string, pattern: '^S-\d+$' } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/subscribe:
+    post:
+      tags: [forms]
+      summary: Subscribe to the weekly digest (double opt-in)
+      description: |
+        Always answers 202 `check_your_email`, whether the address is new, already active or suppressed, so the form
+        cannot be used to discover who is subscribed (W-06). A confirmation email (P0) is queued for new/pending addresses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, consent, turnstile]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                consent: { type: boolean, const: true }
+                turnstile: { type: string }
+      responses:
+        '202': { description: Check your email, content: { application/json: { schema: { type: object, properties: { status: { const: check_your_email } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/enquiry:
+    post:
+      tags: [forms]
+      summary: Partner / advertising enquiry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [org_name, contact_name, contact_email, product, turnstile]
+              properties:
+                org_name: { type: string, maxLength: 160 }
+                contact_name: { type: string, maxLength: 120 }
+                contact_email: { type: string, format: email }
+                product: { type: string, enum: [featured_event, sponsored_listing, newsletter_slot, board, other] }
+                message: { type: string, maxLength: 2000 }
+                turnstile: { type: string }
+      responses:
+        '202': { description: Received, content: { application/json: { schema: { type: object, properties: { reference: { type: string, pattern: '^E-\d+$' } } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /confirm:
+    get:
+      tags: [email-links]
+      summary: Confirm a digest subscription
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{22}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/HtmlPage' }
+        '400': { $ref: '#/components/responses/HtmlPage' }
+        '410': { description: Already used or expired, content: { text/html: { schema: { type: string } } } }
+  /u/{token}:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{22}$' } }
+    get:
+      tags: [email-links]
+      summary: Show an unsubscribe button (does NOT unsubscribe; link scanners follow GETs)
+      responses: { '200': { $ref: '#/components/responses/HtmlPage' } }
+    post:
+      tags: [email-links]
+      summary: Unsubscribe (RFC 8058 one-click target of List-Unsubscribe-Post)
+      responses: { '200': { $ref: '#/components/responses/HtmlPage' }, '503': { $ref: '#/components/responses/HtmlPage' } }
+  /cal/{token}.ics:
+    get:
+      tags: [email-links]
+      summary: Private calendar feed of a member's saved deadlines
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{22}$' } }
+      responses:
+        '200':
+          description: iCalendar (RFC 5545); title, deadline and link only. `Cache-Control private, no-store`.
+          content: { text/calendar: { schema: { type: string } } }
+        '503': { description: Temporarily unavailable }
+  /webhooks/paystack:
+    post:
+      tags: [webhooks]
+      summary: Paystack payment events
+      description: Verifies `x-paystack-signature` (HMAC-SHA512 of the raw body, hex). Only `charge.success` is acted on; recording is idempotent by reference (T14).
+      parameters:
+        - { name: x-paystack-signature, in: header, required: true, schema: { type: string, pattern: '^[0-9a-f]{128}$' } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        '200': { description: Recorded or ignored }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /webhooks/email:
+    post:
+      tags: [webhooks]
+      summary: Email provider events (hard bounces, spam complaints)
+      parameters:
+        - { name: key, in: query, required: true, description: EMAIL_WEBHOOK_SECRET, compared in constant time., schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/EmailEvent'
+                - { type: object, properties: { events: { type: array, items: { $ref: '#/components/schemas/EmailEvent' } } } }
+      responses:
+        '200': { description: Count of suppressed addresses, content: { application/json: { schema: { type: object, properties: { suppressed: { type: integer } } } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  # ---------------------------------------------------------------- Data server (PostgREST). Paths are relative to /rest/v1.
+  /rpc/publish_cycle:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [staff]
+      summary: Approve the current state of a cycle as a new public version
+      description: |
+        Checks, in order: staff (GB020) · exists (GB021) · not withdrawn/archived (GB022) · ≥1 evidence quote (GB023) ·
+        deadline or rolling (GB024) · risk = max(editor score, structural floor) < 40 unless admin (GB025) · fee note if fee (GB026) ·
+        risk 20–39 published by someone who has not edited it since last publication (GB034) · apply link on the organisation's
+        own domain unless admin (GB031) · quarantined needs admin (GB032). Then snapshots, emails savers if deadline or links
+        changed, and queues a site build.
+      security: [ { staffJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [p_cycle], properties: { p_cycle: { type: string, format: uuid } } } } } }
+      responses:
+        '200': { description: New version, content: { application/json: { schema: { type: object, properties: { version_id: { type: integer }, notified: { type: integer } } } } } }
+        '400': { $ref: '#/components/responses/DbError' }
+        '403': { $ref: '#/components/responses/DbError' }
+  /rpc/withdraw_cycle:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [staff]
+      summary: Take a listing down now (blocks /go before anything else, then notifies savers, then rebuilds)
+      security: [ { staffJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [p_cycle, p_reason], properties: { p_cycle: { type: string, format: uuid }, p_reason: { type: string, minLength: 1 } } } } } }
+      responses:
+        '200': { description: Withdrawn, content: { application/json: { schema: { type: object, properties: { notified: { type: integer } } } } } }
+        '400': { $ref: '#/components/responses/DbError' }
+        '403': { $ref: '#/components/responses/DbError' }
+  /rpc/reinstate_cycle:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [staff]
+      summary: Admin only. Move a withdrawn/quarantined cycle back to review and lift its block
+      security: [ { staffJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [p_cycle, p_reason], properties: { p_cycle: { type: string, format: uuid }, p_reason: { type: string } } } } } }
+      responses: { '204': { description: Done }, '400': { $ref: '#/components/responses/DbError' }, '403': { $ref: '#/components/responses/DbError' } }
+  /rpc/resolve_report:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [staff]
+      summary: Close a report
+      security: [ { staffJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [p_report, p_outcome], properties: { p_report: { type: integer }, p_outcome: { type: string, enum: [confirmed, dismissed] } } } } } }
+      responses: { '204': { description: Done }, '400': { $ref: '#/components/responses/DbError' }, '403': { $ref: '#/components/responses/DbError' } }
+  /rpc/set_reminder_consent:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [member]
+      summary: Turn deadline reminder emails on or off (appends to the consent ledger)
+      security: [ { memberJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [p_granted, p_text_version], properties: { p_granted: { type: boolean }, p_text_version: { type: string } } } } } }
+      responses: { '204': { description: Recorded } }
+  /rpc/my_settings:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [member]
+      summary: Account page state
+      security: [ { memberJwt: [] } ]
+      responses:
+        '200': { description: Settings, content: { application/json: { schema: { type: object, properties: { reminders: { type: boolean }, calendar: { type: boolean }, saved: { type: integer } } } } } }
+  /rpc/create_calendar_token:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [member]
+      summary: Create a calendar link (revokes any previous one). The browser generates the token; only its hash is stored.
+      security: [ { memberJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [p_token], properties: { p_token: { type: string, pattern: '^[A-Za-z0-9_-]{22}$' } } } } } }
+      responses: { '204': { description: Created } }
+  /rpc/delete_me:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [member]
+      summary: Delete the caller's account and personal data now (consent ledger rows are kept as evidence)
+      security: [ { memberJwt: [] } ]
+      responses: { '204': { description: Deleted }, '401': { $ref: '#/components/responses/DbError' } }
+  /save:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    get:
+      tags: [member]
+      summary: The caller's saved cycles (RLS self_read)
+      security: [ { memberJwt: [] } ]
+      parameters: [ { name: select, in: query, schema: { type: string, example: 'cycle_id,remind_days' } } ]
+      responses: { '200': { description: Rows, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Save' } } } } } }
+    post:
+      tags: [member]
+      summary: Save a published cycle (RLS self_insert refuses unpublished cycles and other members' ids)
+      security: [ { memberJwt: [] } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Save' } } } }
+      responses: { '201': { description: Saved }, '403': { $ref: '#/components/responses/DbError' } }
+    delete:
+      tags: [member]
+      summary: Remove a save (filter with cycle_id=eq.{uuid})
+      security: [ { memberJwt: [] } ]
+      responses: { '204': { description: Removed } }
+  /v_public_cycle:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    get:
+      tags: [member]
+      summary: The public catalogue (latest approved snapshot of each published/closed cycle). Readable with the anon key.
+      parameters: [ { name: select, in: query, schema: { type: string, example: 'doc,snapshot_hash' } } ]
+      responses: { '200': { description: Rows, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PublicCycleRow' } } } } } }
+components:
+  securitySchemes:
+    memberJwt: { type: http, scheme: bearer, bearerFormat: JWT, description: Supabase session JWT of a signed-in member (plus the anon `apikey` header). }
+    staffJwt: { type: http, scheme: bearer, bearerFormat: JWT, description: Supabase session JWT of a user listed in public.staff. }
+  responses:
+    HtmlPage:
+      description: Server-rendered page (no-store, noindex)
+      content: { text/html: { schema: { type: string } } }
+    Error:
+      description: Error with user-safe message
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    DbError:
+      description: PostgREST error; `message` starts with a GBnnn code (docs/02-database.md §errors)
+      content:
+        application/json:
+          schema: { type: object, properties: { code: { type: string }, message: { type: string, example: 'GB023 at least one evidence quote is required before publishing' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, enum: [rate_limited, invalid_body, challenge_failed, validation, unavailable, bad_signature, bad_key] }
+            message: { type: string }
+    EmailEvent:
+      type: object
+      properties:
+        event: { type: string, description: 'Suppresses on: hard_bounce, spam, invalid_email, blocked, complaint' }
+        email: { type: string, format: email }
+    Save:
+      type: object
+      required: [member_id, cycle_id]
+      properties:
+        member_id: { type: string, format: uuid }
+        cycle_id: { type: string, format: uuid }
+        remind_days: { type: array, items: { type: integer, enum: [30, 14, 7, 3, 2, 1] }, default: [7, 2] }
+    PublicCycleRow:
+      type: object
+      properties:
+        cycle_id: { type: string, format: uuid }
+        programme_slug: { type: string }
+        status: { type: string, enum: [published, closed] }
+        deadline_at: { type: [string, 'null'], format: date-time }
+        version_id: { type: integer }
+        snapshot_hash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        doc: { type: object, description: 'Approved snapshot (app.cycle_snapshot) + status + version_id. Never contains risk_score, notes or editor identities (T04e).' }

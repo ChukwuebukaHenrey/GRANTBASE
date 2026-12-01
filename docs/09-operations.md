@@ -1,0 +1,78 @@
+# 09 · Operations: monitoring, environments, secrets, runbooks
+
+Sized for a team of one to three people. Everything here is free-tier or already part of the stack.
+
+## What to watch
+
+| Signal | Source | Alert when | Who acts |
+|---|---|---|---|
+| Deploy verification | `deploy.yml` → `verify-deploy.ts` exits 2 on `mismatch` | any mismatch | admin, same day: the live page differs from what was approved |
+| Builds | GitHub Actions failure email | any failed `deploy` run | admin: catalogue check or build broke; old site keeps serving |
+| `/go` health | Worker observability (Cloudflare dashboard) | 5xx > 1 % over 15 min, or interstitial rate > 5 % (means DB unreachable) | admin |
+| `/go` latency | Worker analytics | p95 > 400 ms from NG for a day | review topology (docs/01-runtime.md) |
+| Dispatcher | `select status, count(*) from outbox group by 1` (saved query) + Edge Function logs | any `dead` row; `pending` P0/P1 older than 30 min; `quota_exhausted` log 3 days running | admin |
+| Cron | `select jobname, status, return_message, end_time from cron.job_run_details order by end_time desc limit 20` | any `failed` | admin |
+| Reports queue | admin console | open scam report > 24 h, any report > 2 working days | editor on duty |
+| Re-check queue | admin console "Needs re-check" | > 20 items | editors |
+| Email health | Brevo dashboard | bounce > 2 %, complaints > 0.1 % | admin: pause digest (`cron.unschedule('weekly-digest')`) |
+| Database | Supabase dashboard + advisors | storage > 70 % of plan, any new security advisor warning other than the two intended views | admin |
+| Uptime | free external monitor (e.g. UptimeRobot) on `/`, `/browse`, and `/go/{known id}` HEAD | down 2 checks in a row | admin |
+
+Errors in the browser: optional Sentry (free tier) for the islands and the Worker via `SENTRY_DSN`; scrub emails and tokens in `beforeSend`. Not wired in code yet (next step 7 in docs/12-build-plan.md).
+
+Logging rule everywhere: no raw IPs, no email addresses, no tokens in logs. The Worker logs nothing personal by construction; the dispatcher logs outbox ids only.
+
+## Environments
+
+See docs/01-runtime.md §Environments. Promotion path: PR → CI green → merge to `main` → deploy workflow (site + Worker). Database migrations are applied **before** the code that needs them: `supabase db push` to staging, smoke-test, then production, then merge.
+
+## Secrets
+
+| Secret | Lives in | Used by | Rotate | Rotation side-effects |
+|---|---|---|---|---|
+| Supabase service key | Worker secret, GitHub secret | Worker, verify job | yearly or on suspicion | redeploy Worker; update GitHub |
+| Supabase service role key | auto-injected in Edge Functions | dispatcher | with the above | – |
+| Supabase anon key | Pages build env, GitHub | browser, build | rarely | rebuild site |
+| `TURNSTILE_SECRET` | Worker | forms | yearly | none |
+| `IP_HASH_SECRET` | Worker | click/report dedupe | yearly | same-day dedupe resets |
+| `UNSUBSCRIBE_SECRET` | Worker **and** dispatcher (must match) | unsubscribe links | only if leaked | every existing unsubscribe link stops working; `/u` page then offers manual unsubscribe by email (add before rotating) |
+| `PAYSTACK_SECRET` | Worker | webhook signature | per Paystack guidance | none if updated together |
+| `EMAIL_WEBHOOK_SECRET` | Worker + provider webhook URL | bounce webhook | yearly | update the provider URL at the same time |
+| `BREVO_API_KEY` | Edge Function secret | dispatcher | yearly | none |
+| `DISPATCH_SECRET` | Edge Function secret + Vault | cron → dispatcher | yearly | update both, then `select cron.schedule(...)` is unchanged (it reads Vault) |
+| `GITHUB_DISPATCH_TOKEN` | Edge Function secret | trigger builds | 90 days (fine-grained PAT expiry) | builds stop silently if it expires: calendar reminder |
+| `CLOUDFLARE_API_TOKEN` | GitHub | deploys | yearly | none |
+
+Rules: secrets never in the repo (`.gitignore` covers `.env*`); a secret pasted in a chat, ticket or screenshot is rotated the same day; only admins can read production secrets.
+
+## Supply chain
+
+- Pin GitHub Actions to commit SHAs before launch (the workflows use tags today, marked in comments).
+- `npm ci` with the lockfile only; Dependabot weekly; no `postinstall` scripts from new dependencies without review.
+- The only browser dependencies are `@supabase/supabase-js`, Pagefind's UI and Turnstile.
+
+## Backups and recovery
+
+| What | How | Restore drill |
+|---|---|---|
+| Database | Supabase daily backups (plan-dependent retention). Weekly `pg_dump` of the catalogue tables to a private bucket via a GitHub Action (to add, step 8). | Quarterly: restore the latest dump into staging and run `scripts/db-test.sh`-style smoke queries. |
+| Static site | Every deploy is immutable in Pages; roll back from the dashboard. | – |
+| Worker | `wrangler rollback`. | – |
+
+## Runbooks
+
+**A scam listing is live.** Editor: Withdraw with reason "suspected scam" (blocks `/go` instantly, emails savers). Admin: check `click` for how many people went through since publication; if any, post a warning in the digest and the WhatsApp channels. Record in the incident log.
+
+**The live site shows the wrong version (verify mismatch).** Check the deploy log for which page; re-run the deploy workflow. If it persists, compare the page's `gb-hash` with `publication_version.snapshot_hash`. A cache layer serving stale HTML is the usual cause: purge the URL.
+
+**Database unreachable.** `/go` shows interstitials (fail closed) and forms return 503; the static site keeps working. Nothing to do at the edge. Check Supabase status; when back, the dispatcher catches up from the outbox.
+
+**Email quota exhausted every day.** P0/P1 keep flowing via the reserve; digest stalls. Upgrade the provider plan or lower digest frequency. Do not raise `EMAIL_DAILY_CAP` above the plan.
+
+**Paystack paid but campaign not active.** Find the reference in Paystack, then `select * from payment where reference = '…'`. If missing, replay the webhook from the Paystack dashboard (recording is idempotent).
+
+**A member asks for their data / deletion.** They can delete in Account. For an export request, run the saved query `member_export(uuid)` (to add) and send within 30 days; log the request.
+
+## Static site headers
+
+`apps/site/public/_headers` (served by Pages): `nosniff`, strict referrer, no camera/mic/location, and a CSP of `script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com` (Pagefind needs WebAssembly; Turnstile needs its origin), `connect-src 'self' https://*.supabase.co`, `frame-ancestors 'none'`. Astro is configured never to inline scripts (`assetsInlineLimit: 0`), so no `'unsafe-inline'` is needed for scripts. JSON-LD and the eligibility data block are non-executable `<script type="application/…json">` and are not affected. `/admin`, `/saved` and `/account` are `no-store`.

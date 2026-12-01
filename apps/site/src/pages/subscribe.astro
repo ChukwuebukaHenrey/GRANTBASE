@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+import Form from '../components/TurnstileForm.astro';
+---
+<Base title="Weekly digest">
+  <h1>Get the weekly digest</h1>
+  <p>Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>
+  <Form id="sub" endpoint="/api/subscribe" submitLabel="Subscribe" success="Check your email and tap the link to confirm. If it isn't there in 5 minutes, check Spam or Promotions.">
+    <label>Email address<br /><input name="email" type="email" required autocomplete="email" style="min-height:var(--tap-min);width:100%;max-width:24rem" /></label>
+    <p><label><input name="consent" type="checkbox" required /> I am 18 or older. Send me the Grantbase weekly digest. I can unsubscribe at any time.</label></p>
+    <p class="muted">We use your email only to send the digest. We never sell or share it. <a href="/privacy">Privacy notice</a>.</p>
+  </Form>
+</Base>

@@ -1,0 +1,47 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Saved opportunities" noindex>
+  <h1>Saved opportunities</h1>
+  <div id="state" role="status"><p class="muted">Loading your saved opportunities…</p></div>
+  <ul id="list" style="list-style:none;padding:0;display:grid;gap:var(--space-3)"></ul>
+  <section class="card" id="cal" hidden style="margin-top:var(--space-6)">
+    <h2 style="margin-top:0">Add deadlines to your calendar</h2>
+    <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>
+    <button class="btn secondary" id="mkcal" type="button">Create calendar link</button>
+    <p id="calout" class="muted" role="status"></p>
+  </section>
+  <script>
+    import { supabase } from '../lib/supabase';
+    import { randomToken } from '../../../../packages/platform/src/index.ts';
+    const state = document.getElementById('state')!, list = document.getElementById('list')!;
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) state.innerHTML = '<p>Sign in to see what you saved and get deadline reminders.</p><p><a class="btn" href="/account?next=/saved">Sign in with email</a></p>';
+    else {
+      // RLS: a member sees only their own saves; the public view gives the approved details.
+      const { data: saves, error } = await supabase.from('save').select('cycle_id, remind_days');
+      if (error) state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p>';
+      else if (!saves.length) state.innerHTML = '<p>You haven\'t saved anything yet. Tap <strong>Save and remind me</strong> on any listing.</p><p><a class="btn" href="/browse">Browse opportunities</a></p>';
+      else {
+        const { data: docs } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
+        state.innerHTML = '';
+        for (const d of (docs ?? []).sort((a, b) => String(a.deadline_at ?? '9').localeCompare(String(b.deadline_at ?? '9')))) {
+          const li = document.createElement('li'); li.className = 'card';
+          const a = document.createElement('a'); a.href = `/p/${d.programme_slug}`; a.textContent = `${d.doc.programme_name} (${d.doc.label})`;
+          const meta = document.createElement('p'); meta.className = 'muted';
+          meta.textContent = d.status === 'closed' ? 'Closed' : d.deadline_at ? `Deadline ${new Date(d.deadline_at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' })} WAT` : 'Rolling';
+          const rm = document.createElement('button'); rm.className = 'btn secondary'; rm.type = 'button'; rm.textContent = 'Remove';
+          rm.onclick = async () => { await supabase.from('save').delete().eq('cycle_id', d.cycle_id); li.remove(); };
+          li.append(a, meta, rm); list.append(li);
+        }
+        const missing = saves.length - (docs?.length ?? 0);
+        if (missing > 0) state.innerHTML = `<p class="muted">${missing} saved item(s) were removed from Grantbase. We emailed you about each one.</p>`;
+        document.getElementById('cal')!.hidden = false;
+        document.getElementById('mkcal')!.onclick = async () => {
+          const t = randomToken(); const { error: e } = await supabase.rpc('create_calendar_token', { p_token: t });
+          document.getElementById('calout')!.textContent = e ? 'Could not create a link. Try again.' : `Your calendar link (any older link stops working): ${location.origin}/cal/${t}.ics`;
+        };
+      }
+    }
+  </script>
+</Base>

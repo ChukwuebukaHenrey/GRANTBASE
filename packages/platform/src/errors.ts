@@ -1,0 +1,27 @@
+// User-facing copy for every database error code (GBnnn). The admin editor and the site show these instead of
+// raw Postgres messages. Test P-ERR scans the migrations so a new code cannot ship without copy.
+export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; message: string }> = {
+  GB001: { who: 'member', message: 'Accounts are for people aged 18 or over. You can still browse and get the weekly digest.' },
+  GB010: { who: 'staff', message: 'Use the Publish or Withdraw buttons to change status; it can\'t be edited directly.' },
+  GB020: { who: 'staff', message: 'Your role can\'t do this. Ask an admin.' },
+  GB021: { who: 'staff', message: 'This cycle no longer exists. Refresh the page.' },
+  GB022: { who: 'staff', message: 'Withdrawn or archived cycles can\'t be published. An admin can reinstate a withdrawn cycle.' },
+  GB023: { who: 'staff', message: 'Add at least one evidence quote from the official page before publishing.' },
+  GB024: { who: 'staff', message: 'Add a deadline, or tick "Rolling" if the organiser reviews applications as they arrive.' },
+  GB025: { who: 'staff', message: 'This listing is high risk (fee, off-domain link or scam signals). An admin must publish it.' },
+  GB026: { who: 'staff', message: 'Explain the fee in "Fee note" (amount and what it is for) before publishing.' },
+  GB027: { who: 'staff', message: 'Give a reason. It is recorded in the audit log.' },
+  GB028: { who: 'staff', message: 'Choose an outcome for this report.' },
+  GB029: { who: 'staff', message: 'Only withdrawn or quarantined cycles can be reinstated.' },
+  GB030: { who: 'member', message: 'Please sign in again.' },
+  GB031: { who: 'staff', message: 'The apply link isn\'t on the organisation\'s own website. An admin must approve off-domain links.' },
+  GB032: { who: 'staff', message: 'Two people reported this listing, so it is quarantined. An admin must review it before it goes back up.' },
+  GB034: { who: 'staff', message: 'This listing has some risk signals, so a different editor must review and publish it. Ask a colleague.' },
+  GB033: { who: 'staff', message: 'Only an admin can lower a risk score.' },
+};
+
+/** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */
+export function friendlyDbError(message: string | null | undefined): string {
+  const code = /\bGB\d{3}\b/.exec(message ?? '')?.[0];
+  return code && DB_ERRORS[code] ? DB_ERRORS[code].message : 'Something went wrong. Try again, and tell an admin if it keeps happening.';
+}

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Applies the Supabase test shim + all migrations to a throwaway database, then runs the SQL test suite
+# and the concurrency tests. Usage: PGHOST=... PGUSER=... scripts/db-test.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+DB=${TEST_DB:-grantbase_test}
+PSQL="psql -X -v ON_ERROR_STOP=1 -q"
+$PSQL -d postgres -c "drop database if exists $DB" -c "create database $DB"
+$PSQL -d $DB -f db/test/00_supabase_shim.sql
+for f in db/migrations/*.sql; do echo "migrate: $f"; $PSQL -d $DB -f "$f"; done
+echo "sql tests:"; $PSQL -d $DB -f db/test/10_tests.sql
+echo "concurrency tests:"; DB=$DB bash db/test/20_concurrency.sh
+
+echo "== cron schedule (stubbed pg_cron/pg_net/vault)"
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/25_cron_stub.sql
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/cron.sql > /dev/null
+psql -v ON_ERROR_STOP=1 -q -d "$DB" -f db/cron.sql > /dev/null   # idempotent
+psql -v ON_ERROR_STOP=1 -qtA -d "$DB" -c "select count(*) from cron.jobs" | grep -qx 7
+psql -v ON_ERROR_STOP=1 -qtA -d "$DB" <<'SQL'
+do $$ declare j record; begin
+  for j in select * from cron.jobs loop execute j.command; end loop;   -- every job command runs against the real schema
+  raise notice 'ok - CR1 all 7 scheduled commands execute';
+end $$;
+SQL
+echo "ALL CRON TESTS PASSED"
+
+echo "== index usage"
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/30_explain.sql

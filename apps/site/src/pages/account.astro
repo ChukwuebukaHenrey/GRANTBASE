@@ -1,0 +1,83 @@
+---
+// Sign-in (magic link, PKCE) + profile + reminder consent + delete account. Spec: docs/04-auth.md, docs/05-screens.md §S7.
+import Base from '../layouts/Base.astro';
+---
+<Base title="Your account" noindex>
+  <section id="signin" hidden>
+    <h1>Sign in or create an account</h1>
+    <p>We'll email you a sign-in link. No password needed.</p>
+    <form id="magic">
+      <label>Email address<br /><input name="email" type="email" required autocomplete="email" style="min-height:var(--tap-min);width:100%;max-width:24rem" /></label>
+      <p><label><input name="adult" type="checkbox" required /> I am 18 or older</label></p>
+      <p class="muted">Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.</p>
+      <p><label><input name="reminders" type="checkbox" checked /> Email me deadline reminders for opportunities I save (7 and 2 days before)</label></p>
+      <p class="muted">By continuing you agree to the <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
+      <button class="btn" type="submit">Email me a sign-in link</button>
+      <p id="magic-msg" role="status"></p>
+    </form>
+  </section>
+  <section id="me" hidden>
+    <h1>Your account</h1>
+    <p id="who" class="muted"></p>
+    <section id="reminders" class="card">
+      <h2 style="margin-top:0">Deadline reminders</h2>
+      <label><input id="rem" type="checkbox" /> Email me 7 days and 2 days before a saved opportunity closes</label>
+      <p id="rem-msg" class="muted" role="status"></p>
+    </section>
+    <section id="profile" class="card" style="margin-top:var(--space-4)">
+      <h2 style="margin-top:0">Your profile (for "Check my fit")</h2>
+      <p class="muted">Saved on this device only. We use it to tell you which listed requirements you match. It is never shared with organisers.</p>
+      <form id="pf">
+        <label>Level <select name="level"><option value="">Not set</option>{['100L','200L','300L','400L','500L','600L','final_year','graduate','nysc','masters','phd'].map((l) => <option value={l}>{l.replace('_',' ')}</option>)}</select></label>
+        <label>State of origin <input name="state_of_origin" maxlength="2" placeholder="e.g. IM" /></label>
+        <label>Citizenship <input name="citizenship" placeholder="NG" value="NG" /></label>
+        <button class="btn secondary" type="submit">Save profile on this device</button>
+        <span id="pf-msg" class="muted" role="status"></span>
+      </form>
+    </section>
+    <section class="card" style="margin-top:var(--space-4)">
+      <h2 style="margin-top:0">Sign out or delete</h2>
+      <button class="btn secondary" id="out" type="button">Sign out</button>
+      <details style="margin-top:var(--space-4)"><summary>Delete my account</summary>
+        <p>This deletes your account, saved list and calendar link straight away. We keep a record that you agreed to and withdrew consent, as the law requires. It cannot be undone.</p>
+        <button class="btn" id="del" type="button" style="background:var(--color-danger)">Delete my account permanently</button>
+      </details>
+    </section>
+  </section>
+  <script>
+    import { supabase } from '../lib/supabase';
+    const CONSENT_VERSION = '2026-12-v1';
+    const next = new URLSearchParams(location.search).get('next') ?? '/saved';
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) {
+      document.getElementById('signin')!.hidden = false;
+      document.getElementById('magic')!.addEventListener('submit', async (e) => {
+        e.preventDefault(); const f = new FormData(e.currentTarget as HTMLFormElement); const msg = document.getElementById('magic-msg')!;
+        localStorage.setItem('gb.pending_reminders', f.get('reminders') ? '1' : '0');
+        const { error } = await supabase.auth.signInWithOtp({ email: String(f.get('email')), options: {
+          emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+          data: { is_adult: 'true' } } });   // the DB trigger refuses sign-up without this (GB001)
+        msg.textContent = error ? 'We could not send the link. Check the address and try again in a minute.' : 'Check your email for a sign-in link. It works once and expires in 1 hour.';
+      });
+    } else {
+      document.getElementById('me')!.hidden = false;
+      document.getElementById('who')!.textContent = `Signed in as ${data.user.email}`;
+      const rem = document.getElementById('rem') as HTMLInputElement;
+      const { data: settings } = await supabase.rpc('my_settings');
+      rem.checked = !!settings?.reminders;
+      rem.onchange = async () => { const { error } = await supabase.rpc('set_reminder_consent', { p_granted: rem.checked, p_text_version: CONSENT_VERSION });
+        document.getElementById('rem-msg')!.textContent = error ? 'Could not save. Try again.' : rem.checked ? 'Reminders on.' : 'Reminders off. We will not email you about deadlines.'; };
+      const pf = document.getElementById('pf') as HTMLFormElement;
+      try { const p = JSON.parse(localStorage.getItem('gb.profile') ?? '{}'); for (const k of ['level','state_of_origin']) if (p[k]) (pf.elements.namedItem(k) as HTMLInputElement).value = p[k]; } catch { /* ignore */ }
+      pf.onsubmit = (e) => { e.preventDefault(); const f = new FormData(pf);
+        localStorage.setItem('gb.profile', JSON.stringify({ level: f.get('level') || undefined, state_of_origin: String(f.get('state_of_origin') || '').toUpperCase() || undefined,
+          citizenship: String(f.get('citizenship') || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) }));
+        document.getElementById('pf-msg')!.textContent = 'Saved on this device.'; };
+      document.getElementById('out')!.onclick = async () => { await supabase.auth.signOut(); location.href = '/'; };
+      document.getElementById('del')!.onclick = async () => {
+        if (!confirm('Delete your Grantbase account permanently?')) return;
+        const { error } = await supabase.rpc('delete_me'); if (error) { alert('Could not delete your account. Please contact privacy@grantbase.ng.'); return; }
+        await supabase.auth.signOut(); localStorage.removeItem('gb.profile'); location.href = '/?deleted=1'; };
+    }
+  </script>
+</Base>

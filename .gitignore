@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.wrangler/
+apps/site/src/data/catalogue.json
+supabase/functions/dispatcher/lib/
+emails/preview/
+apps/site/public/catalogue-meta.json
+.astro/

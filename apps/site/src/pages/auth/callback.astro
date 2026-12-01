@@ -1,0 +1,29 @@
+---
+// Magic-link landing. Uses token_hash + verifyOtp (works when the link opens in a different browser, e.g. the
+// Gmail app's in-app browser) and asks for one tap first, so email link scanners can't consume the one-time token.
+// Spec: docs/04-auth.md.
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Finish signing in" noindex>
+  <h1>Finish signing in</h1>
+  <p id="msg" role="status">Tap the button to sign in to Grantbase.</p>
+  <button class="btn" id="go" type="button">Sign me in</button>
+  <script>
+    import { supabase } from '../../lib/supabase';
+    const q = new URLSearchParams(location.search);
+    const raw = q.get('next') ?? '/saved';
+    const next = raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : '/saved';   // no open redirect
+    const msg = document.getElementById('msg')!; const btn = document.getElementById('go') as HTMLButtonElement;
+    const tokenHash = q.get('token_hash'), code = q.get('code');
+    if (!tokenHash && !code) { msg.innerHTML = 'This sign-in link is incomplete. <a href="/account">Get a new link</a>.'; btn.hidden = true; }
+    btn.onclick = async () => {
+      btn.disabled = true; msg.textContent = 'Signing you in…';
+      const { error } = tokenHash ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
+                                  : await supabase.auth.exchangeCodeForSession(code!);
+      if (error) { msg.innerHTML = 'That link has expired or was already used. <a href="/account">Get a new sign-in link</a>.'; btn.hidden = true; return; }
+      if (localStorage.getItem('gb.pending_reminders') === '1') await supabase.rpc('set_reminder_consent', { p_granted: true, p_text_version: '2026-12-v1' });
+      localStorage.removeItem('gb.pending_reminders');
+      location.replace(next);
+    };
+  </script>
+</Base>

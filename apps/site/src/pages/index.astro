@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+import Card from '../components/OpportunityCard.astro';
+import { browse } from '../../../../packages/catalogue/src/index.ts';
+import { DOCS } from '../lib/data';
+const now = new Date().toISOString();
+const closing = browse(DOCS, { closing: 'week' }, now).slice(0, 6);
+const fresh = browse(DOCS, { sort: 'recent' }, now).slice(0, 6);
+const live = browse(DOCS, {}, now).length;
+---
+<Base title="Scholarships, internships and fellowships for Nigerian students">
+  <p id="flash" role="status" hidden></p>
+  <script>if (new URLSearchParams(location.search).get('deleted') === '1') { const f = document.getElementById('flash')!; f.textContent = 'Your account has been deleted.'; f.hidden = false; }</script>
+  <section style="padding:var(--space-8) 0">
+    <h1 style="font-size:var(--text-xl);margin:0 0 var(--space-2)">Find opportunities you can actually apply for.</h1>
+    <p style="margin:0 0 var(--space-4)">{live} open opportunities, each checked against the organiser's official page. Free, always.</p>
+    <form action="/browse" role="search" style="display:flex;gap:var(--space-2);flex-wrap:wrap">
+      <label class="visually-hidden" for="q">Search opportunities</label>
+      <input id="q" name="q" type="search" placeholder="Try “engineering scholarship” or “SIWES Lagos”" style="flex:1 1 16rem;min-height:var(--tap-min);padding:0 var(--space-3)" />
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <!-- SLOT hero.illustration (optional; must not push the search box below the fold at 360×640) -->
+  </section>
+  <section aria-labelledby="closing-h">
+    <h2 id="closing-h">Closing this week</h2>
+    {closing.length ? <div style="display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))">{closing.map((d) => <Card doc={d} now={now} />)}</div>
+      : <p class="muted">Nothing closes in the next 7 days. <a href="/browse">Browse everything open</a>.</p>}
+  </section>
+  <section aria-labelledby="new-h" style="margin-top:var(--space-8)">
+    <h2 id="new-h">Recently added</h2>
+    <div style="display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))">{fresh.map((d) => <Card doc={d} now={now} />)}</div>
+  </section>
+  <section class="card" style="margin-top:var(--space-8)">
+    <h2 style="margin-top:0">Get the weekly digest</h2>
+    <p>New opportunities and what closes soon, every Thursday morning. One email a week. Unsubscribe in one click.</p>
+    <a class="btn" href="/subscribe">Subscribe</a>
+  </section>
+</Base>

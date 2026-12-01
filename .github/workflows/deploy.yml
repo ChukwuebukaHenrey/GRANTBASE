@@ -1,0 +1,45 @@
+name: deploy
+# Runs on merge to main (code changes) and on repository_dispatch "site_build" (sent by the dispatcher after a publish).
+on:
+  push: { branches: [main] }
+  repository_dispatch: { types: [site_build] }
+  workflow_dispatch:
+concurrency: { group: deploy-production, cancel-in-progress: false }   # builds queue; never two at once
+permissions: { contents: read }
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    environment: production
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      SITE_ORIGIN: https://grantbase.ng
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.18" }
+      - run: npm ci
+      - name: Fetch approved catalogue (fails the build, keeping the old site, if checks fail)
+        run: node scripts/fetch-catalogue.ts
+      - run: npm run build --workspace @grantbase/site
+      - name: Deploy static site
+        run: npx wrangler pages deploy apps/site/dist --project-name grantbase --branch main
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
+      - name: Verify the live site shows each newly approved version
+        run: sleep 30 && node scripts/verify-deploy.ts
+        env: { SUPABASE_SERVICE_KEY: "${{ secrets.SUPABASE_SERVICE_KEY }}" }
+  worker:
+    if: github.event_name != 'repository_dispatch'
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.18" }
+      - run: npm ci
+      - run: npx wrangler deploy
+        working-directory: apps/worker
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }

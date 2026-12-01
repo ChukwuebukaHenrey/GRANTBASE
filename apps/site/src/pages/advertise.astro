@@ -1,0 +1,29 @@
+---
+import Base from '../layouts/Base.astro';
+import Form from '../components/TurnstileForm.astro';
+---
+<Base title="Partner with Grantbase">
+  <h1>Reach students who are actively looking</h1>
+  <p>Grantbase is free for students. It is paid for by organisations that want to reach them: training providers, employers, event organisers and programmes.</p>
+  <h2>What you can buy</h2>
+  <ul>
+    <li><strong>Featured event</strong>: a clearly labelled slot on the home page and in the weekly digest for a set period.</li>
+    <li><strong>Sponsored listing</strong>: your verified opportunity, shown with a "Sponsored" label in browse results.</li>
+    <li><strong>Digest slot</strong>: one labelled block in the Thursday email.</li>
+  </ul>
+  <h2>What you can't buy</h2>
+  <ul>
+    <li>A place in our organic rankings or "closing soon" lists.</li>
+    <li>A listing we haven't verified, or one that charges students to apply without saying so.</li>
+    <li>Student contact details. We never sell or share them.</li>
+  </ul>
+  <p>We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them. <a href="/about/advertising-policy">Advertising policy</a>.</p>
+  <h2>Ask about pricing</h2>
+  <Form id="enq" endpoint="/api/enquiry" submitLabel="Send enquiry" success="Thanks. Your reference is {ref}. We reply within 2 working days.">
+    <label>Organisation<br /><input name="org_name" required maxlength="160" style="width:100%" /></label>
+    <label>Your name<br /><input name="contact_name" required maxlength="120" style="width:100%" /></label>
+    <label>Work email<br /><input name="contact_email" type="email" required style="width:100%;max-width:24rem" /></label>
+    <label>Interested in<br /><select name="product"><option value="featured_event">Featured event</option><option value="sponsored_listing">Sponsored listing</option><option value="newsletter_slot">Digest slot</option><option value="board">Partner board</option><option value="other">Something else</option></select></label>
+    <label>Message<br /><textarea name="message" maxlength="2000" rows="4" style="width:100%"></textarea></label>
+  </Form>
+</Base>
