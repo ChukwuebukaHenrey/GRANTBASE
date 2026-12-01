@@ -5,9 +5,14 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { dispatchOnce, brevoSender, type OutboxRow } from './lib/distribution/src/dispatch.ts';
 import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { reserveFor } from './lib/distribution/src/index.ts';
+import { authorise } from './auth.ts';
 
 Deno.serve(async (req) => {
-  if (req.headers.get('Authorization') !== `Bearer ${Deno.env.get('DISPATCH_SECRET')}`) return new Response('forbidden', { status: 403 });
+  const auth = authorise(req.headers.get('Authorization'), Deno.env.get('DISPATCH_SECRET'));
+  if (!auth.ok) {
+    if (auth.status === 500) console.error(JSON.stringify({ event: 'misconfigured', detail: 'DISPATCH_SECRET unset or shorter than 32 characters' }));
+    return new Response(auth.message, { status: auth.status });
+  }
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const origin = Deno.env.get('SITE_ORIGIN') ?? 'https://grantbase.ng';
   const dailyCap = Number(Deno.env.get('EMAIL_DAILY_CAP') ?? '300');

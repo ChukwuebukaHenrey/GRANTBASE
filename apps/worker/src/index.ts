@@ -1,7 +1,7 @@
 // Grantbase edge Worker (Cloudflare Workers). The only server-side code on the request path.
 // Holds the Supabase service key; the browser never calls service functions directly (SQL test T16a).
 // Routes and contracts: docs/03-api.md and openapi.yaml. Topology: docs/01-runtime.md.
-import { decideRedirect, classifyUserAgent, ipHash, randomToken, sha256Hex, unsubscribeToken } from '../../../packages/platform/src/index.ts';
+import { decideRedirect, classifyRequest, safeTarget, ipHash, randomToken, sha256Hex, unsubscribeToken } from '../../../packages/platform/src/index.ts';
 import { pages } from './pages.ts';
 import { buildIcs } from './ics.ts';
 
@@ -16,6 +16,9 @@ export interface Env {
   SITE_ORIGIN: string;              // e.g. https://grantbase.ng
   CONSENT_TEXT_VERSION: string;     // e.g. 2026-12-v1
   RATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };   // Workers rate-limit binding (approximate)
+  ALLOW_NO_RATE_LIMITER?: string;   // "1" only in local/dev: without the binding public form POSTs are refused (fail closed)
+  TURNSTILE_HOSTNAMES?: string;     // extra comma-separated hostnames a Turnstile token may be minted on (default: the SITE_ORIGIN host)
+  TURNSTILE_REQUIRE_ACTION?: string; // "1" once the site widgets set data-action: tokens without the expected action are then refused
 }
 
 export interface Db { rpc<R = unknown>(fn: string, args: Record<string, unknown>): Promise<R> }
@@ -51,19 +54,48 @@ const err = (status: number, code: string, message: string) => json(status, { er
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$/;
+const PAYSTACK_REF = /^[A-Za-z0-9._=-]{1,100}$/;
 const today = () => new Date().toISOString().slice(0, 10);
 
-async function verifyTurnstile(env: Env, token: unknown, ip: string, fetcher: typeof fetch): Promise<boolean> {
-  if (typeof token !== 'string' || !token) return false;
+/** The Turnstile `action` each public form must be minted with (set as data-action on the widget). */
+export const TURNSTILE_ACTIONS: Record<string, string> = { '/api/report': 'report', '/api/submit': 'submit', '/api/subscribe': 'subscribe', '/api/enquiry': 'enquiry' };
+
+/** 'ok' | 'failed' (token invalid, wrong hostname or action) | 'unavailable' (siteverify unreachable: retryable, not the visitor's fault). */
+export async function verifyTurnstile(env: Env, token: unknown, ip: string, fetcher: typeof fetch, action?: string): Promise<'ok' | 'failed' | 'unavailable'> {
+  if (typeof token !== 'string' || !token || token.length > 2048) return 'failed';
   const body = new FormData();
   body.set('secret', env.TURNSTILE_SECRET); body.set('response', token); body.set('remoteip', ip);
-  const r = await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body });
-  return r.ok && ((await r.json()) as { success?: boolean }).success === true;
+  let res: { success?: boolean; hostname?: string; action?: string };
+  try {
+    const r = await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body, signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return 'unavailable';
+    res = (await r.json()) as typeof res;
+  } catch { return 'unavailable'; }
+  if (res.success !== true) return 'failed';
+  // a token minted on another site that shares the sitekey, or for another form, is refused
+  const hosts = new Set([new URL(env.SITE_ORIGIN).hostname.toLowerCase(), ...(env.TURNSTILE_HOSTNAMES ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)]);
+  if (typeof res.hostname !== 'string' || !hosts.has(res.hostname.toLowerCase())) return 'failed';
+  if (action) {
+    if (res.action) { if (res.action !== action) return 'failed'; }
+    else if (env.TURNSTILE_REQUIRE_ACTION === '1') return 'failed';
+  }
+  return 'ok';
 }
 
-async function rateLimited(env: Env, key: string): Promise<boolean> {
-  if (!env.RATE_LIMITER) return false;                     // approximate abuse control only (ADR-13): never billing or security
-  return !(await env.RATE_LIMITER.limit({ key })).success;
+/** 'ok' | 'limited' | 'unavailable'. A missing or failing limiter fails CLOSED for public form POSTs (set ALLOW_NO_RATE_LIMITER=1 in dev only).
+ *  The limiter is approximate abuse control (ADR-13), but an absent binding means a misconfigured deploy and must be loud, not silent. */
+async function rateCheck(env: Env, key: string): Promise<'ok' | 'limited' | 'unavailable'> {
+  if (!env.RATE_LIMITER) return env.ALLOW_NO_RATE_LIMITER === '1' ? 'ok' : 'unavailable';
+  try { return (await env.RATE_LIMITER.limit({ key })).success ? 'ok' : 'limited'; } catch { return 'unavailable'; }
+}
+
+/** Route label for logs: bearer tokens in paths and secrets in query strings are replaced, never logged (SEC-13). */
+export function redactRoute(pathname: string): string {
+  return pathname
+    .replace(/^\/u\/[^/]+$/, '/u/[token]')
+    .replace(/^\/cal\/[^/]+\.ics$/, '/cal/[token].ics')
+    .replace(/^\/go\/[^/]+$/, '/go/[cycle]')
+    .replace(/[A-Za-z0-9_-]{20,}/g, '[redacted]');
 }
 
 async function readJson(req: Request, maxBytes = 8_192): Promise<Record<string, unknown> | null> {
@@ -74,7 +106,20 @@ async function readJson(req: Request, maxBytes = 8_192): Promise<Record<string, 
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : null);
 const optStr = (v: unknown, max: number) => (v == null || v === '' ? '' : typeof v === 'string' && v.length <= max ? v.trim() : null);
 
-export async function handle(req: Request, env: Env, deps: { db?: Db; fetcher?: typeof fetch } = {}): Promise<Response> {
+export type Logger = (line: Record<string, unknown>) => void;
+const defaultLog: Logger = (line) => console.log(JSON.stringify(line));
+
+/** Entry point. Logs one redacted line per request: method, route label and status only. Never the query string, a token, an IP or an email. */
+export async function handle(req: Request, env: Env, deps: { db?: Db; fetcher?: typeof fetch; log?: Logger } = {}): Promise<Response> {
+  const log = deps.log ?? defaultLog;
+  let res: Response;
+  try { res = await handleRoute(req, env, deps); }
+  catch { res = err(500, 'internal', 'Something went wrong. Please try again shortly.'); }
+  try { log({ event: 'request', method: req.method, route: redactRoute(new URL(req.url).pathname), status: res.status }); } catch { /* logging must never break a response */ }
+  return res;
+}
+
+async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: typeof fetch }): Promise<Response> {
   const fetcher = deps.fetcher ?? fetch;
   const db = deps.db ?? supabaseDb(env, fetcher);
   const url = new URL(req.url);
@@ -86,24 +131,36 @@ export async function handle(req: Request, env: Env, deps: { db?: Db; fetcher?: 
   if (go && (req.method === 'GET' || req.method === 'HEAD')) {
     const cycleId = go[1];
     if (!UUID.test(cycleId)) return html(404, pages.notFound());
-    const ua = classifyUserAgent(req.headers.get('User-Agent'));
+    const ua = classifyRequest(req.headers.get('User-Agent'), req.headers);
     const token = url.searchParams.get('t');
     const channel = (url.searchParams.get('s') ?? 'web').slice(0, 20);
-    let state: { dbReachable: boolean; slug?: string; found?: boolean; status?: string; url?: string; blocklisted?: boolean; allowed?: boolean; risk_score?: number; published_hours_ago?: number };
+    // optional sponsor placement id (?p=): sent to go_resolve only when present, so the RPC call shape is unchanged for ordinary links
+    const placement = /^[0-9]{1,12}$/.test(url.searchParams.get('p') ?? '') ? Number(url.searchParams.get('p')) : null;
+    type GoRow = { found: boolean; slug?: string; status?: string; url?: string; blocklisted?: boolean; allowed?: boolean; risk_score?: number; published_hours_ago?: number;
+                   official_domain?: string | null; allowed_domains?: string[] | null };
+    let state: Partial<GoRow> & { dbReachable: boolean };
     try {
-      const r = await db.rpc<{ found: boolean; slug?: string; status?: string; url?: string; blocklisted?: boolean; allowed?: boolean; risk_score?: number; published_hours_ago?: number }>('go_resolve', {
+      const args: Record<string, unknown> = {
         p_cycle: cycleId, p_token: token, p_ip_hash: await ipHash(ip, env.IP_HASH_SECRET, today()),
         p_ua_class: ua, p_is_head: req.method === 'HEAD', p_channel: channel,
-      });
+      };
+      if (placement !== null) args.p_placement = placement;
+      const r = await db.rpc<GoRow>('go_resolve', args);
       state = { dbReachable: true, ...r };
     } catch {
       state = { dbReachable: false };
     }
     const d = decideRedirect({ dbReachable: state.dbReachable, found: state.found, status: state.status, blocklisted: state.blocklisted,
-      allowed: state.allowed, riskScore: state.risk_score, publishedHoursAgo: state.published_hours_ago });
+      allowed: state.allowed, riskScore: state.risk_score, publishedHoursAgo: state.published_hours_ago,
+      // GB-F-011: the Worker re-parses the target itself against the approved host(s) the database returns (official_domain, allowed_domains)
+      url: state.url, approved: { orgDomain: state.official_domain, allowedHosts: state.allowed_domains } });
     const listing = state.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(state.slug) ? `${env.SITE_ORIGIN}/p/${state.slug}` : `${env.SITE_ORIGIN}/browse`;
     switch (d.action) {
-      case 'redirect': return new Response(null, { status: 302, headers: { Location: state.url as string, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+      case 'redirect': {
+        const t = safeTarget(state.url, { orgDomain: state.official_domain, allowedHosts: state.allowed_domains });
+        if (!t.ok) return html(410, pages.blocked('destination failed the safety check'));   // unreachable: decideRedirect already refused; defence in depth
+        return new Response(null, { status: 302, headers: { Location: t.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+      }
       case 'interstitial': return html(200, pages.interstitial(state.url ?? null, d.reason, listing));
       case 'closed': return html(410, pages.closed(listing));
       case 'not_found': return html(404, pages.notFound());
@@ -113,10 +170,14 @@ export async function handle(req: Request, env: Env, deps: { db?: Db; fetcher?: 
 
   // ------------------------------------------------------------------ public forms (Turnstile + rate limit)
   if (req.method === 'POST' && ['/api/report', '/api/submit', '/api/subscribe', '/api/enquiry'].includes(path)) {
-    if (await rateLimited(env, `${path}:${ip}`)) return err(429, 'rate_limited', 'Too many requests. Try again in a minute.');
+    const rate = await rateCheck(env, `${path}:${ip}`);
+    if (rate === 'limited') return err(429, 'rate_limited', 'Too many requests. Try again in a minute.');
+    if (rate === 'unavailable') return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');   // fail closed
     const body = await readJson(req);
     if (!body) return err(400, 'invalid_body', 'Send a JSON object under 8 KB.');
-    if (!(await verifyTurnstile(env, body.turnstile, ip, fetcher))) return err(403, 'challenge_failed', 'Please complete the verification check.');
+    const ts = await verifyTurnstile(env, body.turnstile, ip, fetcher, TURNSTILE_ACTIONS[path]);
+    if (ts === 'unavailable') return err(503, 'unavailable', 'The verification check is unavailable right now. Please try again shortly.');
+    if (ts !== 'ok') return err(403, 'challenge_failed', 'Please complete the verification check.');
     try {
       if (path === '/api/report') {
         const cycle = str(body.cycle_id, 36), field = str(body.field, 20), note = optStr(body.note, 1000);
@@ -186,20 +247,33 @@ export async function handle(req: Request, env: Env, deps: { db?: Db; fetcher?: 
   // ------------------------------------------------------------------ Paystack webhook
   if (req.method === 'POST' && path === '/webhooks/paystack') {
     const raw = await req.text();
+    if (raw.length > 64_000) return err(413, 'invalid_body', 'Body too large.');
     const sig = req.headers.get('x-paystack-signature') ?? '';
     if (!(await verifyPaystack(raw, sig, env.PAYSTACK_SECRET))) return err(401, 'bad_signature', 'Signature check failed.');
-    let evt: { event?: string; data?: { reference?: string; amount?: number; metadata?: { campaign_id?: string } } };
+    let evt: { event?: string; data?: { reference?: unknown; amount?: unknown; currency?: unknown; metadata?: { campaign_id?: unknown } } };
     try { evt = JSON.parse(raw); } catch { return err(400, 'invalid_body', 'Not JSON.'); }
-    if (evt.event !== 'charge.success' || !evt.data?.reference) return json(200, { ignored: true });
-    const campaign = evt.data.metadata?.campaign_id ?? null;
-    await db.rpc('record_payment', { p_reference: evt.data.reference, p_campaign: campaign,
-      p_amount: Math.floor((evt.data.amount ?? 0) / 100), p_raw: evt });    // Paystack amounts are in kobo
-    return json(200, { ok: true });
+    if (!evt || typeof evt !== 'object' || evt.event !== 'charge.success') return json(200, { ignored: true });
+    const d = evt.data;
+    const reference = typeof d?.reference === 'string' && PAYSTACK_REF.test(d.reference) ? d.reference : null;
+    if (!reference) return json(200, { ignored: 'reference' });                    // signed but malformed: acknowledge, do not retry forever
+    if (d?.currency !== 'NGN') return json(200, { ignored: 'currency' });          // amounts are treated as naira; never activate on another currency (LOG-19)
+    const kobo = d.amount;
+    if (typeof kobo !== 'number' || !Number.isFinite(kobo) || kobo <= 0) return json(200, { ignored: 'amount' });
+    // an unknown or malformed campaign id still records the payment (evidence of money received) but cannot activate anything
+    const cid = d.metadata?.campaign_id;
+    const campaign = typeof cid === 'string' && UUID.test(cid) ? cid : null;
+    try {
+      await db.rpc('record_payment', { p_reference: reference, p_campaign: campaign, p_amount: Math.floor(kobo / 100), p_raw: evt });   // Paystack amounts are in kobo
+    } catch { return err(503, 'unavailable', 'Could not record the payment right now.'); }   // transient: Paystack retries; recording is idempotent
+    return json(200, { ok: true, campaign: campaign !== null });
   }
 
   // ------------------------------------------------------------------ email provider events (bounces, complaints)
   if (req.method === 'POST' && path === '/webhooks/email') {
-    if (!timingSafeEqual(url.searchParams.get('key') ?? '', env.EMAIL_WEBHOOK_SECRET)) return err(401, 'bad_key', 'Unknown caller.');
+    // preferred: secret in a header (never logged with the URL); the legacy ?key= form still works but sits in request URLs (SEC-13)
+    const bearer = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
+    const presented = req.headers.get('X-Webhook-Key') ?? bearer ?? url.searchParams.get('key') ?? '';
+    if (!timingSafeEqual(presented, env.EMAIL_WEBHOOK_SECRET ?? '')) return err(401, 'bad_key', 'Unknown caller.');
     const body = await readJson(req, 64_000);
     if (!body) return err(400, 'invalid_body', 'Not JSON.');
     const events = Array.isArray((body as { events?: unknown }).events) ? (body as { events: unknown[] }).events : [body];
@@ -207,7 +281,8 @@ export async function handle(req: Request, env: Env, deps: { db?: Db; fetcher?: 
     for (const e of events as Array<{ event?: string; email?: string }>) {
       // hard bounces, spam complaints and invalid addresses suppress the address for everything except P0 confirmations
       if (e.email && EMAIL.test(e.email) && ['hard_bounce', 'spam', 'invalid_email', 'blocked', 'complaint'].includes(String(e.event))) {
-        await db.rpc('record_bounce', { p_email: e.email, p_reason: String(e.event) }); n++;
+        try { await db.rpc('record_bounce', { p_email: e.email, p_reason: String(e.event) }); n++; }
+        catch { return err(503, 'unavailable', 'Could not record the event right now.'); }   // provider retries the whole batch; record_bounce is idempotent
       }
     }
     return json(200, { suppressed: n });
