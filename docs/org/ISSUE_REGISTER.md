@@ -12,7 +12,7 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-011 | High | /go allowlist + structural risk fooled by `\\` and `user@` URLs → redirect to attacker host | SEC-02 | R1 (SQL) + R4 (Worker re-check) | IN_PROGRESS |
 | GB-F-012 | High | One editor self-certifies safeguards: org domain edits unaudited (GB031 bypass), four-eyes bypass, risk floor copied, self-verified rules; GB034 blocks legitimate 2nd editor | SEC-07, LOG-03, LOG-14 | R1 | IN_PROGRESS |
 | GB-F-013 | High | Unpublished deadline edits drive expiry, reminders, calendar; past-deadline/rolling cycles never close | LOG-01, LOG-22, SEC-10(cal), A1 I18 | R2 | IN_PROGRESS |
-| GB-F-014 | High (latent) | Eligibility engine: unknown vocabulary → definite verdict or crash; preferred criteria evaluate TRUE; reasons contradict verdict; age vs today | LOG-06..10 | R3 | REVIEW — R3 merged (e8bf4c1); orchestrator re-run: npm test 115/115, typecheck clean, eligibility repro 23/24 (LOG-08 design question open); G2 cycle-2 re-verification in progress |
+| GB-F-014 | High (latent) | Eligibility engine: unknown vocabulary → definite verdict or crash; preferred criteria evaluate TRUE; reasons contradict verdict; age vs today | LOG-06..10 | R3 | REMEDIATION — cycle 2 (G2): LOG-06/07/09/10 VERIFIED; LOG-08 NOT VERIFIED (redesign: validateRule error for dated cycles without as_of; runtime evaluates today-WAT and deadline, U if they disagree; site must pass WAT date + deadline) |
 | GB-F-015 | Medium | JSON/JSON-LD on /p/{slug} breakable with `</script>` → HTML injection / meta-refresh redirect | SEC-08 | C2 (pages) + R4 (catalogue check rejects `<`) | IN_PROGRESS |
 | GB-F-016 | Medium | Report-based quarantine abusable (two reports by one person; re-quarantine after clear) | SEC-04, LOG-13 | R2 | IN_PROGRESS |
 | GB-F-017 | Medium | Editors read all outbox emails + raw confirmation tokens (double opt-in forgeable) | SEC-06 | R2 | IN_PROGRESS |
@@ -37,6 +37,9 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-036 | Low | Staff account deletion blocked by source/source_check FKs without ON DELETE (NDPA erasure) | SEC-23 | R1 | IN_PROGRESS |
 | GB-F-037 | High (integration) | Worker now fails closed unless go_resolve returns official_domain/allowed_domains; until R1's 0007 lands every /go returns 410 on the integration branch (nothing deployed) | R4 report | R1 | IN_PROGRESS |
 | GB-F-038 | Low | Turnstile widgets lack data-action; Worker accepts missing action until TURNSTILE_REQUIRE_ACTION=1 | R4 report | C2 | IN_PROGRESS |
+| GB-F-039 | Medium | Citizenship/residence/enrolment have no code list: "Nigeria", "NGA", case variants, `nysc` vs `graduate` give definite not_eligible | LOG-27 (G2 cycle 2) | R3 | REMEDIATION |
+| GB-F-040 | Low | Removing preferred criteria drops a whole IF incl. a required condition → false "You meet the listed criteria" | LOG-28 | R3 | REMEDIATION |
+| GB-F-041 | Medium | validateRule has no caller: publish-time rule validation promised by docs/06 is not enforced | LOG-29 | R3 (checkCatalogue + export) + C2 (admin console refuses publish on errors) | REMEDIATION |
 | GB-F-005 | Low | Web fetching from this session is blocked (only WebSearch works); design/vendor research rests on search excerpts, not page views | C1 report | founder (env allowlist) | BLOCKED |
 | GB-F-003 | Medium | deploy.yml runs on push to main and fails until secrets exist | bring-up | founder (X1) | BLOCKED |
 
