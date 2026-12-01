@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReport, costPerClick, type ClickRow } from '../src/index.ts';
+import { buildReport, costPerClick, lagosDay, type ClickRow } from '../src/index.ts';
 
 test('report ladder: raw >= filtered >= token-unique, and labels what is not measured', () => {
   const rows: ClickRow[] = [
@@ -15,4 +15,10 @@ test('report ladder: raw >= filtered >= token-unique, and labels what is not mea
   assert.ok(r.raw_clicks >= r.filtered_clicks && r.filtered_clicks >= r.token_unique_clicks);
   assert.ok(r.not_measured.some((s) => /Applications/.test(s)));
   assert.equal(costPerClick(12000, r), 3000);
+});
+test('LOG-16b report days are Lagos days (WAT), not UTC days', () => {
+  assert.equal(lagosDay('2026-12-01T23:30:00Z'), '2026-12-02');
+  assert.equal(lagosDay('2026-12-01T22:59:59Z'), '2026-12-01');
+  const r = buildReport([{ token: 't', channel: 'email', is_filtered: false, at: '2026-12-01T23:30:00Z' }]);
+  assert.deepEqual(Object.keys(r.by_day), ['2026-12-02']);
 });
