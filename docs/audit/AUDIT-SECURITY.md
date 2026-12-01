@@ -1,0 +1,371 @@
+# Security and privacy audit (G1)
+
+Independent adversarial review of Grantbase at commit `d0acf2f` (branch `ccr-c76c623e-m374yp`). I did not trust the docs or the existing tests. Every CONFIRMED finding was reproduced against a throwaway Postgres 16 database (Supabase test shim plus `db/migrations/0001–0005`), with Node's WHATWG `URL` (the same parsing algorithm browsers use), or with a real `astro build`.
+
+**Reproductions:** `audit/repro/security/`. They are not wired into CI.
+
+```bash
+npm ci
+PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres bash audit/repro/security/run.sh   # SKIP_SITE_BUILD=1 to skip the Astro build
+```
+
+`run.sh` builds `gb_audit_g1_repro` and loads `00_fixtures.sql`: editor1, editor2 (not admin), admin, two members, and one published listing C1 that member 1 saved. It then runs each `secNN_*.sql` inside `BEGIN … ROLLBACK`, followed by `sec02_host_parse.mjs` and `sec08_jsonld_breakout.sh`. Every check prints `VULNERABLE SEC-nn : <what was observed>` or `secure SEC-nn : <the expected secure behaviour held>`. The header of each script states the expected-secure and the observed behaviour.
+
+Severity reflects the real consequence for this product. The main threat is students being sent to scams or paying fees, so anything that gets around the controls on what reaches students, and on where `/go` sends them, ranks high. Editors are a semi-trusted role: docs/04 says "A compromised editor account can publish" and gives editors explicit limits. Findings that let an editor get past those limits are real findings.
+
+## Summary
+
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SEC-01 | High | CONFIRMED | An editor can lift a quarantine or a withdrawal and republish without an admin, using a direct `status` update |
+| SEC-02 | High | CONFIRMED | The `/go` allowlist and the structural risk score can be bypassed through URL parser differences (`\` and `host:x@evil`), giving an open redirect to any site |
+| SEC-03 | Medium | CONFIRMED (latent) | SECURITY DEFINER `app.set_status` / `notify_savers` / `enqueue_build` can be executed by PUBLIC (anon) |
+| SEC-04 | Medium | CONFIRMED | One person can quarantine any listing: two reports of any kind, on two days or from two networks |
+| SEC-05 | Medium | CONFIRMED | Open redirect after sign-in: the `/auth/callback?next=/%09/evil` filter is bypassed (and login CSRF through `token_hash`) |
+| SEC-06 | Medium | CONFIRMED | Every editor can read all recipient emails and raw confirmation tokens in `outbox`, so double opt-in can be forged |
+| SEC-07 | Medium | CONFIRMED | An editor can defeat the off-domain (GB031) and four-eyes (GB034) rules through unaudited organisation, evidence and programme edits |
+| SEC-08 | Medium | CONFIRMED | Stored HTML injection on `/p/{slug}`: `set:html={JSON.stringify(…)}` lets text break out of `</script>` (meta-refresh redirect) |
+| SEC-09 | Low | CONFIRMED | `delete_me` leaves the email address and `member_id` in outbox rows (sending, sent, dead), and a claimed email is still delivered |
+| SEC-10 | Low | CONFIRMED | Paths that bypass the snapshot: the calendar feed serves unapproved edits; a save can be repointed to a draft; an editor can INSERT a cycle as `published` |
+| SEC-12 | Medium | CONFIRMED | No per-address limit on subscribe: confirmation-email bombing and starvation of P1 (scam warnings, reminders) |
+| SEC-16 | Low | CONFIRMED | `/go` writes unbounded, attacker-chosen click rows (any token length; click inflation for sponsors) |
+| SEC-19 | Low | CONFIRMED | The consent ledger records `granted=true` before the address is verified, and nothing on confirmation |
+| SEC-13 | Low | SUSPECTED | Secrets and bearer tokens sit in URLs (`?key=`, `/cal/{token}`, `/u/{token}`, `?token=`) while Worker observability logs 100 % of requests |
+| SEC-14 | Low | SUSPECTED | Dispatcher auth fails open when `DISPATCH_SECRET` is unset (`Bearer undefined`) and is not a constant-time comparison |
+| SEC-15 | Low | SUSPECTED | The Paystack webhook does not check currency, campaign id format or the transaction itself; unhandled errors cause 500s and retries |
+| SEC-17 | Low | SUSPECTED | Turnstile result is not bound to hostname or action; the rate limiter fails open; a Turnstile outage gives an unhandled 500 |
+| SEC-18 | Low | SUSPECTED | CI/CD and headers: actions pinned by tag, deploy not gated on CI, no HSTS |
+
+(SEC-11 was merged into SEC-10. The gap in the numbering is deliberate.)
+
+**Fix first:** SEC-02, SEC-01, SEC-08. These are the three ways a single editor account, whether careless, compromised or malicious, can put a scam in front of students without the admin review the product promises. SEC-04 and SEC-12 come next: they are the cheapest attacks open to the public.
+
+---
+
+## CONFIRMED findings
+
+### SEC-01 · An editor can lift a quarantine or a withdrawal and republish without an admin, using a direct `status` update
+- **Severity:** High
+- **Requirement:** docs/02 §Core ideas 3 ("Status changes only through functions"); docs/02 publishing table (GB022, GB032: "admin via `reinstate_cycle`"); docs/04 role table (editors cannot "reinstate"); ADR-14 (blocklist for scams).
+- **Evidence:**
+  - `db/migrations/0002_security.sql:29-38`: `guard_cycle_status` raises GB010 only when `new.status in ('published','withdrawn','quarantined')`. The other states (`draft`, `in_review`, `closed`, `archived`) can be written directly by any staff member through `staff_rw` (`0002:167`).
+  - `db/migrations/0003_functions.sql:52,72`: `publish_cycle` checks only the *current* status (`withdrawn`/`archived`, then `quarantined`).
+  - `0003:83`: it deletes `edge_blocklist` rows with reason `reports:%`.
+  - `0002:107-114`: `v_public_cycle` publishes `closed` cycles.
+- **Reproduction:** `sec01_status_guard_bypass.sql`, run as editor2 (not an admin):
+  - `update cycle set status='draft'` on a quarantined cycle is accepted. `publish_cycle` then succeeds, and `go_resolve` returns `blocklisted=false`.
+  - A withdrawn ("suspected scam") cycle set to `closed` reappears in `v_public_cycle`.
+  - A withdrawn cycle set to `draft` can be republished by the editor.
+  - Every step printed `VULNERABLE`.
+- **Root cause:** the trigger is a deny-list of target states, not a transition table. The publish function trusts a status that the caller can rewrite.
+- **Impact:**
+  - User: a listing that two people reported, or that staff withdrew as a scam, goes back live, and `/go` sends students to it.
+  - Technical: the only admin-gated recovery path (`reinstate_cycle`) is pointless, and the audit shows a plain UPDATE with no reason.
+  - Commercial: the trust promise ("verified") breaks on the incident path where it matters most.
+- **Fixes:**
+  1. **(Recommended)** Replace the trigger with an explicit transition matrix. Outside `app.via_rpc` the only allowed editor transitions are `draft↔in_review`. Everything else (`published→closed`, `quarantined→*`, `withdrawn→*`, `→archived`) only through functions. Also run the trigger on INSERT and require `status in ('draft','in_review')` (this closes SEC-10c).
+  2. Remove `status` from the editor's column-level UPDATE grant (`grant update (…all other columns…) on cycle`), so status changes go only through definer functions.
+  3. In addition: `publish_cycle` refuses while any open report or any `edge_blocklist` row exists, unless the caller is admin.
+- **Acceptance test:** as an editor, every UPDATE of `cycle.status` from `quarantined`, `withdrawn` or `published` raises GB010. An INSERT with a status other than draft or in_review raises. `sec01` prints only `secure`.
+- **Residual risk:** an admin can still republish. That is intended, and it is audited through `reinstate_cycle`.
+
+### SEC-02 · `/go` allowlist and structural risk bypass through URL parser differences
+- **Severity:** High
+- **Requirement:** docs/01 "redirect without a database answer — never"; the GB031 off-domain rule; the structural floor (+25 off-domain, +20 shortener); `/go` only to the organisation's domain.
+- **Evidence:**
+  - `db/migrations/0002_security.sql:14-15`: `url_host = lower(substring(u from '^https://([^/:?#]+)'))`.
+  - `0002:16-19`: `host_allowed`, called from `0002:52-57` (`structural_risk`), `0003:67-70` (GB031) and `0003:181` (go_resolve).
+  - The DB check is only `apply_url ~ '^https://'` (`0001:79`).
+  - The Worker copies the URL straight into `Location` (`apps/worker/src/index.ts:106`) and never re-parses it.
+- **Observed** (`sec02_go_allowlist_bypass.sql`, `sec02_host_parse.mjs`):
+
+  | Apply link | SQL host | `host_allowed` | Browser host |
+  |---|---|---|---|
+  | `https://evil.example\.example.org/pay-fee` | `evil.example\.example.org` | true | `evil.example` |
+  | `https://example.org:x@evil.example/pay-fee` | `example.org` | true | `evil.example` |
+
+  - editor2 published both without an admin.
+  - `structural_risk` was 0 for a link that really points to `bit.ly` (expected at least 45).
+  - `go_resolve` returned `allowed=true, status=published`, so the Worker answers 302 to `evil.example`.
+  - The admin form (`type=url pattern="https://.*"`) accepts both strings.
+- **Root cause:** a home-grown regex host extractor that disagrees with the WHATWG parser browsers use. Backslash is treated as `/` for special schemes; userinfo is ignored.
+- **Impact:**
+  - User: students are sent from a `grantbase.ng/go/…` link (in emails, WhatsApp and the site) to an attacker's page that asks for a "processing fee". This is the product's core harm.
+  - Technical: it defeats GB031, the structural floor and the shortener detection all at once.
+  - Commercial: reputational damage, and a probable takedown or blocklisting of the domain by email providers.
+- **Fixes:**
+  1. **(Recommended)** Validate links with a real URL parser at write time, and allow only canonical links:
+     - reject `\`, `@`, any userinfo, any port, control or whitespace characters, `%` in the host, and a trailing dot;
+     - store the result of the canonicalisation (`URL.href`) from the admin console, and in SQL add a strict check such as `^https://[a-z0-9.-]+(/[^\s\\]*)?$` on `official_url`, `apply_url`, `allowed_domains` and evidence `url`.
+  2. In the Worker, re-parse `state.url` with `new URL()` before redirecting. Redirect only if `protocol==='https:'`, there is no username or password, the port is empty, and `hostname` matches the allowlist it gets back from the DB (return the domain list, not a boolean). Otherwise show the interstitial.
+  3. Make `url_host` strict: `^https://([a-z0-9.-]+)(?:[/?#]|$)`, with a null result meaning "not allowed".
+  - Do all three. Options 1 and 2 are defence in depth.
+- **Acceptance test:** for each string in `sec02_host_parse.mjs`, `host_allowed` is false or the insert is rejected. A Worker unit test where go_resolve returns a URL with userinfo or a backslash produces the interstitial or blocked page, never a 302. `publish_cycle` raises GB031 for both repro URLs.
+- **Residual risk:** IDN homographs inside `allowed_domains` that an admin sets. Show the punycode form in the console.
+
+### SEC-03 · SECURITY DEFINER helpers in `app` can be executed by PUBLIC
+- **Severity:** Medium. Latent today; Critical if it becomes reachable.
+- **Requirement:** docs/02 "Internal (`app` schema)"; docs/01 "call service functions (they are not granted; T16)".
+- **Evidence:**
+  - `0002:127-129` revokes EXECUTE on `app` functions that exist at that point.
+  - `0003:10-42` then creates `app.site_origin`, `app.sha256_hex`, `app.enqueue_build`, `app.notify_savers` and `app.set_status`, which get Postgres' default `EXECUTE TO PUBLIC`.
+  - `0003:494` revokes only in schema `public`. `0002:128` grants USAGE on `app` to anon and authenticated.
+  - `pg_proc.proacl` shows `=X/postgres` for all five.
+- **Reproduction:** `sec03_app_function_grants.sql`, as `anon`:
+  - `app.set_status(<draft>, 'published')` succeeds. A draft with no evidence and an off-domain link becomes `published`, because the function sets `app.via_rpc` and the guard passes.
+  - `app.notify_savers(C1, 'withdrawn', …)` queues a forged "Removed: … do not pay anyone" P1 email to savers.
+- **Reachability:** PostgREST serves only the exposed schemas (by default `public`; `app` is not listed). There is no remote exploit today. The defect becomes exploitable if `app` is ever added to the exposed schemas, through any future public function using dynamic SQL, or by a direct-connection role. The existing test T16 only checks schema `public`. The shim also does not model Supabase's `ALTER DEFAULT PRIVILEGES … GRANT ALL ON FUNCTIONS TO anon, authenticated` on `public`, so a future migration that forgets a revoke would pass CI but expose the function on Supabase.
+- **Fixes:**
+  1. **(Recommended)** Add a migration with `revoke execute on all functions in schema app from public, anon, authenticated;`, then re-grant only `is_staff`, `is_admin`, `cycle_is_public`, `all_iso2`, `url_host` and `host_allowed`. Also run `alter default privileges in schema app revoke execute on functions from public;`.
+  2. Add a CI test that lists every function in `public` and `app` executable by anon or authenticated and compares it with an allowlist.
+  3. Extend the shim to apply Supabase's default privileges, so tests see what production sees.
+- **Acceptance test:** `has_function_privilege('anon', 'app.set_status(uuid,text)', 'execute')` is false. The allowlist test fails if a new function is exposed.
+- **Residual risk:** none once the grant allowlist test exists.
+
+### SEC-04 · One actor can quarantine any listing
+- **Severity:** Medium
+- **Requirement:** `0003:71` comment and docs/02 GB032 ("two independent scam reports"); docs/03 ("The database enforces the real limits").
+- **Evidence:**
+  - `0003:195-196` counts `distinct reporter_hash` over all open reports of **any** field (`deadline`, `link`, `other` …).
+  - `reporter_hash = ipHash(ip, IP_HASH_SECRET, today())` (`apps/worker/src/index.ts:126`, `packages/platform/src/index.ts:24-26`) rotates every day, so the same person on day 2, or on Wi-Fi and then mobile data, counts as a second reporter.
+- **Reproduction:** `sec04_report_quarantine_dos.sql`. A "deadline" report on day 1 and an "other" report on day 2 put C1 in `quarantined`; it is blocked at `/go` and gone from `v_public_cycle`.
+- **Impact:**
+  - User: real opportunities disappear before their deadlines.
+  - Commercial: competitors or trolls can take listings down cheaply (two Turnstile solves); sponsored placements disappear (`v_active_placement` requires `cycle_is_public`); admin workload goes up.
+- **Fixes:**
+  1. **(Recommended)** Quarantine automatically only on `field='scam'` reports from at least two reporters within a short window (`reporter_hash` per day is fine inside one day). Route other report types to the queue. Quarantine immediately only for listings below a trust threshold (new or medium risk).
+  2. Use a longer-lived reporter key (for example a weekly salt, or HMAC of the IP and the cycle) so the same IP on consecutive days is not "independent".
+  3. Notify the duty editor immediately; on admin dismissal, auto-restore. Note that SEC-01's fix must keep this path admin-only.
+- **Acceptance test:** two `deadline` reports do not quarantine. Two `scam` reports from the same IP on two consecutive days do not quarantine. Two `scam` reports from different IPs on the same day do.
+- **Residual risk:** an attacker with many IPs can still trigger quarantine. That is acceptable as a fail-safe if admins are alerted.
+
+### SEC-05 · Open redirect after sign-in (`/auth/callback` `next`), plus login CSRF
+- **Severity:** Medium
+- **Requirement:** docs/04 flow "redirect to ?next (same-origin paths only)".
+- **Evidence:** `apps/site/src/pages/auth/callback.astro:14-15`. The filter is `raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')`, followed by `location.replace(next)` at `:26`. Browsers strip TAB, LF and CR from URLs, so `"/\t/evil.example"` becomes `//evil.example`.
+- **Reproduction:** `sec02_host_parse.mjs` (SEC-05 lines). `?next=/%09/evil.example/login`, `/%0A/…` and `/%0D/…` pass the filter, and `new URL(next, origin)` resolves to `https://evil.example/…`.
+- **Attack:**
+  - The magic-link template hard-codes `next=/saved` (`emails/supabase-magic-link.html`). The practical vector is therefore a crafted callback link: `https://grantbase.ng/auth/callback?token_hash=<attacker's own valid token_hash>&type=email&next=/%09/evil.example`.
+  - The victim sees a genuine Grantbase page and taps "Sign me in". They are signed into the *attacker's* account (login CSRF; anything they save is visible to the attacker), then bounced to a look-alike "confirm your email or BVN" page.
+  - The login-CSRF half is reasoned, not run against Supabase (SUSPECTED); the redirect half is CONFIRMED.
+- **Fixes:**
+  1. **(Recommended)** Resolve and compare origins: `const u = new URL(raw, location.origin); next = u.origin === location.origin ? u.pathname + u.search + u.hash : '/saved'`. Better still, accept only a fixed allowlist (`/saved`, `/account`, `/admin`, `/p/…`).
+  2. Against login CSRF, prefer PKCE links in the same browser where possible. On the confirm screen, show the email address being signed in ("Sign in as a…@…?"); `verifyOtp` does not reveal it beforehand, so put the masked address in the template URL.
+- **Acceptance test:** a unit test over the filter for `/%09/x`, `/%0a/x`, `/\x`, `//x` and `https://x` always yields a same-origin path.
+- **Residual risk:** none for the redirect. Login CSRF is reduced but inherent to `token_hash` links.
+
+### SEC-06 · Editors can read every recipient email address and raw confirmation token in `outbox`
+- **Severity:** Medium (privacy and integrity)
+- **Requirement:**
+  - docs/02 access matrix: consent, subscriber and suppression are "service only".
+  - docs/legal/privacy.md:75: "access is limited to named staff".
+  - NDPA data minimisation.
+  - The integrity of double opt-in evidence.
+- **Evidence:**
+  - `0002:145` + `0002:180`: `staff_read on outbox` (any editor).
+  - `0003:236-239`: the raw confirmation token is stored in `payload.token` until it is sent; `outbox_complete` removes it only on success (`0003:309-312`), so `dead` rows keep it for 30 days.
+  - `0002:179`: `click` (ip_hash, token, member_id) is also readable by any staff.
+- **Reproduction:** `sec06_staff_reads_pii_and_tokens.sql`. editor1 reads `m1@example.test` and `victim@example.test` and the raw token `AAAA…`. `subscribe_confirm(<that token>)` then returns `active`, so a subscription is activated without the address owner.
+- **Impact:**
+  - A compromised or curious editor exports the whole mailing list (every reminder and digest row is addressed to someone).
+  - Consent evidence can be forged, which is a regulatory risk under the NDPA.
+  - The admin UI never needs these columns.
+- **Fixes:**
+  1. **(Recommended)** Drop `staff_read` on `outbox` and `click`. Give staff `security definer` views or functions with aggregates only (status counts, dead-letter ids, template, last_error), restricted to admins.
+  2. Never store raw tokens in the outbox. Derive the confirmation token at send time, as is already done for unsubscribe: an HMAC of `subscriber.id` with a secret only the dispatcher holds, which the DB verifies by hash.
+  3. Purge `payload.token` on `dead` and `skipped` too (`skipped` already is).
+- **Acceptance test:** as an editor, `select recipient, payload from outbox` raises `insufficient_privilege` or returns no rows. No outbox row ever contains a 22-character token.
+- **Residual risk:** admins with SQL access still see the data. Keep that to named people and log it.
+
+### SEC-07 · An editor can defeat the off-domain (GB031) and four-eyes (GB034) rules
+- **Severity:** Medium
+- **Requirement:** docs/04 role table (editors cannot publish off-domain); docs/02 GB031 and GB034 (four-eyes for risk 20–39).
+- **Evidence:**
+  - `0002:165`: `staff_rw` on `organisation` lets an editor change `official_domain`, the domain `host_allowed` trusts (`0003:67-70`).
+  - `0003:61-65`: GB034 looks only at `admin_event`, which only the `cycle` trigger writes (`0002:59-70`). Edits to `cycle_evidence`, `programme`, `organisation` and `eligibility_spec`, all of which are in the snapshot (`0002:85-103`), leave no trace.
+- **Reproduction:** `sec07_editor_control_bypass.sql`.
+  - (a) Control: an off-domain publish is refused. The editor then sets `organisation.official_domain='evil.example'` and the same publish succeeds; no audit row is written.
+  - (b) editor2 publishes a risk-25 listing. editor1 then rewrites the evidence quote and the programme summary ("pay the processing fee") and publishes alone: GB034 is not raised. Control: an edit to the cycle row is caught.
+  - Related: guard_risk can be bypassed by re-creating the cycle with risk 0, because INSERT is not guarded.
+- **Fixes:**
+  1. **(Recommended)** Make `organisation.official_domain` (and `verified_at`) admin-only: a column-level grant plus a policy or trigger that raises GB020 for non-admins.
+  2. Attach `app.audit_cycle`-style audit triggers to `programme`, `cycle_evidence`, `eligibility_spec` and `organisation`, keyed to every affected cycle. Make GB034 look at those rows, or better, at the `actor` of the last change to any field in the snapshot.
+  3. Alternatively, compute four-eyes from the snapshot diff: anyone who authored a change to the content being approved cannot approve it.
+- **Acceptance test:** both scenarios in `sec07` raise GB020, GB031 or GB034.
+- **Residual risk:** collusion between two editors (accepted by design).
+
+### SEC-08 · Stored HTML injection on `/p/{slug}` through `set:html={JSON.stringify(…)}`
+- **Severity:** Medium
+- **Requirement:** "render unapproved data — never"; safe rendering of third-party text (the comment at `admin/index.astro:89`); the CSP in docs/09.
+- **Evidence:**
+  - `apps/site/src/pages/p/[slug].astro:18`: JSON-LD containing `name`, `summary` and `org_name`.
+  - `apps/site/src/pages/p/[slug].astro:85`: `gb-eligibility` containing `eligibility.rule`, which is free-form JSON.
+  - `JSON.stringify` does not escape `<`, so `</script>` ends the element.
+- **Reproduction:** `sec08_jsonld_breakout.sh` runs a real `astro build` against a crafted catalogue. The built page contains a live `<meta http-equiv=refresh content=0;url=https://evil.example/pay>` in `<head>` and a live `<img onerror>`.
+- **CSP mitigation (checked):** `_headers` CSP `script-src 'self' …` blocks the inline `<script>` and the event handlers. All of Astro's own scripts are external (`grep` found 0 inline module scripts), so the CSP holds. The CSP does **not** restrict navigation (meta refresh), injected links, fake "pay here" content, or CSS (`style-src 'unsafe-inline'`).
+- **Who can trigger it:** any editor (the summary is up to 600 characters, the name up to 160, the eligibility rule is unlimited JSON), or text an editor pastes from a scam page or submission. It reaches every visitor of the page and Pagefind's index.
+- **Fixes:**
+  1. **(Recommended)** Serialise with escaping: `JSON.stringify(x).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')`. Put it in a shared `safeJson()` helper used by both blocks.
+  2. Add a `checkCatalogue` rule that rejects `<` in `summary`, `programme_name` and `org_name`, and a DB check constraint on `programme.summary` and `name`.
+- **Acceptance test:** `sec08` prints `secure`. The built HTML for a payload containing `</script>` contains `\u003c/script` and no new elements.
+- **Residual risk:** low once escaped.
+
+### SEC-09 · `delete_me` leaves email addresses and member ids, and an in-flight email is still sent
+- **Severity:** Low
+- **Requirement:** docs/02 §Retention "delete_me removes it immediately"; privacy.md:13 "It happens immediately"; NDPA erasure. (privacy.md:58 does state that outbox logs are kept 30 days after sending.)
+- **Evidence:** `0003:486-487` nulls `recipient` and `payload` only for `status in ('pending','failed')`. The `failed` status is never produced (`outbox_complete` uses `pending` and `dead`). `sending`, `sent`, `dead` and `skipped` rows keep `recipient` and `member_id` until `retention_purge` (30 days).
+- **Reproduction:** `sec09_delete_me_propagation.sql`. After `delete_me`, three rows (`sending`, `sent`, `dead`) still hold `m1@example.test` and the member id. The claimed reminder will still be sent and marked `sent`.
+- **Fixes:**
+  1. **(Recommended)** In `delete_me`, set `recipient = null, payload = '{}'` for **all** of the member's rows, and `status='skipped'` for `pending` and `sending`. In `outbox_complete`, do not resurrect a row whose recipient is null.
+  2. Also pseudonymise `member_id` in sent rows (set it to null).
+  3. Fix the docs if 30-day logs are intended: say "within 30 days" for send logs.
+- **Acceptance test:** after `delete_me`, `select count(*) from outbox where recipient = <email> or member_id = <id>` returns 0.
+- **Residual risk:** consent rows keep `subject_id`. This is documented and pending legal review (docs/legal). Supabase Auth audit logs are outside this code.
+
+### SEC-10 · Paths that bypass the approved snapshot, and save-policy gaps
+- **Severity:** Low
+- **Requirement:** docs/02 §Core ideas 2; T04d and T19 ("unpublished edits stay private"); save "insert only for published cycles".
+- **Evidence and reproduction** (`sec10_snapshot_bypass_paths.sql`):
+  - (a) `calendar_feed` (`0003:405-412`) reads the live `programme.name` and `cycle.deadline_at`. An unpublished edit ("UNAPPROVED DRAFT NAME", deadline moved to +2 days) shows up in members' calendars at once, while the control (`email_context`) uses the snapshot.
+  - (b) The `self_update` policy on `save` (`0002:187`) lacks `cycle_is_public()`. A member repointed a save to a draft cycle; the foreign key acts as an existence oracle for any UUID.
+  - (c) `cycle_guard` is `before update` only (`0002:38`). An editor INSERTed a cycle with `status='published'` and no evidence, snapshot or risk check; `cycle_is_public()` is then true (it can be saved, and `plan_reminders` and `calendar_feed` treat it as live).
+- **Fixes:**
+  1. **(Recommended)** `calendar_feed` joins `v_public_cycle` (the snapshot) instead of the live tables.
+  2. Add `and app.cycle_is_public(cycle_id)` to the `with check` of `self_update`, or grant UPDATE on `save(remind_days)` only.
+  3. Fire the status guard on INSERT (see SEC-01 option 1). `cycle_is_public` should require a `publication_version` to exist.
+- **Acceptance test:** all lines of `sec10` print `secure`.
+- **Residual risk:** none.
+
+### SEC-12 · No per-address limit on subscribe: email bombing and starvation of urgent mail
+- **Severity:** Medium
+- **Requirement:** docs/03 "Rate limits … never a security boundary. The database enforces the real limits"; docs/07 P0/P1 reserve.
+- **Evidence:**
+  - `0003:218-241`: every call inserts a new P0 row; the dedupe key includes the new token hash, so nothing is ever deduplicated.
+  - `0003:273-303`: P0 rows are claimed first and may use the whole remaining cap. The only limits are Turnstile and an approximate 10/min per-IP Workers limit (`apps/worker/src/index.ts:116-119`).
+- **Reproduction:** `sec12_subscribe_flood.sql`. Fifty requests produced 50 P0 confirmation emails to one victim. With 300 forged P0s and a cap of 300, the P1 deadline reminder was not claimed (`P0=300, P1=0`).
+- **Impact:**
+  - The victim is mail-bombed from grantbase.ng.
+  - Brevo reputation and complaints rise (suppression can then hit legitimate users).
+  - Withdrawn-scam warnings and deadline reminders stop for the day.
+  - Turnstile-solving services make this cheap.
+- **Fixes:**
+  1. **(Recommended)** In `subscribe_request`, if a confirmation for this subscriber is pending and was created less than 24 h ago, do not enqueue another (dedupe key `confirm:<subscriber id>:<yyyy-mm-dd>`), and cap confirmation mails per address per week. Return the same 202.
+  2. Add a global daily P0 quota for confirmation emails (`consume_quota('confirm_mail', N)`), separate from the P1 reserve; P1 keeps its own guaranteed reserve.
+  3. Claim P1 (safety mail) ahead of bulk P0 confirmations, or split the reserve per priority.
+- **Acceptance test:** 50 requests for one address produce at most 1 P0 row per 24 h. A P1 row is still claimed when 1000 P0 confirmation rows are pending.
+- **Residual risk:** distributed abuse across many addresses is bounded by the global quota.
+
+### SEC-16 · `/go` writes unbounded click rows from attacker input
+- **Severity:** Low
+- **Evidence:** `apps/worker/src/index.ts:90-97`: `t` is passed straight through with no length or format check, and `/go` has no rate limit. `0003:177-178` inserts a row on every request. The burst filter (`0003:173-176`) is per `ip_hash`, per cycle, per 10 s.
+- **Reproduction:** `sec16_go_click_logging.sql`. An 8,000-character token was stored. Two hundred requests from rotating IP hashes became 200 unfiltered "human" clicks.
+- **Impact:** storage growth (a cost and DoS vector) and manipulation of sponsor click reports (a commercial and trust risk).
+- **Fixes:**
+  1. **(Recommended)** Validate `t` against `^[A-Za-z0-9_-]{22}$` (otherwise null) and `s` against a short allowlist. Apply the Workers rate-limit binding to `/go` per IP; it can stay approximate.
+  2. Report sponsor clicks only after anomaly checks (unique `ip_hash` per day, ASN data from CF).
+- **Acceptance test:** go_resolve and the Worker reject or store null for a non-conforming token. A load test shows a bounded number of rows per IP per minute.
+
+### SEC-19 · Consent ledger records consent before verification
+- **Severity:** Low (evidence quality under the NDPA)
+- **Evidence:** `0003:231-234` inserts `granted=true` consent rows on every subscribe *request*, for an address nobody has proven they own. `subscribe_confirm` (`0003:243-249`) writes no consent row, so the ledger cannot show when double opt-in completed. Shown in `sec12` (50 `granted=true` rows for an unconfirmed address).
+- **Fixes:**
+  1. **(Recommended)** Record the request with `granted=false` (pending), or not at all. Insert `granted=true, source='double_opt_in'` inside `subscribe_confirm`, carrying the request's `text_version` and `ip_hash`.
+  2. Deduplicate identical pending requests.
+- **Acceptance test:** an unconfirmed address has no `granted=true` row; a confirmed one has exactly one, timestamped at confirmation.
+
+---
+
+## SUSPECTED findings (reasoned from code and config; not executed against live services)
+
+### SEC-13 · Secrets and bearer tokens in URLs, with request logging at 100 %
+- **Severity:** Low
+- **Evidence:**
+  - `apps/worker/wrangler.toml` `[observability] enabled = true, head_sampling_rate = 1`.
+  - The email webhook secret is in the query string (`index.ts:202`).
+  - Calendar tokens (`/cal/{token}.ics`), unsubscribe tokens (`/u/{token}`) and confirmation tokens (`/confirm?token=`) are path or query bearer tokens.
+  - Workers Logs and Cloudflare analytics record request URLs. Anyone with dashboard access, or a log export, could then suppress any address (webhook key), read a member's saved list (calendar), or unsubscribe people.
+  - docs/03 says "The Worker never logs IPs or emails"; tokens are not covered.
+- **Fixes:**
+  1. **(Recommended)** Move the webhook secret to a header or an HMAC signature if Brevo supports it; otherwise rotate it often.
+  2. Configure Logpush and observability with URL redaction (strip the query and redact `/cal/`, `/u/` paths), or lower sampling for those routes.
+  3. Document tokens-in-logs in the secrets runbook.
+- **Acceptance test:** the observed log record for `/cal/<t>.ics` does not contain `<t>`.
+
+### SEC-14 · Dispatcher authorisation
+- **Severity:** Low
+- **Evidence:** `supabase/functions/dispatcher/index.ts:142` compares `req.headers.get('Authorization') !== \`Bearer ${Deno.env.get('DISPATCH_SECRET')}\``.
+  - If the secret is unset, the expected value is the literal `Bearer undefined` (fails open).
+  - The `!==` comparison is not constant-time (low practical risk over the network).
+  - Anyone who can reach the function triggers sends and GitHub builds; this is idempotent but costs quota and rebuilds.
+  - It also depends on `verify_jwt` being disabled for this function, which is not documented.
+- **Fix:** refuse to start if the secret is missing or shorter than 32 characters; use a constant-time comparison; document `verify_jwt=false` and why.
+- **Acceptance test:** the function returns 500 or 403 with the env var missing.
+
+### SEC-15 · Paystack webhook robustness
+- **Severity:** Low
+- **Sound:** the HMAC-SHA512 over the **raw** body is verified with `crypto.subtle.verify`, which is constant-time (`index.ts:187-198`, `229-234`).
+- **Gaps:**
+  - `data.currency` is not checked (`amount/100` is assumed to be NGN). A charge in another currency that Paystack settles for the account could activate a campaign underpriced.
+  - `metadata.campaign_id` is not validated as a UUID: a cast error becomes an unhandled 500, and Paystack retries.
+  - `record_payment` errors are not caught.
+  - The transaction is not re-verified via the `GET /transaction/verify/:reference` API.
+- **Fix:** require `currency==='NGN'`, validate the UUID (store the payment and return 200 when it is unknown), wrap the RPC call, and optionally verify against the Paystack API before activating.
+- **Acceptance test:** Worker tests with `currency: 'USD'` and a bad `campaign_id` return 200 and do not activate.
+
+### SEC-17 · Turnstile and rate-limit handling
+- **Severity:** Low
+- **Evidence:**
+  - `verifyTurnstile` (`index.ts:56-62`) ignores `hostname` and `action`, so a token minted on any site that uses the same sitekey is accepted.
+  - A network error from siteverify throws outside the `try` and returns 500.
+  - `rateLimited` returns false when the binding is absent (fails open), and `wrangler.toml` has a placeholder `namespace_id = "1001"`.
+- **Fix:** check `hostname ∈ {grantbase.ng, staging…}` and `action` per form, catch errors and return `challenge_failed`, and fail closed (or alert) when the binding is missing in production.
+
+### SEC-18 · CI/CD, supply chain and headers
+- **Severity:** Low
+- **Evidence:**
+  - `.github/workflows/*.yml` use `actions/checkout@v4` and `setup-node@v4` by tag (acknowledged in comments).
+  - `deploy.yml` runs on push to `main` with no dependency on `ci.yml`, so a red main still deploys the Worker.
+  - Neither `_headers` nor the Worker sets `Strict-Transport-Security` (it may be set in the Cloudflare dashboard; unverified).
+- **Sound:**
+  - `permissions: contents: read`.
+  - No `${{ github.event.* }}` is interpolated into `run:` (`client_payload.reason` is unused), so there is no injection.
+  - Secrets are scoped to steps.
+  - `wrangler` is in the lockfile (`npx wrangler` resolves locally).
+  - `npm ci` is used.
+- **Fix:** pin by SHA (with Dependabot for actions), add `needs:` or a `workflow_run` gate on CI, and add HSTS (`max-age=31536000; includeSubDomains`) in `_headers` and the Worker headers.
+
+---
+
+## Checked and found SOUND
+
+Shown by `sec00_sound_controls.sql` (all lines `secure`) unless noted.
+
+- **Cross-member isolation:** a member sees only their own `save`, `member`, `calendar_token` and `profile` rows. They cannot insert or update saves or profiles for others, and cannot move a save to another member (`with check member_id = auth.uid()`).
+- **Escalation:** no INSERT or UPDATE grant on `staff`. Editors see only their own staff row. Editors cannot read `payment`, create campaigns or placements, or lower `risk_score` (GB033).
+- **Service functions:** every service RPC in `public` (go_resolve, subscribe, record_payment, outbox_*, calendar_feed, email_context, retention_purge …) is not executable by anon or authenticated. The member and staff functions check `auth.uid()` or `is_staff()` internally.
+- **Consent ledger, subscriber, suppression, quota, event:** RLS is on with no policies and no grants for anon or authenticated, so members read zero rows.
+- **Views:** `v_public_cycle` exposes only the approved snapshot plus status and version (no risk_score, approver, checker or content_hash). `v_active_placement` exposes no price, payment or report-token columns. Running with owner rights is intended, and the filters hold (T04, T14).
+- **search_path:** every SECURITY DEFINER function pins `search_path = public, pg_temp`. `auth.uid()` is the only identity source, and no function takes a caller-supplied user id.
+- **`app.via_rpc`:** a transaction-local GUC. PostgREST callers cannot set arbitrary GUCs, and the definer functions reset it. Exploitable only through SEC-03.
+- **Tokens:**
+  - `randomToken()` is 128-bit CSPRNG.
+  - Confirmation, unsubscribe and calendar tokens are stored as SHA-256 only. Lookups go through the hash index, which is not timing-sensitive in a meaningful way.
+  - The unsubscribe token is HMAC(secret, email), 128 bits.
+  - `ipHash` is a 96-bit daily HMAC.
+  - The email-webhook key comparison is constant-time apart from length (`timingSafeEqual`).
+- **Enumeration:** `/api/subscribe` returns an identical 202 for new, active and suppressed addresses. `/u/{token}` GET shows a button, so scanners cannot unsubscribe. `/api/report` reveals only whether a random UUID exists (128-bit, not enumerable).
+- **Email templates:** `render()` HTML-escapes `{{var}}`; the `{{{raw}}}` fragments are built from `escapeHtml`'d values. URLs in emails are site-built (`/go/{uuid}`, `/p/{slug}` with a validated slug). Subject and headers go to Brevo as JSON (no header injection). The marketing compliance gate is present.
+- **Worker pages:** every interpolation uses `esc()`. The CSP `default-src 'none'` is set. The interstitial link is `https:`-only (DB check), so `javascript:` and `data:` are impossible. `/go` fails closed when the DB is unreachable (the URL is not shown).
+- **Static site:** Astro emitted no inline scripts on any page (checked in the built `dist`), so `script-src 'self'` holds. The Pagefind UI is an external file. Islands write DB and user data with `textContent`; the `innerHTML` uses are static strings, numbers, a CHECK-constrained `field`, a UUID, or `esc()`'d values. `/admin`, `/saved` and `/account` are `no-store`. `frame-ancestors 'none'` and `base-uri 'none'` are set.
+- **Magic link:** the `token_hash` flow plus a one-tap confirmation protects against scanners. The 18+ declaration is enforced by the DB trigger (it is a self-declaration by design).
+- **Paystack:** HMAC-SHA512 over the raw text body, verified before parsing; recording is idempotent by reference.
+- **Calendar feed:** `private, no-store`; the token is required in the 22-character format; a revoked token returns nothing (T15d); the feed gives only the title, deadline and site URL (no email address).
+- **retention_purge:** pseudonymises clicks at 90 days, deletes them at 13 months, and purges sent, skipped and dead outbox rows at 30 days, as documented (gaps covered in SEC-09).
+- **Secrets:** none in the repo (`.env*` ignored, `.env.example` holds placeholders). The service key is only in the Worker, the dispatcher and the verify step. The browser bundle defines only `PUBLIC_*` values (URL, anon key, Turnstile sitekey).
+
+## Not covered / limits
+
+- **Live services:** behaviour of Supabase Auth, PostgREST, pg_graphql, Brevo, Paystack and Cloudflare was not exercised against live services; findings depending on them are SUSPECTED.
+- **Supabase default privileges:** checked only by reasoning (SEC-03 residual).
+- **Penetration testing:** none of the deployed site was attempted (none exists).
+- **Dependency vulnerabilities:** `npm audit` was not run (no network policy for advisories); recommend Dependabot plus `npm audit --omit=dev` in CI.

@@ -28,5 +28,5 @@ PAGE="$TMP/apps/site/dist/p/example-scholarship.html"
 v() { if [ "$1" = 1 ]; then echo "VULNERABLE  SEC-08 : $2"; else echo "secure      SEC-08 : $2"; fi; }
 grep -q '</script><meta http-equiv=refresh content=0;url=https://evil.example/pay>' "$PAGE" && v 1 "live <meta http-equiv=refresh> injected into <head> via programme summary (navigation is not restricted by CSP)" || v 0 "summary payload stayed inert"
 grep -q '</script><img src=x onerror=alert(2)>' "$PAGE" && v 1 "live <img onerror> injected via eligibility rule JSON (handler blocked by CSP script-src 'self', element still injected)" || v 0 "eligibility payload stayed inert"
-n=$(grep -o '<script type="module">' "$TMP"/apps/site/dist/*.html "$TMP"/apps/site/dist/*/*.html 2>/dev/null | wc -l)
+n=$( (grep -o "<script type=\"module\">" "$TMP"/apps/site/dist/*.html "$TMP"/apps/site/dist/*/*.html 2>/dev/null || true) | wc -l)
 [ "$n" = 0 ] && v 0 "Astro emitted no inline module scripts on any page (CSP script-src 'self' compatible)" || v 1 "$n inline module scripts (would be blocked by CSP)"
