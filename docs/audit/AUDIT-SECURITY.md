@@ -455,3 +455,100 @@ Shown in `sec20` (all lines `secure`) and by reading the code.
 - **Functions:** every SECURITY DEFINER function in 0006 pins `search_path = public, pg_temp`, checks `is_staff()` first, and takes no caller identity as an argument. All new `app.*` helpers are revoked from PUBLIC; only `app.title_tokens` is granted to authenticated, which is needed for the GIN index expression and is immutable and harmless. 0006 does **not** fix SEC-03 (`app.set_status` etc. are still PUBLIC).
 - **Source URL check** (`:83`): https only, strict hostname charset, so no userinfo, backslash or whitespace in the host; uniqueness is case-insensitive.
 - **Existing publish rules unchanged:** `publish_cycle`, `cycle_snapshot` and `v_public_cycle` are untouched. The new `cycle.source_id` is not in the snapshot. The `publication_version` trigger only adds a refusal.
+
+---
+
+## Cycle 2 — R4 (re-verification of R4's corrections, G1c)
+
+- **Scope:** the integration branch at `f69d2f6` (merged into `audit/security`). Changes covered: `packages/platform/src/index.ts` (`safeTarget`, `normaliseHost`, `decideRedirect`), `apps/worker/src/index.ts`, `apps/worker/wrangler.toml`, `supabase/functions/dispatcher/auth.ts` and `scripts/lib.ts` (`checkCatalogue`).
+- **Reproduction:** `audit/repro/security/sec30_r4_cycle2.mjs` imports the real product modules (Node ≥ 22.18, no network) and attacks each correction:
+
+  ```bash
+  node audit/repro/security/sec30_r4_cycle2.mjs
+  ```
+
+  The full suite (`REPRO_DB=gb_audit_g1c bash audit/repro/security/run.sh`) also still runs; it printed 73 `VULNERABLE` lines in this cycle.
+
+| Original | Claim | Verdict | Evidence (sec30) |
+|---|---|---|---|
+| SEC-02 (Worker side) | `safeTarget` re-parse, `decideRedirect` fails closed | **VERIFIED** (Worker). The finding stays **OPEN** on the DB side (R1). | See the SEC-02 note below |
+| SEC-13 | Token redaction; invocation logs off (prod + staging) | **VERIFIED for Worker logs**, with residuals | See the SEC-13 note below |
+| SEC-14 | Dispatcher auth: constant-time, unset or weak secret refused | **VERIFIED** | `authorise()` correct in 9/9 cases: unset secret, `Bearer undefined`, short secret, prefix, case, trailing newline, null. `constantTimeEqual` has no data-dependent branch: early vs late mismatch timing differs by about 1 %. The Worker's `timingSafeEqual` refuses an empty secret. |
+| SEC-15 | Paystack currency, reference and campaign checks | **VERIFIED** (Worker; the `record_payment` SQL part is with R2) | USD → `ignored:currency`; negative amount → `ignored:amount`; malformed reference → `ignored:reference`; malformed campaign id → recorded with `p_campaign=null` (cannot activate); forged signature → 401 |
+| SEC-16 (Worker side) | Click-token bounds | **NOT VERIFIED: not implemented** | `apps/worker/src/index.ts:135` still passes `url.searchParams.get('t')` unchanged. A 5,000-character token reached `go_resolve`. (The register files this under GB-F-021 / R1.) |
+| SEC-17 | Turnstile hostname and action; rate limiter fails closed | **VERIFIED**, action binding **PARTIAL** | Foreign hostname → refused. Wrong action → refused. siteverify outage → 503, not an unhandled 500. Missing limiter binding → 503. A token **with no action** is still accepted until `TURNSTILE_REQUIRE_ACTION=1`, and the widgets set no `data-action` yet (GB-F-038, C2). |
+| SEC-08 | Build-time catalogue check rejects `<` and `</script` | **MITIGATED, root cause OPEN** | See the SEC-08 note below |
+
+**SEC-02 note.**
+- 37 of 37 attack strings are refused or resolve to an approved host: backslash; userinfo; `%2E` and `%2e`; tab and newline; ideographic and fullwidth dots; soft hyphen; zero-width space; Cyrillic homograph and its punycode; IPv4 in decimal, hex and short forms; IPv6 and IPv4-mapped; look-alike suffixes; trailing dot; `:443`; 63-character labels and hosts over 2,000 characters; `http:`, `javascript:` and `data:`; scheme-relative; `#@` and `?@`; `https:\\`; `https:/`; upper-case scheme; leading space; and `partner-portal.com.evil`.
+- `Location` now uses the canonical `t.href`.
+- When the DB still returns `allowed=true` for the backslash URL, `decideRedirect` → `blocked`.
+- Without DB-returned hosts (R1's `go_resolve` not landed), every `/go` fails closed (GB-F-037). This is **expected, not a finding**.
+- The SQL side (`url_host`, GB031, structural risk) is unchanged: `sec02_go_allowlist_bypass.sql` still prints `VULNERABLE`, so an editor can still publish such links. They are now merely blocked at `/go`.
+- Note: `normaliseHost('org')` accepts a single label, so a single-label `orgDomain` would allow `*.org`. This is safe only while `organisation.official_domain` keeps its DB regex (which requires a dot). Keep that invariant (or reject single labels in `safeTarget`).
+
+**SEC-13 note.**
+- `invocation_logs = false` is a valid Wrangler key (confirmed in the Wrangler CLI's config validator) and is set for both production and `env.staging`.
+- `handle()` logs only the method, a redacted route and the status. `/u/<t>`, `/cal/<t>.ics`, `/u/<t>/`, `/cal/<t>.ics/x`, `/confirm?token=` and `/webhooks/email?key=` all log without the token or secret.
+- **Residuals:**
+  1. The legacy `?key=` form of the email webhook is still accepted (status 200). The secret remains in Cloudflare **zone-level** HTTP request logs, Logpush and analytics if the provider is configured that way: move Brevo to the header and then drop `?key=`.
+  2. Zone-level logs also hold `/cal/` and `/u/` paths. That is outside Worker config; restrict Logpush fields or enable URL redaction in the zone.
+  3. Pages request logs hold `/auth/callback?token_hash=` (Supabase's design; the token is single-use and expires after one hour).
+
+**SEC-08 note.**
+- The gate rejects `</script>` in the summary, `</SCRIPT >` in `eligibility.rule`, `<b>` in `org_name` and `<!--<script>` in an evidence quote.
+- The real fix (escaping on render, C2) has not landed: `[slug].astro:18,85` still use `set:html={JSON.stringify(…)}`.
+- The gate protects only builds that go through `fetch-catalogue.ts`; `sec08_jsonld_breakout.sh` still prints `VULNERABLE`.
+
+### New findings in R4's changes
+
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SEC-30 | Medium | CONFIRMED | `checkCatalogue` fails the **whole** site build on legitimate listing text, so a single published row freezes every deploy, including the removal of withdrawn scam pages |
+| SEC-32 | Low | CONFIRMED | `safeTarget` refuses some genuine official links that the DB accepts, so `/go` tells students the listing is "no longer available" |
+
+(SEC-31 was not used.)
+
+#### SEC-30 · Catalogue gate turns ordinary listing text into a site-wide deploy freeze
+- **Severity:** Medium (availability of the publishing and withdrawal path)
+- **Requirement:** docs/01 Withdrawal flow ("the page itself disappears on the next build"); GB-F-023 (builds must not freeze on legitimate states).
+- **Evidence:** `scripts/lib.ts` `checkCatalogue` pushes an error, which fails the build, for:
+  - any `<` in `programme_name`, `summary`, `org_name`, `label`, `benefit`, `fee_note`, `official_url` or `apply_url`;
+  - the words `fixture`, `(TEST)` or `do-not-publish` anywhere in a row;
+  - any URL on `example.*`, `.test` or `.invalid` anywhere in a row.
+
+  Nothing in the DB or the admin console refuses these at write time, so `publish_cycle` succeeds and the next build fails.
+- **Reproduction:** `sec30_r4_cycle2.mjs` (SEC-30 lines). Each of these legitimate texts fails the whole build:
+  - "…aged < 25 at the closing date" (summary);
+  - "…before the fixture list is drawn up" (a sports competition);
+  - "N2,000 for <18s" (fee note);
+  - "Top 30 <30 Young Innovators Award" (name).
+- **Impact:** after such a listing is published, every later build fails ("old site keeps serving"). Withdrawals then block `/go` but the withdrawn scam **page stays live**, and corrections and new listings do not deploy until someone finds and edits the row. Deploy failures only email admins.
+- **Fixes:**
+  1. **(Recommended)** Fix the root cause on render, as SEC-08 recommends (C2: escape `<`, `>` and `&` in the embedded JSON). The `<` rejection can then be dropped, keeping only the `</script` and `<!--` check as a backstop.
+  2. Enforce the same rules at **write time** (DB check or `publish_cycle` refusal with a GB code and friendly copy), so a bad row can never be published.
+  3. Make fixture markers per-row exclusions with an alert rather than whole-build failures, or match only an explicit marker such as `GRANTBASE-FIXTURE`, not the English word "fixture".
+- **Acceptance test:** the four SEC-30 texts above build successfully (rendered escaped), and a row with an injection payload is refused by `publish_cycle`.
+
+#### SEC-32 · `safeTarget` refuses some genuine official links (fail closed)
+- **Severity:** Low (availability; fails safe)
+- **Evidence:** `packages/platform/src/index.ts` `safeTarget` refuses:
+  - a raw space anywhere in the URL (`[\s]` test on the whole string, path included);
+  - a host written in Unicode (an IDN such as `bücher.…`; only the punycode form passes);
+  - URLs longer than 2,048 characters (long prefilled form links);
+  - any explicit port.
+
+  The DB (`^https://` checks) and the admin form accept all of these, so an editor can publish a link that `/go` will always block. The visitor sees "This link is no longer available … listing withdrawn or unsafe"-style copy for a genuine listing.
+- **Reproduction:** `sec30_r4_cycle2.mjs` (SEC-32 lines).
+- **Fixes:**
+  1. **(Recommended)** Canonicalise at write time (the admin console stores `new URL(x).href`, and a DB check uses the same strict rules), so the DB and the Worker agree and the editor gets the error.
+  2. Show a distinct page for "destination failed the safety check": an interstitial with the listing link, rather than the withdrawn wording.
+- **Acceptance test:** publishing a URL that `safeTarget` would refuse fails with a GB code; `/go` never blocks a published link.
+
+### Cycle 2 summary
+- **Verified:** SEC-14, SEC-15 (Worker), SEC-17 (except the action binding), and SEC-02 (Worker side only).
+- **Verified with residuals:** SEC-13 (legacy `?key=`, zone-level and Pages logs).
+- **Mitigated only:** SEC-08 (build gate; the render fix is pending with C2).
+- **Not verified:** SEC-16 Worker side (the claimed fix is not in the code).
+- **New:** SEC-30 (Medium), SEC-32 (Low).
+- **Still open, not R4's:** SEC-01, the SQL side of SEC-02, SEC-03, SEC-04, SEC-05, SEC-06, SEC-07, SEC-09, SEC-10, SEC-12, SEC-19 and SEC-20 to SEC-23. Their repro lines still print `VULNERABLE`.
