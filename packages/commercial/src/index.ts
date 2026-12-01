@@ -19,12 +19,17 @@ export const NOT_MEASURED = [
   'Applications submitted (only you can confirm these)',
 ];
 
+/** Calendar day in Africa/Lagos (WAT, UTC+1, no DST) as YYYY-MM-DD: reports use Nigerian days, not UTC days. */
+export function lagosDay(iso: string): string {
+  return new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 10);
+}
+
 export function buildReport(rows: ClickRow[]): SponsorReport {
   const kept = rows.filter((r) => !r.is_filtered);
   const by_channel: Record<string, number> = {}, by_day: Record<string, number> = {};
   for (const r of kept) {
     by_channel[r.channel] = (by_channel[r.channel] ?? 0) + 1;
-    const day = r.at.slice(0, 10); by_day[day] = (by_day[day] ?? 0) + 1;
+    const day = lagosDay(r.at); by_day[day] = (by_day[day] ?? 0) + 1;
   }
   return {
     raw_clicks: rows.length, filtered_out: rows.length - kept.length, filtered_clicks: kept.length,
