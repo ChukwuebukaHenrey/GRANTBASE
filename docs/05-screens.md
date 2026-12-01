@@ -1,15 +1,15 @@
 # 05 · Screen specifications
 
-Structural specs: layout, content order, every state and the exact copy. Visual styling (colour, type, spacing, imagery) is deliberately left as **slots** until the visual references arrive; see [11-visual-handoff.md](11-visual-handoff.md). The Astro pages in `apps/site/src/pages` implement these specs with placeholder styling, so the copy and states below are already wired.
+Structural specs: layout, content order, every state and the exact copy. Visual styling (colour, type, spacing, imagery) lives in token **slots**; the founder-approved design (Dec 2026) is mapped to them in [11-visual-handoff.md](11-visual-handoff.md), and what was built versus deferred is in [design/IMPLEMENTED.md](design/IMPLEMENTED.md). The Astro pages in `apps/site/src/pages` implement these specs.
 
 ## Global rules
 
 | Rule | Detail |
 |---|---|
 | Design width | Mobile first at **360 × 640** (most common Android viewport for the audience). Must also work at 320 wide. Desktop is a wider layout of the same content, never extra content. |
-| Weight budget | Listing and browse pages ≤ 150 KB transferred on first load, excluding the Pagefind index chunk. No web fonts until the visual design asks for one, and then one family, subset, `font-display: swap`. |
+| Weight budget | Listing and browse pages ≤ 150 KB transferred on first load, excluding the Pagefind index chunk. One web font family (Stack Sans Headline, Latin subset, 400 + 600, `font-display: swap`, ≈ 37 KB); headings use the system neo-grotesk stack. supabase-js loads only on pages that need a session (saved, account, auth callback, admin) or on the Save tap. |
 | Touch targets | ≥ 44 × 44 px (`--tap-min`). |
-| Dates | Always WAT and explicit: "Fri 12 Feb 2027, 23:59 WAT". Countdown badge beside it: "Closes in 5 days", "Closes today", "Closes tomorrow", "Rolling", "Closed". |
+| Dates | Always WAT and explicit: "Fri 12 Feb 2027, 23:59 WAT". Countdown badge beside it: "Closes in 5 days", "Closes today", "Closes tomorrow", "Rolling" (no fixed deadline), "Deadline not announced" (no date and not rolling), "Closed". The date is rendered at build time; the badge is recomputed in the browser from `data-countdown` (GB-F-024), and a daily rebuild covers visitors without JavaScript. |
 | Money | Naira as "₦25,000". Foreign amounts as given, e.g. "US$5,000", never converted. |
 | Trust line | Every page footer and every email: "**Grantbase never charges you** to find or apply for an opportunity." |
 | Sponsored | Any paid slot has the visible word "Sponsored" above its title and a different background token. Never in "Closing this week" or organic order. |
@@ -22,7 +22,7 @@ Structural specs: layout, content order, every state and the exact copy. Visual 
 | ID | Screen | Route | Render | Auth |
 |---|---|---|---|---|
 | S1 | Home | `/` | static | – |
-| S2 | Browse + search | `/browse` | static + filter script + Pagefind | – |
+| S2 | Discover (browse + search) | `/discover` (`/browse` → 301 with query, ADR-40) | static + filter script (+ Pagefind on search) | – |
 | S3 | Listing detail | `/p/{slug}` | static + save, report, fit islands | – |
 | S4 | Leaving Grantbase (interstitial) | `/go/{id}` | Worker | – |
 | S5 | Link blocked / closed | `/go/{id}` | Worker | – |
@@ -45,73 +45,89 @@ Structural specs: layout, content order, every state and the exact copy. Visual 
 
 ## S1 Home
 
+Homepage contract (approved design, Dec 2026). Listing previews never exceed 6; only open, published, organic rows are used (`homeSelection` in `packages/catalogue/src/display.ts`); fewer rows → fewer cards, never filler.
+
 ```
 ┌──────────────────────────────┐
-│ [logo]      Browse Saved …   │  header (logo SLOT)
+│ [logo]            [Menu]     │  header: Discover · How we check listings · Saved · Sign in/Account · [Explore opportunities]
 ├──────────────────────────────┤
-│ Find opportunities you can   │  H1
-│ actually apply for.          │
-│ 214 open opportunities, each │  live count from build
-│ checked against the          │
-│ organiser's official page.   │
-│ Free, always.                │
-│ [ search…            ][Go]   │  submits to /browse?q=
-│ (hero illustration SLOT)     │  optional, below search
-├──────────────────────────────┤
-│ Closing this week            │  H2, ≤ 6 cards, deadline order
-│ ┌ card ┐ ┌ card ┐ …          │
-├──────────────────────────────┤
-│ Recently added               │  H2, ≤ 6 cards, newest version
-├──────────────────────────────┤
-│ Get the weekly digest  [Sub] │  card
+│ ┌ hero (ivory panel) ──────┐ │
+│ │ · Free for students, always · │
+│ │ Find the next opportunity│ │  H1
+│ │ that moves your future   │ │
+│ │ forward.                 │ │
+│ │ Scholarships, internships│ │  subtitle (highlighted words)
+│ │ and grants across every  │ │
+│ │ discipline. …            │ │
+│ │ [Explore opportunities ↗]│ │  → /discover
+│ │ [How it works]           │ │  → /about/verification
+│ │ Search opportunities     │ │  visible label
+│ │ [ e.g. engineering… ][Search] │  GET /discover?q=
+│ └──────────────────────────┘ │
+│ ┌ What are you looking for? ┐ │  category browser 2×2 → /discover?type=scholarship|grant|internship|fellowship
+│ │ [Browse all opportunities]│ │
+│ └──────────────────────────┘ │
+│ ┌ Opportunity spotlight ───┐ │  forest panel: the open listing closing soonest
+│ └──────────────────────────┘ │
+│ [Sponsored] card             │  only when a home_featured placement is active; labelled, never in organic order
+│ Featured opportunities       │  H2, up to 3 cards (mix of types), spotlight not repeated
+│ [View all opportunities ↗]   │  → /discover
+│ Get the weekly digest [Sub]  │  card → /subscribe (link, not a form)
 └──────────────────────────────┘
 ```
 
 | State | Copy / behaviour |
 |---|---|
 | Normal | As above. |
-| Nothing closing this week | "Nothing closes in the next 7 days. [Browse everything open]" |
+| No open listings | Spotlight H2 "Nothing to spotlight yet" + "New opportunities appear here once an editor has checked them against the organiser's official page. [Get the weekly digest] to hear when they do."; Featured: "There are no open listings right now. We only show opportunities an editor has checked; new ones are added every week." |
+| Only the spotlight is open | Featured: "The spotlight above is the only open listing right now. …" |
 | Empty catalogue (pre-launch only) | Build fails (`checkCatalogue` refuses a collapse); the old site stays. |
 | After account deletion (`?deleted=1`) | Status line at top: "Your account has been deleted." |
 
-Search placeholder: "Try “engineering scholarship” or “SIWES Lagos”".
+Search placeholder: "e.g. engineering scholarship".
 
 ### Card (shared component)
 
 ```
 ┌──────────────────────────────┐
 │ SPONSORED                    │  only for paid placements
-│ Scholarship · Example Fdn    │  type label · organisation (muted)
-│ Example Undergraduate        │  title → /p/{slug}
+│ [Scholarship] [Fee] [Fully funded] │ type pill, fee badge, funding (hidden when unknown)
+│ Example Undergraduate        │  title → /p/{slug} (the whole card is the click target)
 │ Scholarship                  │
+│ Example Foundation           │  organisation (muted)
 │ Annual tuition award for …   │  summary (≤ 2 lines, clamp)
-│ [Closes in 5 days] [Fee] Fully funded │ badges
+│ 300 level · State of origin: Imo │ only recorded restrictions
+│ Deadline Fri 12 Feb 2027, 23:59 WAT [Closes in 5 days] │
+│ Checked 3 Jan 2027 against the official page │ or "Not yet re-checked since publishing"
 └──────────────────────────────┘
 ```
-Countdown badge uses the urgent token when ≤ 7 days. "Application fee" badge uses the danger token. Funding shows "Fully funded" / "Partly funded" / "No funding", hidden when unknown.
+Countdown badge uses the urgent token (clay) when ≤ 7 days. "Application fee" badge uses the danger token. Long unbroken words wrap inside the card at 320 px.
 
-## S2 Browse
+## S2 Discover
 
-Filters (one row, wraps on mobile): Type · Field · Level · Closing (Any time / This week / This month) · "No application fee". Options list only values that exist in live listings. Filters update instantly and are mirrored in the URL (`?type=scholarship&closing=week`) so filtered views can be shared on WhatsApp.
+Route `/discover` (ADR-40). Header: eyebrow "Explore what's possible", H1 "Find your next opportunity.", lead "Scholarships, grants, internships, fellowships and more. Start with your goals, not a crowded inbox." Search: visible label "Search opportunities, topics or organisations", input `q`, [Search]. Type chips (radio group): "All opportunities" + the four home categories + any other live type. Sidebar "Refine results" (desktop) / "Filters ({n} applied)" button opening a modal dialog (mobile; focus kept inside, Esc closes, focus returns to the button): Field of study · Level · Closing (Any time / This week / This month) · "No application fee" · [Clear all] · [Show results] (mobile). Options list only values that exist in live listings (levels and fields in taxonomy order). Results header "Explore opportunities", count, Sort (Deadline (soonest first) / Recently added). Everything is mirrored in the URL (`?q=&type=&discipline=&level=&closing=&nofee=1&sort=recent`) so filtered and searched views can be shared on WhatsApp, and restored on back navigation.
+
+Search: every word must appear in the card's text (title, organisation, summary, label, benefit, type, fields, levels, states); when the Pagefind index is available its full-page matches are added. Search and filters combine (AND); a search never silently broadens the filters.
 
 | State | Copy |
 |---|---|
 | Count | "{n} open" (live region) |
-| No results | "No open opportunities match these filters. [Clear filters] or [get the weekly digest] so you hear about new ones." |
-| Search (Pagefind) no results | "No matches for “{q}”. Check the spelling, or try a broader word like “scholarship”." |
-| JS disabled | All cards shown; filters inert. |
-
-Sort: deadline soonest first, rolling last. "Recently added" sort is available via `?sort=recent`.
+| No results (filters) | "No open opportunities match these filters." "[Clear filters] or [get the weekly digest] so you hear about new ones." (live region) |
+| No results (search only) | "No matches for “{q}”." "[Clear the search] or [get the weekly digest] …" |
+| No open listings at all | "There are no open listings right now. We only list opportunities an editor has checked against the organiser's official page. [Get the weekly digest] to hear about new ones." |
+| Sponsored | One active `browse_inline` placement above the results, labelled "Sponsored", separated by a rule; never inside the organic list. |
+| Past deadline since the build | Hidden by the page script. |
+| JS disabled | All cards shown; filters inert; the Filters button is not shown. |
 
 ## S3 Listing detail
 
 ```
-Browse › Scholarship
+Discover › Scholarship
 [Closed banner — only when closed]
 H1 Programme name
 2027 intake · Example Foundation
 ┌ facts ─────────────────┐ ┌ action card ─────────────────┐
-│ summary                │ │ [Apply on the official site] │ → /go/{id}?s=web
+│ summary                │ │ [Apply on the official site] │ → /go/{id}?s=web (primary)
 │ Deadline   Fri 12 Feb… │ │ You will leave Grantbase for │
 │            [5 days]    │ │ apply.example.org. Grantbase │
 │ What you get …         │ │ never charges you.           │
@@ -128,10 +144,16 @@ Head carries `<meta name="gb-version">` and `<meta name="gb-hash">` (deploy veri
 
 | Element | States and copy |
 |---|---|
-| Closed banner | "**Applications have closed.** {Programme} usually runs every year. [Get the weekly digest] to hear when it reopens." Apply and Save buttons hidden. |
+| Layout (approved design) | Header card: type pill · "Open"/"Closed" · countdown · fee badge, H1, "{label} · {organisation}", summary, [Apply on the official site ↗] [Save and remind me], "You will leave Grantbase for {host}. Grantbase never charges you." Then two cards: "About this opportunity" (facts) and "Is this a fit for you?" (Check my fit). Then evidence quotes and Report a problem. |
+| Closed banner | "**Applications have closed.** This page shows a past cycle ({label}). Its deadline was {d Mon yyyy}.[ {Programme} usually runs every year — only when `recurring = annual`] [Get the weekly digest] to hear about new opportunities like this one." Apply and Save hidden. The page stays up for as long as the catalogue carries a closed or archived cycle (LOG-25; the catalogue still drops archived cycles — owner R1/R4). |
+| Who can apply | "Level: {labels}" or "Level: Not specified by the organiser"; "State of origin: {state names}" only when recorded (never "residents of", never "Any level" for an empty list). |
+| Uncertainty label | A fact shown without a matching evidence quote carries the badge "No source quote". |
+| Last checked | "3 Jan 2027 against the official page" or "Not yet re-checked since publishing". |
+| Save (no JavaScript) | Save is a link to `/account?next=/p/{slug}&save={id}`. |
+| Report | Turnstile (`data-action="report"`) loads when the form scrolls near or is focused. "Sending…" while posting; offline: shared offline copy; 403: "Please complete the verification check." |
 | Deadline | dated · "Rolling: applications reviewed as they arrive" · "Not announced" |
 | Cost to apply | "Free to apply" or danger badge "Fee: {fee_note}" |
-| Save (signed out) | Goes to `/account?next=/p/{slug}&save={id}` |
+| Save (signed out) | Goes to `/account?next=/p/{slug}&save={id}` (supabase-js loads only when Save is tapped) |
 | Save (success) | "Saved. We will remind you 7 days and 2 days before the deadline." |
 | Save (error) | "Could not save. Please try again." |
 | Report options | "The deadline is wrong" · "The link is broken or goes somewhere else" · "Who can apply is wrong" · "This looks like a scam or asks for money" · "Something else" |
@@ -141,7 +163,7 @@ Head carries `<meta name="gb-version">` and `<meta name="gb-hash">` (deploy veri
 
 ### Check my fit (panel)
 
-Runs `packages/eligibility` in the browser against the profile stored on the device. Copy is owned by `packages/eligibility/src/ui.ts` (`VERDICT_COPY`) and tested so no verdict promises eligibility (U-02).
+Runs `packages/eligibility` in the browser against the profile stored on the device, with today's date in WAT (`todayWAT`) and the cycle deadline as the "as of" date. Preferred criteria the user meets are listed separately as "Preferred by the organiser (an advantage, not a requirement)". Without JavaScript the panel says: "Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply." Copy is owned by `packages/eligibility/src/ui.ts` (`VERDICT_COPY`) and tested so no verdict promises eligibility (U-02).
 
 | Verdict | Badge | Line |
 |---|---|---|
@@ -165,6 +187,7 @@ H1 "Check before you continue". Body: "We couldn't confirm this opportunity's st
 
 | State | Copy |
 |---|---|
+| Static default (no JavaScript) | The signed-out state below. |
 | Loading | "Loading your saved opportunities…" |
 | Signed out | "Sign in to see what you saved and get deadline reminders." [Sign in with email] |
 | Empty | "You haven't saved anything yet. Tap **Save and remind me** on any listing." [Browse opportunities] |
@@ -174,6 +197,8 @@ H1 "Check before you continue". Body: "We couldn't confirm this opportunity's st
 | Calendar card | H2 "Add deadlines to your calendar". "Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it." [Create calendar link] → "Your calendar link (any older link stops working): {url}" |
 
 ## S7 Account
+
+No JavaScript — H1 "Sign in or create an account". "Signing in needs JavaScript turned on in your browser. You can still [browse opportunities] and [get the weekly digest] without an account."
 
 Signed out — H1 "Sign in or create an account". "We'll email you a sign-in link. No password needed." Fields: Email address · ☐ "I am 18 or older" (required) · helper "Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one." · ☑ "Email me deadline reminders for opportunities I save (7 and 2 days before)" · "By continuing you agree to the terms and confirm you have read the privacy notice." · [Email me a sign-in link].
 Success: "Check your email for a sign-in link. It works once and expires in 1 hour." Error: "We could not send the link. Check the address and try again in a minute."
@@ -185,7 +210,7 @@ Signed in — "Signed in as {email}". Cards:
 
 ## S8 Finish signing in
 
-H1 "Finish signing in". "Tap the button to sign in to Grantbase." [Sign me in] → "Signing you in…" → redirect. Errors: "That link has expired or was already used. [Get a new sign-in link]." / "This sign-in link is incomplete. [Get a new link]."
+H1 "Finish signing in". "Tap the button to sign in to Grantbase." [Sign me in] → "Signing you in…" → "You are signed in as {email}." [Continue] (→ `next`, which must be a same-origin path: `safeNextPath`, SEC-05) and [This isn't me – sign out] → "Signed out. Nothing was saved to that account." (login-CSRF mitigation: a planted link cannot silently sign someone into another account). Errors: "That link has expired or was already used. [Get a new sign-in link]." / "This sign-in link is incomplete. [Get a new link]."
 
 ## S9 Weekly digest
 
@@ -205,17 +230,18 @@ H1 "Reach students who are actively looking". Sections: What you can buy (Featur
 |---|---|
 | Sending | Button disabled, "Sending…" |
 | Validation (browser) | Native messages on the first invalid field |
-| 403 Turnstile | "Please complete the verification check." |
+| 403 Turnstile | "Please complete the verification check." (each widget sets `data-action`: subscribe · submit · enquiry · report, GB-F-038) |
 | 422 | Server message, e.g. "A valid email and ticked consent are required." |
 | 429 | "Too many requests. Try again in a minute." |
 | 503 | "We could not save that right now. Please try again shortly." |
+| Other errors | "Something went wrong. Please try again." (report form: "We could not send that. Please try again.") |
 | Offline | "You seem to be offline. Your answers are still here; try again when you are connected." |
 
 ---
 
 ## A1 Editor console — queues
 
-Tabs: Drafts · In review · Needs re-check (30+ days) · Open reports · Submissions · **+ New listing**. Each row: "{Programme} ({label})" → opens editor · "{status} · deadline {date|rolling}" · risk badge "admin" (≥ 40) or "2nd review" (20–39). Gate when not staff: "This page is for Grantbase editors. [Sign in] with your staff email."
+Layout: forest sidebar ("Staff workspace") holding the queue buttons; content on the right (stacked on phones). Tabs: Drafts · In review · Needs re-check (30+ days) · Open reports · Submissions · **+ New listing**. Each row: "{Programme} ({label})" → opens editor · "{status} · deadline {date|rolling}" · risk badge "admin" (≥ 40) or "2nd review" (20–39). Gate when not staff: "This page is for Grantbase editors. [Sign in] with your staff email."
 
 ## A2 Listing editor
 
@@ -224,7 +250,7 @@ Sections in this order (each a fieldset):
 2. **This cycle** — Label ("2027 intake") · Deadline (Lagos time) · ☐ Rolling · What you get · Funding · ☐ Charges an application fee · Fee note · Levels · States (blank = all) · Official page for this cycle · Apply link (if different).
 3. **Evidence (required to publish)** — "Paste the exact sentence from the official page for each fact. Max 400 characters each." Rows: field · URL · quote. [+ Add evidence].
 4. **Risk check** — paste source text (not stored) · contact email on the source · live line "Risk {n}: normal | needs a second editor | admin must publish ({signals})".
-5. Actions — [Save draft] [Publish] [Withdraw…].
+5. Actions — [Save draft] [Publish] [Withdraw…]. Publish first runs `validateRule` (packages/eligibility) on the cycle's eligibility rule and refuses while any `error` exists, listing "Error|Warning at {path}: {message}" in an alert region (GB-F-041); copy "Not published: fix the eligibility rule errors listed below first."
 
 | Outcome | Copy |
 |---|---|
