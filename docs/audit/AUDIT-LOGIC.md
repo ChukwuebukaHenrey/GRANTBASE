@@ -474,3 +474,99 @@ The independent ones worth keeping as models are the eligibility D-table (expect
 1. **LOG-02 and LOG-03**: close the single-editor and status-edit bypasses of the fraud controls (status transition whitelist, admin-only and audited org domain, server-side risk floor, enforced two-person `verified`).
 2. **LOG-01 and LOG-22**: make expiry, reminders and the calendar read the approved snapshot, and close every past-deadline cycle, rolling ones included.
 3. **LOG-06, LOG-07 and LOG-10**: make every engine lookup miss return U, validate rules at publish, strip preferred leaves, and render polarity-correct reasons only for `not_eligible`. Do this before any verified rule ships.
+
+---
+
+## Cycle 2 — R3 eligibility
+
+This section independently verifies remediation R3, which was merged at `de50e92` (commits `2867bcb` and `e8bf4c1`) and touched `packages/eligibility/**` and docs/06. No product code was edited during this verification.
+
+- **Repros.** The cycle-1 file `audit/repro/logic/eligibility.repro.test.ts` was re-run unchanged. The new probes are in `audit/repro/logic/eligibility-cycle2.repro.test.ts`. Both outputs are recorded in `audit/repro/logic/observed-cycle2.txt`.
+- **Baseline.** `npm test` passes 115 of 115 after the merge.
+
+### Re-run of the cycle-1 repro
+
+23 of 24 tests pass, which matches R3's report. Only LOG-08 still fails.
+
+| Finding | Verdict | Basis |
+|---|---|---|
+| LOG-06 unknown vocabulary | **VERIFIED for the reported cases**, with residual gaps (LOG-27) | LOG-06a–k pass. `evalSet` vocabulary gates, `normEdu`, `cmpRange` returning null, the `default:` case and `structural()` all give U. The PGD fix uses `max(own, equivalent)`. Licences use any valid record. `final_year` is ambiguous against numeric levels. |
+| LOG-07 preferred criteria | **VERIFIED for NOT and ANY**; a new over-stripping defect is LOG-28 | LOG-07a and b pass. `stripPreferred` removes preferred leaves before evaluation. |
+| LOG-09 unverified leaf supports "meets" | **VERIFIED** | `verdict()` now re-evaluates in strict mode for any definite status (`engine.ts:355`). The SOUND probe confirms an unverified leaf that does not decide the result does not downgrade a verified decision. |
+| LOG-10 reasons contradict the verdict | **VERIFIED** | LOG-10a–c pass. The polarity-aware `culprits()` works, and `fitView` shows reasons only for `not_eligible`. An independent IF/NOT probe (SOUND) matches. |
+| LOG-08 age reference date | **NOT VERIFIED** | See the next subsection. |
+
+### LOG-08: verdict on R3's design
+
+R3 measures age on `pred.as_of`, else `ctx.as_of` (the deadline, converted to its WAT date), else `ctx.today` (meant to be the WAT date). `validateRule` only *warns* (`age_without_as_of`).
+
+**Verdict: not acceptable as shipped. It would be acceptable with two changes.**
+
+1. **The product never takes the new path (C2-01).** `apps/site/src/pages/p/[slug].astro:95` still calls `fitView(e, completeness, profile, new Date().toISOString().slice(0, 10))`. That is a UTC date with no deadline, so the panel still flips with the visit date. `todayWAT` has no caller outside the package. The fix exists only as library capability.
+2. **Defaulting to the deadline invents a fact (C2-02).** When the organiser states no reference date, the engine silently chooses the deadline. "Under 25" read at the deadline excludes a student who is 24 today and could apply today. Read at application time, they are eligible. This conflicts with principle 3 ("never claim more than the source says") and invariant 3.
+
+The correct rule, derived from the spec:
+
+- An age predicate on a dated cycle must carry `as_of`. `validateRule` should report a missing `as_of` as an **error** when the cycle has a deadline.
+- At runtime, without `as_of`, evaluate at both `today` (WAT) and the deadline. Return the result if both agree; otherwise return **U** (`partial_profile_value`, "depends on the date the organiser measures age").
+- For rolling listings with no deadline, "today" is the application date, so R3's fallback is right there.
+
+**Acceptance test.** C2-01 and C2-02 pass, and a rolling listing still decides on today's WAT date.
+
+### Attacks on the corrections
+
+| ID | Severity | Status | Finding |
+|---|---|---|---|
+| LOG-27 | Medium | CONFIRMED | Principle 6 ("a lookup miss is U") is incomplete: citizenship, residence and enrolment status have no vocabulary, and only `final_year` overlap was handled |
+| LOG-28 | Low | CONFIRMED | `stripPreferred` drops a *required* criterion that shares an IF (or NOT) with a preferred one |
+| LOG-29 | Medium | CONFIRMED | `validateRule` exists, but no publisher calls it, so the docs/06 quality gate is not enforced anywhere |
+
+#### LOG-27 · Missing vocabularies still turn unknowns into "Doesn't match" — Medium · CONFIRMED
+
+- **Evidence.** `SET_VOCAB` (`engine.ts:33`) covers only `level`, `state_of_origin` and `field_of_study`. For `citizenship` and `residence_country` (`evalSet`, `:144–155`), and for `enrolment_status` (`:200–203`), a non-match is a definite F whatever the codes are.
+  - `/account` stores citizenship as free text, upper-cased. A student who types "Nigeria" gets `NIGERIA`.
+  - `nysc` against a `graduate` rule is still F.
+- **Reproduction.** In `eligibility-cycle2.repro.test.ts`:
+  - C2-03: `NIGERIA` against an NG rule gives `not_eligible`.
+  - C2-04a: rule code `NGA` gives `not_eligible`.
+  - C2-04b: rule `Undergraduate` against profile `undergraduate` gives `not_eligible`, and `validateRule` returns `[]`.
+  - C2-06: `nysc` against `graduate` gives `not_eligible`.
+- **Impact.** Users: a student who qualifies is told "Doesn't match your profile" on the most common rule of all, Nigerian citizenship. This is the class LOG-06 targeted.
+- **Fix (recommended).**
+  - Use ISO 3166-1 alpha-2 as the vocabulary for both country fields: any value that is not `^[A-Z]{2}$` gives U.
+  - Make the `/account` citizenship field a code picker.
+  - Add an `enrolment_status` code list to `vocab.ts` and `validateRule`.
+  - Define the study-level overlaps (`nysc`, current `masters`/`phd` students against `graduate`) or treat them as U.
+- **Acceptance test.** C2-03, C2-04a/b and C2-06 pass, and P-06's `CORRUPT` list gains country-code and enrolment cases.
+
+#### LOG-28 · Preferred stripping removes required criteria — Low · CONFIRMED
+
+- **Evidence.** `stripPreferred` (`engine.ts:242`) drops any NOT or IF that loses a child. With `if(preferred P, required R)`, the required consequent R is silently deleted. `validateRule` reports only a *warning* (`preferred_in_negation`).
+- **Reproduction.** C2-05: `all(NG, if(pref eng, exp≥2))` with an engineering student who has 0 years of experience gives `meets_listed_criteria`.
+- **Why the tests miss it.** P-05 is a neutrality property. It holds equally well for an implementation that deletes required criteria next to preferred ones, so it cannot detect this.
+- **Fix (recommended).** Replace a stripped preferred child under NOT or IF with a U placeholder instead of deleting the parent, so `if(U, R)` gives `R ∨ U`. Make `preferred_in_negation` an **error**.
+- **Acceptance test.** C2-05 passes, plus a property test: every required leaf of the original tree still appears in the trace.
+
+#### LOG-29 · The publish-time validator is not wired — Medium · CONFIRMED
+
+- **Evidence.** docs/06's contract says callers (the admin console and the catalogue check) "refuse to publish or verify a rule when any problem has `severity: 'error'`". A search of `apps/`, `scripts/` and `db/` finds no caller (C2-07). Neither `publish_cycle` nor `eligibility_spec` has a check.
+- **Impact.** Rules with unknown codes, missing evidence, duplicate IDs or only preferred leaves can still be verified and published. The engine now degrades to U, but that turns a fixable authoring error into "Check the official page" for every visitor, and evidence-less leaves go out unflagged.
+- **Fix (recommended).**
+  - Run `validateRule` in the admin console before saving `eligibility_spec`, and refuse `verified=true` on errors.
+  - Add a `checkCatalogue` rule that fails the build on any published rule with errors.
+  - Optionally, add a DB trigger for the structural subset.
+- **Acceptance test.** C2-07 passes, and a build with a malformed published rule fails.
+
+### Independence of R3's new tests
+
+| Test | Judgement |
+|---|---|
+| P-01, P-02 (extended generator) | Genuinely independent. The oracles are enumeration of completions and totality, and the generator now covers every predicate kind. Still blind to vocabulary the generator never emits: lower-case or alpha-3 countries, enrolment spelling, `nysc` (LOG-27). |
+| P-03 (extended to "never meets") | Independent and correct. Confirmed by my own SOUND probe. |
+| P-04 sponsorship invariance | Metamorphic, now run through the engine and the snapshot bridge, plus a mutant that reads `sponsored`. A valid regression guard, but structurally weak: the engine has no path that reads commercial fields, and it does not cover sponsorship entering through the rule JSON. Acceptable. |
+| P-05 preferred neutrality | Independent but **insufficient**. It is satisfied by over-stripping (LOG-28). It needs a "required criteria preserved" companion. |
+| P-06 corrupted leaf ≡ team leaf | Metamorphic and independent of the evaluation logic. However, "corrupt" is defined by the same `vocab.ts` the engine uses, so it checks consistency with the vocabulary, not its completeness. |
+| 9 mutation controls | Genuine: each mutant edits real code and is killed. Four of the nine (verification gate, preferred, sponsorship, grade) are killed by **bespoke, name-keyed probes**, not by the general properties, which is weaker evidence of property strength. There are no mutants for the new risk surface: `culprits` polarity, `stripPreferred` parent removal, the `evalSet` vocabulary gates, `toDay`/WAT. |
+| D-table | The input was changed from `medicine` to the taxonomy code `medicine_health`, and the expected verdicts were kept. Acceptable because docs/08 is the spec for codes, and this is not a regression for valid rules. |
+
+**Valid rules unchanged.** AT-01…19 (`engine.test.ts`, unmodified) still pass. My SOUND probe re-checks AT-03, 05, 06, 10 and 13 and level membership: all keep their spec verdicts. Unverified-evidence guarantees are not weakened: the SOUND probe shows an unverified leaf can produce neither `not_eligible` nor `meets` when it decides the result.
