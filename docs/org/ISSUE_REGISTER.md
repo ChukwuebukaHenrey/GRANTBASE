@@ -31,6 +31,10 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-030 | Medium | Public copy states facts not in data: empty levels shown as "Any level", "residents of", JSON-LD always online, "usually runs every year" | A1 I3 | C2 | IN_PROGRESS |
 | GB-F-031 | Low | No HSTS; deploy does not wait for CI | SEC-18 | C2 (_headers) + orchestrator (workflow) | IN_PROGRESS |
 | GB-F-032 | Medium | Circular/narrow tests: P-04 tautological, allocate() model unused, property generator excludes predicate kinds, S-03 copies hash | G2 | R3 (eligibility), R4 (scripts) | IN_PROGRESS |
+| GB-F-033 | Medium | GB037 aggregator-evidence guard + publish backstop bypassed (www/apex, trailing dot, userinfo, backslash, :443, m.) | SEC-20 (G1b on 0006) | R1 | IN_PROGRESS |
+| GB-F-034 | Low | Editor lifts GB037 by reclassifying an aggregator as primary | SEC-21 | R1 | IN_PROGRESS |
+| GB-F-035 | Low | Aggregator registered at a public suffix (edu.ng) blocks all *.edu.ng evidence and republishing | SEC-22 | R1 | IN_PROGRESS |
+| GB-F-036 | Low | Staff account deletion blocked by source/source_check FKs without ON DELETE (NDPA erasure) | SEC-23 | R1 | IN_PROGRESS |
 | GB-F-005 | Low | Web fetching from this session is blocked (only WebSearch works); design/vendor research rests on search excerpts, not page views | C1 report | founder (env allowlist) | BLOCKED |
 | GB-F-003 | Medium | deploy.yml runs on push to main and fails until secrets exist | bring-up | founder (X1) | BLOCKED |
 

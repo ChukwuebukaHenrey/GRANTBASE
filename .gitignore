@@ -9,3 +9,6 @@ emails/preview/
 apps/site/public/catalogue-meta.json
 .astro/
 .claude/worktrees/
+tests/e2e/artifacts/
+tests/e2e/.site-dist/
+apps/site/src/data/catalogue.json.e2e-backup

@@ -4,6 +4,9 @@ on:
   push: { branches: [main] }
   repository_dispatch: { types: [site_build] }
   workflow_dispatch:
+  # Daily rebuild shortly after midnight WAT (23:05 UTC) so build-time countdowns and "Closing this week" never go
+  # more than a day stale even when nobody publishes (GB-F-024 / LOG-04; pages also refresh countdowns client-side).
+  schedule: [ { cron: "5 23 * * *" } ]
 concurrency: { group: deploy-production, cancel-in-progress: false }   # builds queue; never two at once
 permissions: { contents: read }
 # Actions are pinned to full commit SHAs (docs/09-operations.md, supply chain); Dependabot bumps them weekly.
@@ -35,15 +38,27 @@ jobs:
             eval "mm=\$${t}_missing"
             if [ -z "$mm" ]; then echo "$t=true" >> "$GITHUB_OUTPUT"; continue; fi
             echo "$t=false" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT" = push ]; then
+            if [ "$EVENT" = push ] || [ "$EVENT" = schedule ]; then
               echo "::notice title=Deploy of $t skipped::Missing secrets in the production environment:$mm. Nothing was deployed."
             else
               echo "::error title=Cannot deploy $t::Missing secrets in the production environment:$mm"; fail=1
             fi
           done
           [ -z "$fail" ]
+  # Code gate (GB-F-031 / SEC-18): a push to main never deploys code that fails typecheck or the Node suites,
+  # even if branch protection was bypassed. DB tests run in ci.yml (they need a Postgres service).
+  gate:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
   site:
-    needs: guard
+    needs: [guard, gate]
     if: needs.guard.outputs.site == 'true'
     runs-on: ubuntu-24.04
     environment: production
@@ -69,8 +84,8 @@ jobs:
         run: sleep 30 && node scripts/verify-deploy.ts
         env: { SUPABASE_SERVICE_KEY: "${{ secrets.SUPABASE_SERVICE_KEY }}" }
   worker:
-    needs: guard
-    if: github.event_name != 'repository_dispatch' && needs.guard.outputs.worker == 'true'
+    needs: [guard, gate]
+    if: github.event_name != 'repository_dispatch' && github.event_name != 'schedule' && needs.guard.outputs.worker == 'true'
     runs-on: ubuntu-24.04
     environment: production
     steps:
