@@ -23,6 +23,7 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB037: { who: 'staff', message: 'This evidence link is from an aggregator or another secondary source. Quote the organiser\'s official page instead: aggregators are leads, not evidence.' },
   GB038: { who: 'staff', message: 'That source, submission or cycle no longer exists. Refresh the page.' },
   GB039: { who: 'staff', message: 'Pick one submission or one cycle to check for duplicates.' },
+  GB050: { who: 'staff', message: 'The deadline has already passed, so this can\'t be published as open. Check the official page: correct the deadline if it was extended, or leave the listing closed.' },
 };
 
 /** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */
