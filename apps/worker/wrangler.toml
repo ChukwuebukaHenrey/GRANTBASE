@@ -44,3 +44,11 @@ routes = [ { pattern = "staging.grantbase.ng/go/*", zone_name = "grantbase.ng" }
            { pattern = "staging.grantbase.ng/cal/*", zone_name = "grantbase.ng" },
            { pattern = "staging.grantbase.ng/webhooks/*", zone_name = "grantbase.ng" } ]
 vars = { SITE_ORIGIN = "https://staging.grantbase.ng", CONSENT_TEXT_VERSION = "2026-12-v1" }
+# observability is not inherited by environments: repeat it so staging also never records full request URLs (tokens).
+[env.staging.observability]
+enabled = true
+head_sampling_rate = 1
+[env.staging.observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = false

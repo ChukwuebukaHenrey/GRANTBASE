@@ -21,12 +21,12 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-020 | Medium | Reminder planning: late saves queue 7d+2d at once; no re-plan on deadline correction; second withdrawal not told; correction email wording; resend on lost completion | LOG-11, LOG-12, LOG-18, LOG-20, LOG-23 | R2 | IN_PROGRESS |
 | GB-F-021 | Medium | Metrics: refused clicks counted, no placement attribution, UA misclassification, unbounded click token, UTC days | LOG-16, SEC-16, A1 I12 | R1 | IN_PROGRESS |
 | GB-F-022 | Medium | /go disagrees with publishing (admin-approved links blocked; interstitial ignores structural risk) | LOG-15 | R1 | IN_PROGRESS |
-| GB-F-023 | Medium | Build pipeline: checkCatalogue freezes builds on legitimate states, passes empty catalogue; verify-deploy only echoes DB hash; no pagination | LOG-05, LOG-21, LOG-26, A1 I9 | R4 | IN_PROGRESS |
+| GB-F-023 | Medium | Build pipeline: checkCatalogue freezes builds on legitimate states, passes empty catalogue; verify-deploy only echoes DB hash; no pagination | LOG-05, LOG-21, LOG-26, A1 I9 | R4 | REVIEW — merged; orchestrator: 147/147 tests, fixture catalogue now rejected (QA-01); awaiting G2 cycle-2 |
 | GB-F-024 | Medium | Countdown / "Closing this week" frozen at build time; programme pages 404 30 days after close | LOG-04, LOG-25 | C2 | IN_PROGRESS |
 | GB-F-025 | Medium | Digest "New this week" includes re-checked old listings; double-counted items | LOG-17 | R2 | IN_PROGRESS |
 | GB-F-026 | Medium | SECURITY DEFINER `app.*` functions executable by anon (latent); shim lacks Supabase default privileges | SEC-03 | R1 | IN_PROGRESS |
 | GB-F-027 | Low | Deletion/consent propagation gaps: outbox rows keep email; in-flight email still sent; consent recorded before verification; reminder consent-off doesn't cancel queued | SEC-09, SEC-19, A1 I11 | R2 | IN_PROGRESS |
-| GB-F-028 | Low | Webhook/token hygiene: tokens in logged URLs, dispatcher `Bearer undefined`, non-constant-time compare, Paystack currency/id checks, Turnstile hostname/action, rate limiter fail-open | SEC-13..15, SEC-17, LOG-19 | R4 (+R2 for record_payment SQL) | IN_PROGRESS |
+| GB-F-028 | Low | Webhook/token hygiene: tokens in logged URLs, dispatcher `Bearer undefined`, non-constant-time compare, Paystack currency/id checks, Turnstile hostname/action, rate limiter fail-open | SEC-13..15, SEC-17, LOG-19 | R4 (+R2 for record_payment SQL) | REVIEW — Worker/dispatcher part merged (staging observability added by orchestrator); SQL part with R2; awaiting G1 cycle-2 |
 | GB-F-029 | Low | Sponsored placements keep promoting closed cycles | LOG-24, A1 I1 | R2 | IN_PROGRESS |
 | GB-F-030 | Medium | Public copy states facts not in data: empty levels shown as "Any level", "residents of", JSON-LD always online, "usually runs every year" | A1 I3 | C2 | IN_PROGRESS |
 | GB-F-031 | Low | No HSTS; deploy does not wait for CI | SEC-18 | C2 (_headers) + orchestrator (workflow) | IN_PROGRESS |
@@ -35,6 +35,8 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-034 | Low | Editor lifts GB037 by reclassifying an aggregator as primary | SEC-21 | R1 | IN_PROGRESS |
 | GB-F-035 | Low | Aggregator registered at a public suffix (edu.ng) blocks all *.edu.ng evidence and republishing | SEC-22 | R1 | IN_PROGRESS |
 | GB-F-036 | Low | Staff account deletion blocked by source/source_check FKs without ON DELETE (NDPA erasure) | SEC-23 | R1 | IN_PROGRESS |
+| GB-F-037 | High (integration) | Worker now fails closed unless go_resolve returns official_domain/allowed_domains; until R1's 0007 lands every /go returns 410 on the integration branch (nothing deployed) | R4 report | R1 | IN_PROGRESS |
+| GB-F-038 | Low | Turnstile widgets lack data-action; Worker accepts missing action until TURNSTILE_REQUIRE_ACTION=1 | R4 report | C2 | IN_PROGRESS |
 | GB-F-005 | Low | Web fetching from this session is blocked (only WebSearch works); design/vendor research rests on search excerpts, not page views | C1 report | founder (env allowlist) | BLOCKED |
 | GB-F-003 | Medium | deploy.yml runs on push to main and fails until secrets exist | bring-up | founder (X1) | BLOCKED |
 
