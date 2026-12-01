@@ -18,6 +18,11 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB032: { who: 'staff', message: 'Two people reported this listing, so it is quarantined. An admin must review it before it goes back up.' },
   GB034: { who: 'staff', message: 'This listing has some risk signals, so a different editor must review and publish it. Ask a colleague.' },
   GB033: { who: 'staff', message: 'Only an admin can lower a risk score.' },
+  GB035: { who: 'staff', message: 'This source can\'t be checked yet. Record its permission (allowed or restricted, with the robots.txt or terms basis) first. Forbidden or inactive sources can\'t be checked.' },
+  GB036: { who: 'staff', message: 'Choose what you found: no change, new cycle found, changed, closed or unreachable.' },
+  GB037: { who: 'staff', message: 'This evidence link is from an aggregator or another secondary source. Quote the organiser\'s official page instead: aggregators are leads, not evidence.' },
+  GB038: { who: 'staff', message: 'That source, submission or cycle no longer exists. Refresh the page.' },
+  GB039: { who: 'staff', message: 'Pick one submission or one cycle to check for duplicates.' },
 };
 
 /** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */
