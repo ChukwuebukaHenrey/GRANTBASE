@@ -26,13 +26,23 @@ export function daysLeft(deadlineIso: string, nowIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
+/** Badge beside a deadline (docs/05 Dates): "Closes in N days" · "Closes today" · "Closes tomorrow" · "Closed" ·
+ *  "Rolling" (no fixed deadline) · "Deadline not announced" (no date and not rolling; QA-03). A recorded date wins over
+ *  the rolling flag, because the date is the stronger fact. Recomputed in the browser from data attributes (GB-F-024). */
 export function countdownLabel(deadlineIso: string | null, nowIso: string, rolling = false): string {
-  if (rolling || !deadlineIso) return 'Rolling deadline';
+  if (!deadlineIso) return rolling ? 'Rolling' : 'Deadline not announced';
   if (Date.parse(deadlineIso) <= Date.parse(nowIso)) return 'Closed';
   const d = daysLeft(deadlineIso, nowIso);
   if (d === 0) return 'Closes today';
   if (d === 1) return 'Closes tomorrow';
-  return `${d} days left`;
+  return `Closes in ${d} days`;
+}
+
+/** Tone for the countdown badge: urgent when it closes within 7 days, closed once past. Text always carries the meaning. */
+export function countdownTone(deadlineIso: string | null, nowIso: string): 'urgent' | 'closed' | 'neutral' {
+  if (!deadlineIso) return 'neutral';
+  if (Date.parse(deadlineIso) <= Date.parse(nowIso)) return 'closed';
+  return daysLeft(deadlineIso, nowIso) <= 7 ? 'urgent' : 'neutral';
 }
 
 // ---------------------------------------------------------------- fraud risk score (rules, not ML)
@@ -93,7 +103,7 @@ export interface PublicDoc {
   org_name: string | null; label: string; deadline_at: string | null; rolling: boolean; opens_at: string | null;
   benefit: string | null; funding_level: string | null; fee_required: boolean; fee_note: string | null;
   levels: string[]; eligible_states: string[]; eligible_nationalities: string[]; participation_mode: string | null;
-  official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed';
+  official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed' | 'archived'; recurring?: string | null;
   version_id: number; eligibility?: { rule: unknown; verified: boolean; source_conflict: boolean; version: number } | null;
 }
 export interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
