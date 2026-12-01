@@ -147,7 +147,7 @@ reset role;
 select t.as_user('service_role', null);
 select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'asks for a fee', 'r1') ->> 'quarantined')::boolean = false, 'T10a one report does not quarantine');
 select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'again', 'r1') ->> 'status') = 'duplicate', 'T10b same reporter twice is a duplicate');
-select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'link', 'broken', 'r2') ->> 'quarantined')::boolean, 'T10c second independent reporter quarantines');
+select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'asks for money too', 'r2') ->> 'quarantined')::boolean, 'T10c second independent scam reporter (same day, other network) quarantines');
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c1', null, 'ip10', 'browser', false, 'web') ->> 'blocklisted')::boolean, 'T10d quarantined cycle is blocked at /go');
 reset role;
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
@@ -167,9 +167,9 @@ insert into public.outbox(channel, priority, recipient, template, dedupe_key) va
   ('email', 'P1', 'm1@example.test', 'deadline_reminder', 'u1'), ('email', 'P1', 'm2@example.test', 'deadline_reminder', 'u2'),
   ('email', 'P0', 'm1@example.test', 'magic_link', 'u3');
 select t.as_user('service_role', null);
-create temp table claimed as select * from public.outbox_claim('email', 300, 40, 1000);
+create temp table claimed as select * from public.outbox_claim('email', 300, 45, 1000);
 select t.ok((select count(*) from claimed where priority in ('P0','P1')) = 3, 'T11a all urgent messages claimed under quota pressure');
-select t.ok((select count(*) from claimed where priority = 'P3') = 257, 'T11b digests limited to quota minus reserve (300 - 3 - 40)');
+select t.ok((select count(*) from claimed where priority = 'P3') = 252, 'T11b digests limited to quota minus reserve (300 - 3 - reserveFor(300) = 45)');
 reset role;
 insert into public.suppression(email, reason) values ('bounced@example.test', 'hard_bounce');
 insert into public.outbox(channel, priority, recipient, template, dedupe_key) values

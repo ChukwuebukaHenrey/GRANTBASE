@@ -8,9 +8,9 @@ const msg = (id: string, priority: QueuedMessage['priority'], member = 'm' + id,
 
 test('N-01 matches the SQL outbox_claim scenario (T11a/T11b): 3 urgent + 257 digests', () => {
   const q = [...Array.from({ length: 500 }, (_, i) => msg('d' + i, 'P3')), msg('r1', 'P1'), msg('r2', 'P1'), msg('a1', 'P0')];
-  const out = allocate(q, { remainingToday: 300, reservedForP0P1: 40 }, st());
+  const out = allocate(q, { remainingToday: 300, reservedForP0P1: reserveFor(300) }, st());
   assert.equal(out.send.filter((m) => m.priority !== 'P3').length, 3);
-  assert.equal(out.send.filter((m) => m.priority === 'P3').length, 257);
+  assert.equal(out.send.filter((m) => m.priority === 'P3').length, 252);   // 300 - 3 - 45
 });
 test('N-03 duplicates dropped; N-04 suppression and unsubscribe honoured', () => {
   const s = st(); s.sentKeys.add('x'); s.suppressed.add('bounced'); s.unsubscribedMarketing.add('unsub');
