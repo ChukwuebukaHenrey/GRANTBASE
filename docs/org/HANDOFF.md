@@ -16,7 +16,7 @@ Turn the Grantbase engineering pack into a verified, launch-ready MVP through pa
 | R2 | fix/R2-lifecycle | 4 commits: 0008 draft (f5fe027), test alignments (3a6fd86), GB050 copy (e876708), distribution copy/skip logic (0fcbe60) — untested as a whole |
 | R3 round 2 | fix/R3-eligibility | nothing new saved (round 1 already integrated) |
 | G1c | audit/security | commit 79182a7: cycle-2 verification of R4, new SEC-30, SEC-32 (not yet merged) |
-Local branches exist only in this container; they are not pushed (only the integration branch may be pushed without permission).
+Pushed to GitHub at the founder's request (1 Dec): fix/R1-publishing-integrity, fix/R2-lifecycle, audit/security. Not merged, no PRs. Only C2 continues (founder decision); everything else stays stopped until the founder says otherwise.
 
 ## In flight (before the stop)
 | Task | Branch | Notes |
