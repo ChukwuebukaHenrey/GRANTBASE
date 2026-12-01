@@ -4,7 +4,7 @@
 
 | Command | Runs | Needs |
 |---|---|---|
-| `npm test` | 96 Node tests: domain packages, Worker handlers, email rendering, build/verify scripts | Node ≥ 22.18 (native TypeScript), nothing else |
+| `npm test` | 96 Node tests: domain packages, Worker handlers, email rendering, build/verify scripts | Node ≥ 22.23.4 (native TypeScript), nothing else |
 | `npm run test:db` | 85 database assertions: schema, RLS, functions, concurrency, cron, index usage | `psql` + a Postgres 16 server (`PGHOST`, `PGUSER`, optional `TEST_DB`) |
 | `npm run typecheck` | `tsc` strict over packages, Worker and scripts | `npm ci` (TypeScript, @types/node) |
 | `python3 scripts/check-openapi.py` | spec parses, `$ref`s resolve, Worker routes ⇔ spec, RPCs exist in SQL | Python 3 + PyYAML |

@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # One lockfile at the root covers both workspaces (apps/site, apps/worker).
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      astro: { patterns: ["astro", "@astrojs/*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

@@ -12,7 +12,7 @@ const { title, description = 'Verified scholarships, internships, fellowships an
   <title>{title} · Grantbase</title>
   <meta name="description" content={description} />
   {noindex && <meta name="robots" content="noindex" />}
-  <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+  <link rel="canonical" href={new URL(Astro.url.pathname.replace(/^\/index\.html$/, "/"), Astro.site)} />
   <slot name="head" />
 </head>
 <body>

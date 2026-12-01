@@ -30,7 +30,7 @@ legacy/resource-hub/ the original static FUTO Resource Hub page (reference only;
 
 ## Quick start
 
-Requirements: Node ≥ 22.18 (runs TypeScript natively), Postgres 16 client + server for DB tests, Python 3 + PyYAML for the OpenAPI check.
+Requirements: Node ≥ 22.23.4 (see `.nvmrc`; runs TypeScript natively, Astro 7 needs it), Postgres 16 client + server for DB tests, Python 3 + PyYAML for the OpenAPI check.
 
 ```bash
 npm ci

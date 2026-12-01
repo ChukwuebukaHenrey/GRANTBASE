@@ -2,7 +2,7 @@
   "name": "grantbase",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": { "node": ">=22.23.4" },
   "workspaces": ["apps/site", "apps/worker"],
   "scripts": {
     "test": "node --test packages/*/test/*.test.ts apps/worker/test/*.test.ts scripts/test/*.test.ts",

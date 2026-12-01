@@ -6,7 +6,9 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | ID | Severity | Title | Source | Owner | Status |
 |---|---|---|---|---|---|
 | GB-F-001 | High | `npm run typecheck` failed (75 errors in test files) — CI would never go green | bring-up | orchestrator | VERIFIED (fixed in 7a8109d; typecheck exit 0) |
-| GB-F-002 | Critical | `astro@5` carries critical/high advisories (XSS in define:vars, spread props; sharp, zod) | npm audit | D1 | IN_PROGRESS |
+| GB-F-002 | Critical | `astro@5` carries critical/high advisories (XSS in define:vars, spread props; sharp, zod) | npm audit | D1 | INTEGRATED (Astro 7.4.13; audit 0 vulns; gates re-run, TEST_EVIDENCE §1) |
+| GB-F-004 | Medium | Canonical URLs of non-home pages end in `.html` (e.g. /browse.html) though links use extensionless paths — split SEO signals | D1 report | F1 (wave 2) | READY |
+| GB-F-005 | Low | Web fetching from this session is blocked (only WebSearch works); design/vendor research rests on search excerpts, not page views | C1 report | founder (env allowlist) | BLOCKED |
 | GB-F-003 | Medium | deploy.yml runs on push to main and fails until secrets exist | bring-up | founder (X1) | BLOCKED |
 
 ## Detailed records
