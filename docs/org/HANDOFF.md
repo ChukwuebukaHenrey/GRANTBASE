@@ -9,7 +9,16 @@ Turn the Grantbase engineering pack into a verified, launch-ready MVP through pa
 - Wave 1: pack import, D1 platform (Astro 7, 0 vulns), B1 research, C1 design research, A1 canonical spec + decision log, E1 source registry (0006), G1/G1b security audit, G2 logic audit, H1 browser suite (657 pass).
 - Wave 2 merged: R3 eligibility (cycle 2 found LOG-08 not fixed + LOG-27..29 → back with R3), R4 edge/build/dispatcher (147/147 Node tests; Worker fails closed on /go until R1 lands go_resolve contract, GB-F-037).
 
-## In flight
+## Stopped by the founder (1 Dec ~21:xx UTC) — not resumed; work preserved on local branches
+| Agent | Branch | Saved state |
+|---|---|---|
+| R1 | fix/R1-publishing-integrity | WIP commit 37d3e5d: 0007_integrity.sql draft (untested, saved by orchestrator) |
+| R2 | fix/R2-lifecycle | 4 commits: 0008 draft (f5fe027), test alignments (3a6fd86), GB050 copy (e876708), distribution copy/skip logic (0fcbe60) — untested as a whole |
+| R3 round 2 | fix/R3-eligibility | nothing new saved (round 1 already integrated) |
+| G1c | audit/security | commit 79182a7: cycle-2 verification of R4, new SEC-30, SEC-32 (not yet merged) |
+Local branches exist only in this container; they are not pushed (only the integration branch may be pushed without permission).
+
+## In flight (before the stop)
 | Task | Branch | Notes |
 |---|---|---|
 | R1 publishing integrity + SEC-20..23 + go_resolve contract | fix/R1-publishing-integrity | restarted after losing unsaved work; migration 0007, GB040–049 |
