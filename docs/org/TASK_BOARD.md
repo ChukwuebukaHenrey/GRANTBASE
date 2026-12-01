@@ -23,6 +23,11 @@ C1 design research board ──► founder creative approval (BLOCKED on founder
 ```
 Wave 1 tasks are mutually independent by file ownership. Migrations: only E1 may add `0006_*` in wave 1; remediation takes `0007+` in wave 2.
 
+## Events
+
+- 1 Dec ~13:00 UTC: worktrees were created from `main` (c007f29) instead of the integration branch; all agents were corrected to rebase onto it before producing work (verified per merge with `git merge-base --is-ancestor 7ab0924`).
+- 1 Dec ~14:xx UTC: A1, G1, G2, H1, E1 stopped on the account's 5-hour API usage limit; resumed 15:02 UTC with their uncommitted work intact.
+
 ## Tasks
 
 | ID | Team | Objective | Owner (agent) | Branch | Files owned | Depends on | Status |
