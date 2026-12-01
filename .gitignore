@@ -8,3 +8,4 @@ supabase/functions/dispatcher/lib/
 emails/preview/
 apps/site/public/catalogue-meta.json
 .astro/
+.claude/worktrees/
