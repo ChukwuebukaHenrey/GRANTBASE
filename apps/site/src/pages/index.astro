@@ -1,38 +1,140 @@
 ---
+// S1 Home (homepage contract, docs/05-screens.md). Spotlight and featured cards come only from open, published,
+// organic catalogue rows (homeSelection); fewer rows → fewer cards, never filler.
 import Base from '../layouts/Base.astro';
 import Card from '../components/OpportunityCard.astro';
-import { browse } from '../../../../packages/catalogue/src/index.ts';
-import { DOCS } from '../lib/data';
+import Arrow from '../components/Arrow.astro';
+import { countdownLabel, countdownTone, formatDeadline } from '../../../../packages/catalogue/src/index.ts';
+import { homeSelection, placementsFor, levelsText, statesText, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
+import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
 const now = new Date().toISOString();
-const closing = browse(DOCS, { closing: 'week' }, now).slice(0, 6);
-const fresh = browse(DOCS, { sort: 'recent' }, now).slice(0, 6);
-const live = browse(DOCS, {}, now).length;
+const sponsored = placementsFor('home_featured', PLACEMENTS, DOCS, now).slice(0, 1);
+const { spotlight, featured } = homeSelection(DOCS, now, { exclude: sponsored.map((d) => d.cycle_id), n: 3 });
+const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.levels) : null, statesText(spotlight.eligible_states)].filter(Boolean).join(' · ') : '';
 ---
 <Base title="Scholarships, internships and fellowships for Nigerian students">
-  <p id="flash" role="status" hidden></p>
-  <script>if (new URLSearchParams(location.search).get('deleted') === '1') { const f = document.getElementById('flash')!; f.textContent = 'Your account has been deleted.'; f.hidden = false; }</script>
-  <section style="padding:var(--space-8) 0">
-    <h1 style="font-size:var(--text-xl);margin:0 0 var(--space-2)">Find opportunities you can actually apply for.</h1>
-    <p style="margin:0 0 var(--space-4)">{live} open opportunities, each checked against the organiser's official page. Free, always.</p>
-    <form action="/browse" role="search" style="display:flex;gap:var(--space-2);flex-wrap:wrap">
-      <label class="visually-hidden" for="q">Search opportunities</label>
-      <input id="q" name="q" type="search" placeholder="Try “engineering scholarship” or “SIWES Lagos”" style="flex:1 1 16rem;min-height:var(--tap-min);padding:0 var(--space-3)" />
-      <button class="btn" type="submit">Search</button>
+  <p id="flash" class="flash" role="status" hidden></p>
+  <section class="hero" aria-labelledby="hero-h">
+    <p class="hero-pill">Free for students, always</p>
+    <h1 id="hero-h">Find the next opportunity that moves your future forward.</h1>
+    <p class="hero-sub"><span class="hl clay">Scholarships,</span> <span class="hl white">internships,</span> and <span class="hl ink">grants</span> across every discipline.
+      Find your fit, save it, apply confidently. Every listing is checked against the organiser’s official page.</p>
+    <div class="hero-actions">
+      <a class="btn has-icon cta" href="/discover">Explore opportunities <Arrow /></a>
+      <a class="btn secondary" href="/about/verification">How it works</a>
+    </div>
+    <form action="/discover" method="get" role="search" class="hero-search">
+      <label for="q">Search opportunities</label>
+      <div class="search-row">
+        <input id="q" name="q" type="search" placeholder="Try “engineering scholarship” or “SIWES Lagos”" autocomplete="off" />
+        <button class="btn" type="submit">Search</button>
+      </div>
     </form>
-    <!-- SLOT hero.illustration (optional; must not push the search box below the fold at 360×640) -->
   </section>
-  <section aria-labelledby="closing-h">
-    <h2 id="closing-h">Closing this week</h2>
-    {closing.length ? <div style="display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))">{closing.map((d) => <Card doc={d} now={now} />)}</div>
-      : <p class="muted">Nothing closes in the next 7 days. <a href="/browse">Browse everything open</a>.</p>}
+
+  <div class="home-panels">
+    <section class="categories" aria-labelledby="cat-h">
+      <p class="eyebrow">Find your next move</p>
+      <h2 id="cat-h">What are you looking for?</h2>
+      <p class="muted">Choose a starting point. Discover more in the full directory.</p>
+      <ul class="tiles">
+        {HOME_CATEGORIES.map((c) => (
+          <li><a class="tile" href={`/discover?type=${c.type}`}><span class="tile-title">{c.title}</span><span class="tile-hint">{c.hint}</span>
+            <svg class="tile-arrow" aria-hidden="true" viewBox="0 0 14 14" width="16" height="16" fill="none"><path d="M3 11L11 3M4.5 3H11v6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+        ))}
+      </ul>
+      <a class="btn has-icon cta" href="/discover">Browse all opportunities <Arrow /></a>
+    </section>
+
+    <section class="panel-dark spotlight" aria-labelledby="spot-h">
+      <p class="kicker">Opportunity spotlight</p>
+      <h2 id="spot-h">{spotlight ? 'Closing soonest' : 'Nothing to spotlight yet'}</h2>
+      {spotlight ? (
+        <article class="spot-card" data-cycle={spotlight.cycle_id}>
+          <p class="badges"><span class="badge ok">{TYPE_LABEL[spotlight.type] ?? spotlight.type}</span>
+            <span class="badge" data-tone={countdownTone(spotlight.deadline_at, now)} data-countdown={spotlight.deadline_at ?? ''} data-rolling={String(spotlight.rolling)}>{countdownLabel(spotlight.deadline_at, now, spotlight.rolling)}</span>
+            {spotlight.fee_required && <span class="badge danger">Application fee</span>}</p>
+          <h3><a href={`/p/${spotlight.programme_slug}`}>{spotlight.programme_name}</a></h3>
+          {spotlight.org_name && <p class="meta">{spotlight.org_name}</p>}
+          <p class="spot-summary">{spotlight.summary}</p>
+          {spotContext && <p class="meta">{spotContext}</p>}
+          {spotlight.deadline_at && <p class="meta">Deadline {formatDeadline(spotlight.deadline_at)}</p>}
+        </article>
+      ) : (
+        <p>New opportunities appear here once an editor has checked them against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear when they do.</p>
+      )}
+    </section>
+  </div>
+
+  {sponsored.length > 0 && (
+    <section class="sponsored-slot" aria-labelledby="sp-h">
+      <h2 id="sp-h" class="visually-hidden">Sponsored</h2>
+      <div class="opp-grid">{sponsored.map((d) => <Card doc={d} now={now} sponsored />)}</div>
+    </section>
+  )}
+
+  <section class="featured" aria-labelledby="feat-h">
+    <p class="eyebrow">Explore the directory</p>
+    <h2 id="feat-h">Featured opportunities</h2>
+    {featured.length > 0
+      ? <><p class="lead">A small preview of what is open now, soonest deadline first. Browse the full directory for more.</p>
+          <div class="opp-grid cols-3">{featured.map((d) => <Card doc={d} now={now} />)}</div></>
+      : <p class="lead">{spotlight ? 'The spotlight above is the only open listing right now.' : 'There are no open listings right now.'} We only show opportunities an editor has checked; new ones are added every week.</p>}
+    <a class="btn has-icon cta" href="/discover">View all opportunities <Arrow /></a>
   </section>
-  <section aria-labelledby="new-h" style="margin-top:var(--space-8)">
-    <h2 id="new-h">Recently added</h2>
-    <div style="display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))">{fresh.map((d) => <Card doc={d} now={now} />)}</div>
-  </section>
-  <section class="card" style="margin-top:var(--space-8)">
-    <h2 style="margin-top:0">Get the weekly digest</h2>
+
+  <section class="card digest" aria-labelledby="digest-h">
+    <h2 id="digest-h">Get the weekly digest</h2>
     <p>New opportunities and what closes soon, every Thursday morning. One email a week. Unsubscribe in one click.</p>
-    <a class="btn" href="/subscribe">Subscribe</a>
+    <a class="btn secondary" href="/subscribe">Subscribe</a>
   </section>
+  <script>
+    if (new URLSearchParams(location.search).get('deleted') === '1') { const f = document.getElementById('flash')!; f.textContent = 'Your account has been deleted.'; f.hidden = false; }
+  </script>
 </Base>
+
+<style>
+  .flash { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--citron); }
+  .hero { margin-top: var(--space-4); background: var(--ivory); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4) var(--space-6); text-align: center; }
+  @media (min-width: 810px) { .hero { padding: var(--space-8) var(--space-8) var(--space-8); margin-top: var(--space-6); } }
+  .hero-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 14px; border-radius: var(--radius-pill); background: var(--white); font-size: var(--text-sm); margin: 0 0 var(--space-4); }
+  .hero-pill::before, .hero-pill::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); }
+  .hero h1 { font-size: var(--text-display); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; max-width: 16ch; margin: 0 auto var(--space-4); }
+  .hero-sub { max-width: 38rem; margin: 0 auto var(--space-6); color: var(--muted); font-size: 1.0625rem; line-height: 1.6; }
+  .hl { display: inline-block; padding: 0 8px; border-radius: 10px; color: var(--ink); line-height: 1.5; }
+  .hl.clay { background: var(--clay); } .hl.white { background: var(--white); } .hl.ink { background: var(--ink); color: var(--white); }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin-bottom: var(--space-6); }
+  .hero-search { max-width: 36rem; margin: 0 auto; text-align: left; }
+  .hero-search label { font-weight: 600; font-size: var(--text-sm); margin-bottom: var(--space-1); }
+  .search-row { display: flex; gap: var(--space-2); }
+  .search-row input { flex: 1 1 auto; min-width: 0; max-width: none; border-radius: var(--radius-pill); padding-left: 18px; min-height: 48px; }
+  .home-panels { display: grid; gap: var(--space-6); margin-top: var(--space-6); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 900px) { .home-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); } }
+  .categories { border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); background: var(--white); }
+  @media (min-width: 810px) { .categories { padding: var(--space-6) var(--space-6); } }
+  .categories h2, .spotlight h2, .featured h2 { font-size: var(--text-xl); }
+  .tiles { list-style: none; margin: var(--space-4) 0 var(--space-6); padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .tile { position: relative; display: grid; gap: 2px; min-height: 76px; padding: var(--space-3) 36px var(--space-3) var(--space-3); border-radius: 14px; background: var(--ivory);
+    color: var(--ink); text-decoration: none; }
+  .tile:hover { background: #ECE9DA; }
+  .tile-title { font-family: var(--font-heading); font-size: 1.0625rem; font-weight: 500; letter-spacing: -0.01em; }
+  @media (min-width: 810px) { .tile-title { font-size: 1.3rem; } }
+  .tile-hint { font-size: var(--text-sm); color: var(--muted); }
+  .tile-arrow { position: absolute; top: 14px; right: 12px; }
+  .spotlight { display: grid; align-content: start; gap: var(--space-2); }
+  .spotlight p { color: var(--white); }
+  .spot-card { background: var(--ivory); color: var(--ink); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: 9px; margin-top: var(--space-2); }
+  .spot-card h3 { margin: 0; } .spot-card h3 a { color: var(--ink); }
+  .spot-card .meta, .spot-card .spot-summary { color: var(--muted); margin: 0; font-size: var(--text-sm); }
+  .spot-card .spot-summary { color: var(--ink); font-size: var(--text-base); }
+  .spot-card .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+  .spotlight a { color: var(--white); }
+  .spot-card a { color: var(--ink); }
+  .spotlight :focus-visible { outline-color: var(--citron); }
+  .spot-card :focus-visible { outline-color: var(--forest); }
+  .sponsored-slot { margin-top: var(--space-8); }
+  .featured { margin-top: var(--space-12); }
+  .featured h2 { font-size: var(--text-h2); }
+  .featured .opp-grid { margin: var(--space-4) 0 var(--space-6); }
+  .digest { margin-top: var(--space-12); background: var(--ivory); border: 0; border-radius: var(--radius-lg); padding: var(--space-6); }
+</style>
