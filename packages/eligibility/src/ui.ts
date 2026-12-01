@@ -22,12 +22,18 @@ export const VERDICT_COPY: Record<string, { badge: string; tone: 'ok' | 'neutral
     line: 'Based on what you told us, one or more listed requirements don\'t match. If your profile is out of date, update it and check again.' },
 };
 
-export interface FitView { badge: string; tone: string; line: string; reasons: string[]; ask: string[] }
+export interface FitView { badge: string; tone: string; line: string; reasons: string[]; ask: string[]; advantages: string[] }
 
-/** What the "Check my fit" panel shows. Never claims eligibility from an unverified or conflicting rule. */
-export function fitView(e: SnapshotEligibility | null | undefined, completeness: string | null | undefined, profile: Profile, today: string): FitView {
-  const r: VerdictResult = verdict(inputFromSnapshot(e, completeness), profile, { today });
+/** What the "Check my fit" panel shows. Never claims eligibility from an unverified or conflicting rule.
+ *  `reasons` lists unmet required criteria and is non-empty only for the "doesn't match" badge; unknowns are
+ *  returned in `ask` (things the user can add to their profile), never as failures. `today` is the WAT calendar
+ *  date (use `todayWAT`); `deadline` is the cycle deadline (date or ISO timestamp) used to measure age. */
+export function fitView(e: SnapshotEligibility | null | undefined, completeness: string | null | undefined, profile: Profile, today: string, deadline?: string | null): FitView {
+  const r: VerdictResult = verdict(inputFromSnapshot(e, completeness), profile, deadline ? { today, as_of: deadline } : { today });
   const c = VERDICT_COPY[r.verdict];
+  const notEligible = r.verdict === VERDICT.NOT_ELIGIBLE;
   return { badge: c.badge, tone: c.tone, line: c.line,
-    reasons: r.failed.map((f) => f.label ?? f.detail ?? f.id), ask: r.ask_user_for };
+    reasons: notEligible ? r.failed.map((f) => f.label ?? f.detail ?? f.id) : [],
+    ask: notEligible ? [] : r.ask_user_for,
+    advantages: r.advantages };
 }
