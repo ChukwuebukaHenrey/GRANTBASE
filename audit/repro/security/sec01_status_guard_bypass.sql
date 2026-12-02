@@ -5,9 +5,10 @@
 -- OBSERVED: app.guard_cycle_status (0002_security.sql:29-37) only blocks NEW status in (published, withdrawn, quarantined);
 -- 'draft', 'in_review', 'closed', 'archived' are writable, and publish_cycle only checks the CURRENT status.
 begin;
--- 1) two reports (any field, see SEC-04) quarantine C1 through the service path
-select public.submit_report('00000000-0000-0000-0000-0000000000c1', 'deadline', 'typo', 'reporter-day1');
-select public.submit_report('00000000-0000-0000-0000-0000000000c1', 'deadline', 'typo', 'reporter-day2');
+-- 1) two reports quarantine C1 through the service path. G3 (wave 3): since 0008 only two 'scam' reports from different
+--    reporter hashes on the same UTC day quarantine (SEC-04 fix), so the precondition uses that; before 0008 any two did.
+select public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'asks for a fee', 'reporter-net-a');
+select public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'asks for a fee', 'reporter-net-b');
 select r.verdict(false, 'SEC-01', 'precondition: C1 quarantined = ' || (select status from public.cycle where id = '00000000-0000-0000-0000-0000000000c1'));
 
 -- 2) editor2 (NOT admin, did not edit C1) moves it out of quarantine directly

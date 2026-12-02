@@ -26,7 +26,11 @@ insert into auth.users(id, email, raw_user_meta_data) values
 insert into public.staff(user_id, role) values
  ('00000000-0000-0000-0000-0000000000e1', 'editor'), ('00000000-0000-0000-0000-0000000000e2', 'editor'),
  ('00000000-0000-0000-0000-0000000000a1', 'admin');
-insert into public.organisation(id, name, official_domain) values ('00000000-0000-0000-0000-00000000000a', 'Example Foundation', 'example.org');
+-- G3 (cycle 2, wave 3): since 0009 a subdomain of the official domain is trusted only when an admin lists it (SEC-44 fix),
+-- so the fixture organisation lists apply.example.org, which C1's apply link uses. The column does not exist before 0009;
+-- to replay a pre-0009 database use this file as of commit 109377c (single-column insert).
+insert into public.organisation(id, name, official_domain, allowed_subdomains) values
+ ('00000000-0000-0000-0000-00000000000a', 'Example Foundation', 'example.org', '{apply.example.org}');
 insert into public.programme(id, slug, org_id, name, type, disciplines, summary, official_home_url) values
  ('00000000-0000-0000-0000-0000000000f1', 'example-undergrad-scholarship', '00000000-0000-0000-0000-00000000000a',
   'Example Undergraduate Scholarship', 'scholarship', '{engineering}',

@@ -570,3 +570,76 @@ The correct rule, derived from the spec:
 | D-table | The input was changed from `medicine` to the taxonomy code `medicine_health`, and the expected verdicts were kept. Acceptable because docs/08 is the spec for codes, and this is not a regression for valid rules. |
 
 **Valid rules unchanged.** AT-01…19 (`engine.test.ts`, unmodified) still pass. My SOUND probe re-checks AT-03, 05, 06, 10 and 13 and level membership: all keep their spec verdicts. Unverified-evidence guarantees are not weakened: the SOUND probe shows an unverified leaf can produce neither `not_eligible` nor `meets` when it decides the result.
+
+---
+
+## Cycle 2 — 0008 + 0009 (wave 3)
+
+Independent re-verification by G3 of R2b's migration 0008 (lifecycle, notifications, privacy) as combined with F1's 0009, on `combo/wave3` (`109377c`), branch `audit/G3-wave3`. The security-side record, harness changes and the full reproduction list are in AUDIT-SECURITY.md, "Cycle 2 — 0008 + 0009 (wave 3)".
+
+```bash
+export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres
+AUDIT_DB=gb_g3_logic bash audit/repro/logic/sql/run-sql.sh     # recorded: audit/repro/logic/observed-wave3-sql.txt
+node --test audit/repro/logic/*.test.ts                        # recorded: audit/repro/logic/observed-wave3-node.txt
+```
+
+- **Harness change:** `sql/00_setup.sql` lists `apply.example.org` for the fixture organisation. 0009 trusts unlisted subdomains no more, so every fixture publish failed with GB031 and most files stopped at line 7.
+- **New file:** `sql/90_wave3.sql` re-tests LOG-22a/b, LOG-23a (with the dispatcher's handoff), LOG-11 and LOG-19, and adds LOG-40 and LOG-41.
+
+### Re-run of the cycle-1 repros
+
+| ID | Verdict | Evidence |
+|---|---|---|
+| LOG-01a/b/c/d | **VERIFIED** | `10_reminders.sql`: all SPEC-HOLDS. Expiry, reminders and the calendar follow the approved deadline in both directions. |
+| LOG-11 | **VERIFIED** | `10_reminders.sql`: a save 5 h out gets one reminder (`:2`). `90_wave3.sql`: a save 3 days out with {7,2} gets only the 2-day reminder, at D-2. Node LOG-11: the subject is computed from the real time left. |
+| LOG-12 | **VERIFIED** | `10_reminders.sql`: after a published extension, a new 7-day reminder is planned under the new deadline key, and the old pending one is skipped. |
+| LOG-13b/c | **VERIFIED** (residual SEC-60) | `30_quarantine.sql`: one person on two days → published. After a release, one new report → published. The Node LOG-13a line still fails by design: the hash still rotates daily, and the SQL now requires the same UTC day instead. |
+| LOG-17a/b | **VERIFIED** | `50_digest.sql`: a re-checked old listing is not "new"; an item closing this week is counted once. |
+| LOG-18 | **VERIFIED** | `60_lifecycle.sql`: a second withdrawal after a republish notifies again (keys `…:w21`, `…:w22`). |
+| LOG-19 | **VERIFIED** | Node: the Worker ignores a USD charge before any RPC (the test crashes on `calls[0]` because no call is made). SQL LOG-19b: instalments activate. `90_wave3.sql` LOG-19c/d: non-NGN, zero, unknown campaign, an already-active campaign and duplicates are flagged, not counted. |
+| LOG-20 | **VERIFIED** | Node: `buildEmail` throws `skip: cycle is withdrawn` (the dispatcher skips the row), so no "Rolling" text is sent. A dated cycle with no deadline in context says "See the official page". |
+| LOG-22a | **VERIFIED** | The cycle-1 repro now prints VIOLATION only because GB050 refuses its setup (publishing a past rolling cycle). `90_wave3.sql`: a rolling cycle with a final date 1 h out is published, and `expire_cycles(+2 h)` closes it; `/go` says closed. |
+| LOG-22b | **VERIFIED** | `60_lifecycle.sql` showed GB034 because the fixtures now inherit risk by link. `90_wave3.sql` re-runs it as an admin and gets GB050. |
+| LOG-23a | **VERIFIED, with the dispatcher's handoff**; residual LOG-40 | The cycle-1 repro still shows VIOLATION because it never calls `outbox_handoff`. `90_wave3.sql`: a handed row whose completion is lost is dead-lettered as "delivery unknown" and not re-claimed; a never-handed row is re-queued. `dispatch.ts` calls `handoff` before every send (wired in `supabase/functions/dispatcher/index.ts`). |
+| LOG-23b | **VERIFIED** | `80_outbox_commercial.sql`: a late failure report leaves `sent`. |
+| LOG-24 | **VERIFIED** | `80_outbox_commercial.sql`: 0 active placement rows once closed; `go_resolve` (0009) stores `placement_id = null` (`sec61` P7). |
+
+The remaining Node failures (C2-01..06, LOG-08, LOG-21a/b, the stale `decideRedirect` SOUND test, which now fails closed without the hosts) belong to R3, R4 and G1d's scope and are unchanged by wave 3.
+
+### New findings (wave 3)
+
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| LOG-41 | Low | CONFIRMED | A transient non-published state, or a reverted correction, cancels a reminder for good: the re-plan reuses the dedupe key of the skipped row |
+| LOG-40 | Low | CONFIRMED | A provider call that throws after hand-off is re-sent; docs/07 claims "at most once after hand-off" |
+
+#### LOG-41 · A transient state cancels a reminder for good — Low · CONFIRMED
+- **Invariant:** invariant 10 (reminders follow the published deadline) and docs/07 "one offset at a time … a published correction re-plans".
+- **Evidence:** `0008:111-115` skips every pending reminder whose cycle is not `published` with the same approved deadline. The re-plan at `0008:121-135` uses the key `rem:{m}:{c}:{d}:{deadline epoch}` with `on conflict do nothing`, so when the cycle returns with the *same* deadline, the skipped row blocks the new one.
+- **Reproduction:** `90_wave3.sql` LOG-41.
+  - A 7-day reminder is queued, then the listing is quarantined by two reports (one person can do this: SEC-60).
+  - The hourly job skips the reminder.
+  - An admin releases the listing with the same deadline.
+  - Result: no reminder is ever sent (`skipped`).
+  - The same happens for a correction that is reverted (deadline A → B → A): `skipped, skipped`.
+- **Impact:** savers miss the reminder of a listing that is live again. An attacker can time a false quarantine to the reminder window. Before 0008 the pending reminder survived a transient state.
+- **Fix:**
+  1. **(Recommended)** On re-plan, revive a `skipped` reminder with the same key: `on conflict (dedupe_key) do update set status = 'pending', last_error = null where outbox.status = 'skipped' and outbox.last_error like 'deadline changed%'`.
+  2. Alternatively, include the version id in the key only when the deadline changed.
+- **Acceptance test:** both LOG-41 checks in `90_wave3.sql` print SPEC-HOLDS.
+
+#### LOG-40 · A provider call that throws after hand-off is re-sent — Low · CONFIRMED
+- **Invariant:** docs/07 rule 6, "Sends are therefore at most once after hand-off" (the LOG-23 fix).
+- **Evidence:**
+  - `packages/distribution/src/dispatch.ts:47-55`: `handoff` is called, then `sendEmail`. Any throw from the provider call, such as a network reset after Brevo accepted the request or a timeout, lands in the `catch`, which calls `complete(id, false, …)`.
+  - `0008:402-410` turns a `sending` row back into `pending` on failure, whether or not it was handed.
+- **Reproduction:** `90_wave3.sql` LOG-40: handoff, then `outbox_complete(false, 'fetch failed …')` gives `pending`, re-claimed in 2 minutes.
+- **Impact:** a duplicate reminder or digest in a rare network condition. This is the LOG-23 residual the fix meant to remove, and the docs over-claim.
+- **Fix:**
+  1. **(Recommended)** In `outbox_complete(p_ok=false)`, dead-letter a row with `handed_at is not null` as "delivery unknown" unless the dispatcher marks the error as definitely not delivered (an HTTP 4xx or 5xx response, rather than a thrown error).
+  2. Alternatively, pass the outbox id as Brevo's idempotency key, if supported, and keep the retry.
+  3. Either way, correct the docs/07 wording.
+- **Acceptance test:** LOG-40 in `90_wave3.sql` prints SPEC-HOLDS (status `dead`, last error "delivery unknown").
+
+### Wave-3 logic verdict
+Every LOG finding in R2b's scope (LOG-01, 11, 12, 13, 17, 18, 19, 20, 22, 23, 24) is **VERIFIED**. The two new Low findings (LOG-40, LOG-41) do not block a merge; LOG-41 should land with the SEC-60 fix, because SEC-60 makes it attacker-triggerable.
