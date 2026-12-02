@@ -3,6 +3,8 @@
 name = "grantbase-edge"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+# The collector uses fetch redirect: error to reject feed and Auth redirects.
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = false
 
 routes = [
