@@ -1,3 +1,7 @@
+// NOTE (G1d, cycle 2): the SQL side of this script re-implements the PRE-0007 regex in JavaScript and never queries the
+// database, so its SEC-02/SEC-20 "VULNERABLE" lines describe 0002/0006, not the live functions. After 0007 use
+// sec40_host_live.mjs, which runs the same hostile inputs (and more) against app.canonical_host, valid_https_url,
+// host_allowed, the GB042 trigger and the GB037 guard in the database. The SEC-05 lines in sec02 are still valid.
 // SEC-20 (browser side): where evidence URLs that pass GB037 actually lead, per the WHATWG URL parser (same as browsers).
 // Run: node audit/repro/security/sec20_source_hosts.mjs   (no network, no dependencies)
 const registered = ['www.opportunitydesk.example', 'scholarsagg.example'];                 // aggregator source hosts

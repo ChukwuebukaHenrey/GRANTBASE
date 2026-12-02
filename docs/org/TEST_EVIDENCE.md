@@ -39,3 +39,41 @@ Re-run by the orchestrator on the integration branch:
 | `node --test audit/repro/logic/*.test.ts` | 39 tests: 8 pass / 31 fail — reproduces G2 (expected until remediation) |
 | `npm run test:e2e` (fixture build, Chromium, 3 viewports) | 657 passed, 99 skipped (by design), 0 unexpected failures; known deviations marked `known('QA-nn')` |
 Event: all wave-2 agents stopped on the account's 5-hour API limit (~18:xx UTC); resumed 20:08 UTC. R1/R2 had not yet written files to disk; R3/R4 had uncommitted changes; C2 had committed display helpers (c74c916).
+
+## §3 Integration checkpoint 3 — R3, R4, C2 merged (2 Dec 2026, ~01:30 UTC)
+Re-run by the orchestrator on the integration branch:
+| Command | Result |
+|---|---|
+| `npm ci` / `npm audit` | 0 vulnerabilities (after ws override, GB-F-043) |
+| `npm test` | 159 pass, 0 fail |
+| `npm run typecheck` | exit 0 |
+| `python3 scripts/check-openapi.py` | ok: 8 RPCs found in SQL, 20 paths, 24 operations |
+| `npm run check -w @grantbase/site` | 0 errors, 0 warnings |
+| `npm run build -w @grantbase/site` | 14 pages (empty catalogue) |
+| `wrangler deploy --dry-run` (prod + staging) | 26.41 KiB |
+| `node --test audit/repro/logic/eligibility.repro.test.ts` (after R3) | 23/24 pass; LOG-08 open |
+| `npm run test:e2e` (fixture build, 3 viewports, 20.4 min) | 350 passed, 99 skipped; the other 307 of 756 failed or did not run (exact split not captured). Expected: H1's specs still target /browse, old selectors and old copy; C2 listed every change. Re-pointing the suite (H1) has not been done because the QA agent was stopped. Not yet evidence of correct or incorrect behaviour of the new pages. |
+| `TEST_DB=gb_r1_orch db-test.sh` on fix/R1-publishing-integrity (not merged) | exit 0, 154 assertions with 0007 applied |
+| security repros on fix/R1-publishing-integrity | secure: SEC-01, 02, 03, 20, 21, 22; still vulnerable: SEC-04, 06, 09, 12 (R2 scope), SEC-10 calendar + save repoint, SEC-16 burst; sec07 script aborts at GB040 (the fix) so its later checks did not run |
+
+## §4 Integration checkpoint 4 — H2 re-pointed suite merged + QA-21 fixed (2 Dec 2026)
+Re-run by the orchestrator on the integration branch:
+| Command | Result |
+|---|---|
+| `node tests/e2e/scripts/build-site.mjs` + `E2E_STRICT=1 npx playwright test --trace off` (strict: every spec deviation fails; 3 builds: fixture, empty, placements; viewports 320/360/1280) | first run 822 passed, 1 failed, 158 skipped — the failure was a harness race (parallel workers sharing tests/e2e/artifacts/weight.json); fixed by writing one file per page; re-run: **823 passed, 0 failed, 158 skipped** (skips by design: phone-only or viewport-independent tests) |
+| known() markers remaining | none (QA-21 fixed in apps/site/src/pages/discover.astro: role=region) |
+| `npm test` / `npm run typecheck` | 159 pass / exit 0 |
+QA-01..18, 20 verified FIXED by H2 with genuinely passing strict tests (docs/audit/QA-H2.md); QA-21 found by H2 and fixed by the orchestrator.
+
+## §5 Integration checkpoint 5 — migration 0007 merged (R1b + G1d), 2 Dec 2026
+Re-run by the orchestrator on the integration branch after merging fix/R1b-integrity and audit/G1d-0007:
+| Command | Result |
+|---|---|
+| `npm ci` / `npm audit` | 0 vulnerabilities |
+| `npm test` / `npm run typecheck` | 160 pass, 0 fail / exit 0 |
+| `python3 scripts/check-openapi.py` | ok: 8 RPCs, 20 paths, 24 operations |
+| `npm run check -w @grantbase/site` | 0 errors |
+| `wrangler deploy --dry-run` | 26.51 KiB; TURNSTILE_REQUIRE_ACTION="1" bound |
+| `TEST_DB=gb_integ4 npm run test:db` | exit 0, 300 `ok -` assertions (154 + 146 in 50_integrity.sql) |
+| e2e build + `E2E_STRICT=1 playwright test` | 823 passed, 0 failed, 158 skipped |
+| `bash audit/repro/security/run.sh` (updated harness) | secure: SEC-01 (23), 02 (16 live), 03, 05 (live), 07 (14), 08, 10 (10), 13 (8), 14, 15, 16, 17, 20 (16), 21, 22, 23, 40 (73 hostile URLs), legit flows; still VULNERABLE: R2 scope SEC-04, 06, 09, 10 calendar, 12; follow-ups SEC-30, 32, 42..49, SEC-13 legacy ?key=, SEC-17 (closed now by config); stale scripts sec02_host_parse.mjs/sec20_source_hosts.mjs (copy the pre-0007 regex and pre-C2 filter; superseded by sec40_host_live.mjs and the H2 e2e SEC-05 tests) |

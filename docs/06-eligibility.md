@@ -1,6 +1,6 @@
 # 06 · Eligibility engine
 
-Code: `packages/eligibility/src/engine.ts` (logic) and `src/ui.ts` (snapshot bridge + user-facing copy). Tests: 19 acceptance tests (AT-01…19), 4 property tests over random rule trees with 6 mutants killed, a 9-row decision table, and 4 UI tests.
+Code: `packages/eligibility/src/engine.ts` (logic) and `src/ui.ts` (snapshot bridge + user-facing copy). Shared vocabulary: `src/vocab.ts` (copied from `db/migrations/0004_seed_taxonomy.sql`, test V-TAX asserts equality). Tests: acceptance tests AT-01…19, property tests P-01…P-06 over random rule trees covering every predicate kind (including preferred and corrupted leaves) with 9 mutants killed, a 9-row decision table, regression tests R3-* for audit findings LOG-06…LOG-10, and UI tests.
 
 ## Principles
 
@@ -8,7 +8,10 @@ Code: `packages/eligibility/src/engine.ts` (logic) and `src/ui.ts` (snapshot bri
 2. **Three-valued logic (Kleene).** Every requirement evaluates to T (met), F (definitely not met) or U (can't tell). U always carries a reason and an owner: the **user** (add a profile field), the **source** (organiser unclear) or the **team** (team-level rule).
 3. **Never claim more than the source says.** The best verdict is "meets the listed criteria", never "eligible".
 4. **Unverified evidence can't exclude anyone.** If a "not eligible" result depends on a rule leaf that is not verified, the verdict becomes "check the official page" (found by property test P-03; fixed with a strict re-evaluation).
-5. **Money can't move a verdict.** Sponsorship is not an input (AT-19, P-04).
+5. **Money can't move a verdict.** Sponsorship and payment are not inputs (invariant I2). P-04 feeds opportunities that differ only in commercial fields (root, eligibility block, every rule node) through the engine and the snapshot bridge and requires identical output; a mutant that lets `sponsored` change a verdict is killed.
+6. **A lookup miss is U, never T/F and never a throw.** Unknown field, operator, node kind or taxonomy value, an unparseable grade (`2:1`), an unmapped credential, `between` without two ordered bounds, a profile `final_year` against numeric levels, and empty or malformed groups all evaluate to U with reason `unsupported_rule` (or a user reason when the profile value is the problem). A rule with no required criteria is U, so it can never say "meets the listed criteria".
+7. **Preferred criteria never affect the verdict.** Preferred leaves are removed before evaluation (a NOT/IF/group that loses a child is neutral and removed too; if nothing required is left the rule is U). They are evaluated separately and reported only as `advantages`.
+8. **Dates are Africa/Lagos.** Age is measured on `pred.as_of`, else `ctx.as_of` (the cycle deadline; a timestamp is converted to its WAT date), else `ctx.today`. `ctx.today` must be the WAT calendar date: use `todayWAT(new Date())`, never `toISOString().slice(0, 10)` (UTC). An age rule without `as_of` is still evaluated, but verdicts then depend on the day of the check when the listing has no deadline; `validateRule` warns (`age_without_as_of`).
 
 ## Rule format (stored in `eligibility_spec.rule`, published inside the snapshot)
 
@@ -35,10 +38,12 @@ Example (host-community scholarship, AT-18): Nigerian citizen AND state of origi
 
 | Verdict | When | Shown as |
 |---|---|---|
-| `meets_listed_criteria` | Root is T and the listing's completeness is `complete` | "You meet the listed criteria" |
+| `meets_listed_criteria` | Root is T, the listing's completeness is `complete`, and the result does not change when unverified leaves are treated as unknown | "You meet the listed criteria" |
 | `no_blockers_found` | Root is T but the list may be incomplete, or U only because the user's profile is missing fields | "Nothing rules you out" + "Add to your profile …" |
-| `check_official_page` | U from the source side (unverified leaf, contested equivalence, unconvertible grade scale, conflict), or no structured rule, or the rule is not two-person verified | "Check the official page" |
-| `not_eligible` | Root is F and stays F when unverified leaves are treated as unknown | "Doesn't match your profile" + failing labels |
+| `check_official_page` | U from the source side (unverified leaf, a definite result that depends on an unverified leaf, contested equivalence, unknown vocabulary, unconvertible grade scale, conflict), or no structured rule, or the rule is not two-person verified | "Check the official page" |
+| `not_eligible` | Root is F and stays F when unverified leaves are treated as unknown | "Doesn't match your profile" + the leaves that made it false |
+
+**Reasons.** `VerdictResult.failed` and `FitView.reasons` are populated only for `not_eligible`, and name the required leaves that made the root false, following polarity (a satisfied alternative or a satisfied NOT is never listed; a NOT that fails names the leaf it negates). Unknowns are returned in `ask_user_for` / `FitView.ask`, never as failures. `FitView.advantages` lists preferred criteria the user meets.
 
 Exact copy: `VERDICT_COPY` in `src/ui.ts`; test U-02 forbids "you are eligible", "guaranteed" and similar.
 
@@ -54,6 +59,18 @@ Exact copy: `VERDICT_COPY` in `src/ui.ts`; test U-02 forbids "you are eligible",
 | Licences | Must be valid on the programme's date, not today (AT-07). |
 | Teams | Surfaced as team requirements, never block an individual (AT-09). |
 | Preferred criteria | Never block; reported as advantages (AT-14). |
+
+## `validateRule(rule: unknown): RuleProblem[]` (publish-time contract)
+
+Exported from `src/engine.ts`. Pure, never throws, accepts any input. Returns `[]` for a rule the engine can evaluate with no U caused by the rule itself.
+
+```ts
+interface RuleProblem { path: string /* e.g. $.children[1].pred.value */; code: string; message: string; severity: 'error' | 'warning' }
+```
+
+Codes: `not_an_object`, `unknown_kind`, `empty_group`, `bad_arity` (NOT needs 1 child, IF needs 2), `missing_id`, `duplicate_id`, `missing_pred`, `unknown_field`, `unknown_op`, `bad_value` (shape, bounds, quantifier), `unknown_value` (code not in the taxonomy: study_level, ng_state, discipline, education level, grade class, ISO country), `bad_date`, `missing_evidence` (any leaf not marked `verified: false` needs `evidence.url` and `evidence.quote`), `unknown_strength`, `no_required_criteria` (error: only preferred leaves), plus warnings `preferred_in_negation` and `age_without_as_of`.
+
+Contract for callers (admin console, catalogue check): refuse to publish or verify a rule when any problem has `severity: 'error'`; show warnings to the editor. The engine remains safe on invalid rules (they give U), so validation is a quality gate, not a safety dependency.
 
 ## Where it runs
 

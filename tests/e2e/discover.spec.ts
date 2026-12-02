@@ -1,0 +1,296 @@
+// S2 Discover (docs/05-screens.md, ADR-40). Filter oracle below is written from the spec, independent of packages/catalogue.
+import { test, expect, OPEN, OPEN_BY_DEADLINE, watDays, known, doc } from './lib/base.ts';
+
+type Q = { type?: string; discipline?: string; level?: string; closing?: 'week' | 'month'; nofee?: boolean };
+const GENERIC = 'general';
+function oracle(q: Q) {
+  return OPEN.filter((d) => {
+    if (q.type && d.type !== q.type) return false;
+    if (q.discipline && !d.disciplines.includes(q.discipline) && !d.disciplines.includes(GENERIC)) return false;
+    if (q.level && d.levels.length > 0 && !d.levels.includes(q.level) && !d.levels.includes('any')) return false;
+    if (q.nofee && d.fee_required) return false;
+    if (q.closing) { if (!d.deadline_at) return false; const n = watDays(d.deadline_at); if (n < 0 || n > (q.closing === 'week' ? 7 : 31)) return false; }
+    return true;
+  }).map((d) => d.programme_name).sort();
+}
+const shown = async (page: any) => (await page.locator('#results article:visible h3').allInnerTexts()).sort();
+const HOME_TYPES = ['scholarship', 'grant', 'internship', 'fellowship'];
+
+/** Phones keep the filters in a dialog behind a "Filters" button; desktop shows them in the sidebar. */
+async function openFilters(page: any) {
+  const btn = page.locator('#filters-open');
+  if (await btn.isVisible()) { await btn.click(); await expect(page.locator('#filter-panel')).toHaveAttribute('role', 'dialog'); }
+}
+async function closeFilters(page: any) {
+  if (await page.locator('#filters-open').isVisible()) await page.locator('#filters-done').click();
+}
+const chip = (page: any, type: string) => page.locator(`label.chip:has(input[name=type][value="${type}"])`);
+
+test.describe('S2 discover', () => {
+  test.beforeEach(async ({ page }) => { await page.goto('/discover'); await page.waitForLoadState('load'); });
+
+  test('header copy and labelled search', async ({ page }) => {
+    await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
+    await expect(page.locator('main')).toContainText('Explore what’s possible');
+    await expect(page.locator('main')).toContainText('Scholarships, grants, internships, fellowships and more. Start with your goals, not a crowded inbox.');
+    const lab = page.locator('label[for=q]');
+    await expect(lab).toHaveText('Search opportunities, topics or organisations');
+    const box = await lab.boundingBox();
+    expect((box?.width ?? 0) > 5 && (box?.height ?? 0) > 5, 'visible label (QA-12)').toBe(true);
+    await expect(page.locator('input[name=q]')).toHaveCount(1);
+    await expect(page.locator('[role=search] button[type=submit]')).toHaveText('Search');
+  });
+
+  test('count line is a live region and starts with all open listings; closed are excluded', async ({ page }) => {
+    const c = page.locator('#count');
+    await expect(c).toHaveText(`${OPEN.length} open`);
+    const live = (await c.getAttribute('aria-live')) ?? (await c.getAttribute('role'));
+    expect(['polite', 'status', 'assertive', 'alert']).toContain(live);
+    expect((await shown(page)).length).toBe(OPEN.length);
+    await expect(page.locator('#results')).not.toContainText('Closed Research Grant');
+  });
+
+  test('sort: deadline soonest first, rolling and undated last', async ({ page }) => {
+    const titles = await page.locator('#results article h3').allInnerTexts();
+    expect(titles).toEqual(OPEN_BY_DEADLINE.map((d) => d.programme_name));
+  });
+
+  test('?sort=recent orders newest version first (QA-08)', async ({ page }) => {
+    await page.goto('/discover?sort=recent');
+    await page.waitForLoadState('load');
+    const titles = await page.locator('#results article h3').allInnerTexts();
+    expect(titles).toEqual([...OPEN].sort((a, b) => b.version_id - a.version_id).map((d) => d.programme_name));
+    await expect(page.locator('select[name=sort]')).toHaveValue('recent');
+  });
+
+  test('sort control offers the two spec options', async ({ page }) => {
+    expect(await page.locator('select[name=sort] option').allInnerTexts()).toEqual(['Deadline (soonest first)', 'Recently added']);
+  });
+
+  test('type chips: "All opportunities", the four categories, then any other live type', async ({ page }) => {
+    const values = await page.locator('input[name=type]').evaluateAll((o: HTMLInputElement[]) => o.map((x) => x.value));
+    const live = [...new Set(OPEN.map((d) => d.type))].filter((t) => !HOME_TYPES.includes(t)).sort();
+    expect(values.slice(0, 5)).toEqual(['', ...HOME_TYPES]);
+    expect(values.slice(5).sort()).toEqual(live);
+    await expect(page.locator('input[name=type][value=""]')).toBeChecked();
+    await expect(page.locator('label.chip', { hasText: 'All opportunities' })).toHaveCount(1);
+    await expect(page.locator('#filters fieldset.chips input[type=radio]').first()).toHaveAttribute('type', 'radio');
+  });
+
+  test('filter controls: Field of study, Level, Closing, "No application fee", Clear all', async ({ page }) => {
+    await openFilters(page);
+    const f = page.locator('#filter-panel');
+    for (const l of ['Field of study', 'Level', 'Closing']) await expect(f.locator('label', { hasText: new RegExp(`^${l}`) }).locator('select')).toHaveCount(1);
+    await expect(f.locator('label', { hasText: 'No application fee' }).locator('input[type=checkbox]')).toHaveCount(1);
+    expect(await f.locator('select[name=closing] option').allInnerTexts()).toEqual(['Any time', 'This week', 'This month']);
+    await expect(f.getByRole('button', { name: 'Clear all' })).toBeVisible();
+  });
+
+  test('Field options list only values present in live listings', async ({ page }) => {
+    const disc = (await page.locator('select[name=discipline] option').evaluateAll((o: HTMLOptionElement[]) => o.map((x) => x.value))).filter(Boolean).sort();
+    expect(disc).toEqual([...new Set(OPEN.flatMap((d) => d.disciplines))].filter((x) => x !== GENERIC).sort());
+  });
+
+  test('Level options list only levels present in live listings (QA-06)', async ({ page }) => {
+    const lv = (await page.locator('select[name=level] option').evaluateAll((o: HTMLOptionElement[]) => o.map((x) => x.value))).filter(Boolean).sort();
+    expect(lv).toEqual([...new Set(OPEN.flatMap((d) => d.levels))].filter((x) => x !== 'any').sort());
+  });
+
+  const combos: Array<[string, Q]> = [
+    ['type=scholarship', { type: 'scholarship' }], ['type=fellowship', { type: 'fellowship' }], ['discipline=computing', { discipline: 'computing' }],
+    ['level=200L', { level: '200L' }], ['level=graduate', { level: 'graduate' }], ['closing=week', { closing: 'week' }], ['closing=month', { closing: 'month' }],
+    ['nofee', { nofee: true }], ['type=fellowship + closing=month', { type: 'fellowship', closing: 'month' }],
+  ];
+  for (const [name, q] of combos) {
+    test(`filter ${name} shows exactly the spec-derived set and updates the count`, async ({ page }) => {
+      if (q.type) await chip(page, q.type).click();
+      await openFilters(page);
+      const f = page.locator('#filter-panel');
+      if (q.discipline) await f.locator('select[name=discipline]').selectOption(q.discipline);
+      if (q.level) await f.locator('select[name=level]').selectOption(q.level);
+      if (q.closing) await f.locator('select[name=closing]').selectOption(q.closing);
+      if (q.nofee) await f.locator('input[name=nofee]').check();
+      await closeFilters(page);
+      const exp = oracle(q);
+      expect(await shown(page)).toEqual(exp);
+      await expect(page.locator('#count')).toHaveText(`${exp.length} open`);
+    });
+  }
+
+  test('filters are mirrored in the URL and a shared URL restores them', async ({ page }) => {
+    await chip(page, 'fellowship').click();
+    await openFilters(page);
+    await page.locator('select[name=closing]').selectOption('month');
+    await closeFilters(page);
+    await expect.poll(() => new URL(page.url()).searchParams.get('type')).toBe('fellowship');
+    expect(new URL(page.url()).searchParams.get('closing')).toBe('month');
+    await page.goto('/discover?type=scholarship&closing=month&nofee=1');
+    await expect(page.locator('input[name=type][value=scholarship]')).toBeChecked();
+    await expect(page.locator('select[name=closing]')).toHaveValue('month');
+    await expect(page.locator('input[name=nofee]')).toBeChecked();
+    expect(await shown(page)).toEqual(oracle({ type: 'scholarship', closing: 'month', nofee: true }));
+  });
+
+  test('empty state (filters): copy, links, live region; Clear filters restores the list', async ({ page }) => {
+    await page.goto('/discover?type=scholarship&closing=week');
+    const wrap = page.locator('#empty');
+    const body = page.locator('#empty-body');
+    await expect(body).toBeVisible();
+    await expect(body).toContainText('No open opportunities match these filters.');
+    await expect(body).toContainText('Clear filters or get the weekly digest so you hear about new ones.');
+    await expect(body.getByRole('link', { name: 'get the weekly digest' })).toHaveAttribute('href', '/subscribe');
+    await expect(page.locator('#count')).toHaveText('0 open');
+    // announced: the wrapper that stays in the DOM is a live region (QA-07)
+    const live = (await wrap.getAttribute('role')) ?? (await wrap.getAttribute('aria-live'));
+    expect(['status', 'polite', 'alert', 'assertive']).toContain(live);
+    await body.getByRole('link', { name: 'Clear filters' }).click();
+    await expect(page.locator('#count')).toHaveText(`${OPEN.length} open`);
+    await expect(body).toBeHidden();
+    expect(new URL(page.url()).search).toBe('');
+  });
+
+  test('empty state (search only): "No matches for “…”." and "Clear the search"', async ({ page }) => {
+    await page.goto('/discover?q=zzqxv');
+    await expect(page.locator('#empty-body')).toContainText('No matches for “zzqxv”.');
+    await expect(page.locator('#empty-body')).toContainText('Clear the search or get the weekly digest');
+    await expect(page.locator('#count')).toHaveText('0 open');
+    await page.locator('#empty-body').getByRole('link', { name: 'Clear the search' }).click();
+    await expect(page.locator('#count')).toHaveText(`${OPEN.length} open`);
+    await expect(page.locator('input[name=q]')).toHaveValue('');
+  });
+
+  test('typing a query and pressing Search filters the cards and mirrors ?q=', async ({ page }) => {
+    await page.locator('input[name=q]').fill('Hackathon');
+    await page.locator('[role=search] button[type=submit]').click();
+    await expect(page.locator('#results article:visible h3', { hasText: 'Multi Discipline Hackathon' })).toHaveCount(1);
+    await expect(page.locator('#results article:visible h3', { hasText: 'Closing Today Award' })).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get('q')).toBe('Hackathon');
+  });
+
+  test('landing on /discover?q=… runs the search (QA-05)', async ({ page }) => {
+    await page.goto('/discover?q=Hackathon');
+    await page.waitForLoadState('load');
+    await expect(page.locator('input[name=q]')).toHaveValue('Hackathon');
+    await expect(page.locator('#results article:visible h3', { hasText: 'Multi Discipline Hackathon' })).toHaveCount(1);
+    expect(await page.locator('#results article:visible').count()).toBeLessThan(OPEN.length);
+  });
+
+  test('search and filters combine (AND): a search never silently broadens the filters', async ({ page }) => {
+    await page.goto('/discover?q=Hackathon&type=fellowship');
+    await page.waitForLoadState('load');
+    await expect(page.locator('#results article:visible')).toHaveCount(0); // the only hackathon is not a fellowship
+    await expect(page.locator('#empty-body')).toContainText('No open opportunities match these filters.');
+  });
+
+  test('a card past its deadline since the build is hidden by the page script (GB-F-024)', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000));
+    await page.goto('/discover');
+    await page.waitForLoadState('load');
+    const expected = OPEN.filter((d) => !d.deadline_at || watDays(d.deadline_at) >= 2).length;
+    await expect(page.locator('#count')).toHaveText(`${expected} open`);
+    await expect(page.locator('#results article:visible h3', { hasText: 'Closing Tomorrow Internship' })).toHaveCount(0);
+  });
+});
+
+test.describe('ADR-40: /browse redirects to /discover with the query kept', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop-1280', 'viewport-independent'); });
+  for (const from of ['/browse', '/browse.html']) {
+    test(`${from}?type=scholarship&q=a → 301 /discover?type=scholarship&q=a`, async ({ request }) => {
+      const r = await request.get(`${from}?type=scholarship&q=a`, { maxRedirects: 0 });
+      expect(r.status()).toBe(301);
+      expect(r.headers()['location']).toBe('/discover?type=scholarship&q=a');
+    });
+  }
+  test('following the redirect in a browser lands on /discover with the type selected', async ({ page }) => {
+    await page.goto('/browse?type=fellowship');
+    await page.waitForURL(/\/discover\?type=fellowship/);
+    await expect(page.locator('input[name=type][value=fellowship]')).toBeChecked();
+    expect(await shown(page)).toEqual(oracle({ type: 'fellowship' }));
+  });
+  test('/discover itself is served directly (200), not redirected', async ({ request }) => {
+    expect((await request.get('/discover', { maxRedirects: 0 })).status()).toBe(200);
+  });
+});
+
+test.describe('S2 mobile filter dialog (phones)', () => {
+  test.beforeEach(async ({ page }, info) => { test.skip(info.project.name === 'desktop-1280', 'the dialog is the phone layout'); await page.goto('/discover'); await page.waitForLoadState('load'); });
+
+  test('Filters button opens a modal dialog with focus inside; Esc closes it and focus returns to the button', async ({ page }) => {
+    const btn = page.locator('#filters-open');
+    await expect(btn).toBeVisible();
+    await expect(btn).toContainText('Filters');
+    await expect(page.locator('#filter-panel')).toBeHidden();
+    await btn.click();
+    const panel = page.locator('#filter-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('role', 'dialog');
+    await expect(panel).toHaveAttribute('aria-modal', 'true');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('#filter-panel'))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(btn).toBeFocused();
+  });
+
+  test('focus is trapped: Tab and Shift+Tab never leave the dialog', async ({ page }) => {
+    await page.locator('#filters-open').click();
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('#filter-panel')), `Tab #${i + 1} left the dialog`).toBe(true);
+    }
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('#filter-panel')), `Shift+Tab #${i + 1} left the dialog`).toBe(true);
+    }
+  });
+
+  test('button shows "({n} applied)"; Show results closes; Clear all resets filters and the count', async ({ page }) => {
+    const btn = page.locator('#filters-open');
+    await expect(page.locator('#applied')).toBeHidden(); // nothing applied: the button just says "Filters"
+    await btn.click();
+    await page.locator('select[name=level]').selectOption('200L');
+    await page.locator('input[name=nofee]').check();
+    await page.getByRole('button', { name: 'Show results' }).click();
+    await expect(page.locator('#filter-panel')).toBeHidden();
+    await expect(btn).toBeFocused();
+    await expect(btn).toHaveText(/Filters\s*\(2 applied\)/);
+    expect(await shown(page)).toEqual(oracle({ level: '200L', nofee: true }));
+    await btn.click();
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page.locator('select[name=level]')).toHaveValue('');
+    await expect(page.locator('input[name=nofee]')).not.toBeChecked();
+    await expect(page.locator('#applied')).toBeHidden();
+    await expect(page.locator('#count')).toHaveText(`${OPEN.length} open`);
+  });
+
+  test('the Close button also returns focus to the Filters button', async ({ page }) => {
+    await page.locator('#filters-open').click();
+    await page.locator('#filters-close').click();
+    await expect(page.locator('#filters-open')).toBeFocused();
+  });
+});
+
+test.describe('S2 desktop layout', () => {
+  test('sidebar "Refine results" is shown; no Filters button, no modal', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop-1280', 'desktop only');
+    await page.goto('/discover');
+    await expect(page.locator('#filters-open')).toBeHidden();
+    await expect(page.locator('#filter-panel h2')).toHaveText('Refine results');
+    await expect(page.locator('#filter-panel')).toBeVisible();
+    await expect(page.locator('#filter-panel')).not.toHaveAttribute('aria-modal', 'true');
+  });
+});
+
+test.describe('S2 without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+  test('all cards shown, Filters button not shown, filters inert, empty message hidden', async ({ page }) => {
+    await page.goto('/discover');
+    await expect(page.locator('#results article')).toHaveCount(OPEN.length);
+    await expect(page.locator('#results article:visible')).toHaveCount(OPEN.length);
+    await expect(page.locator('#count')).toHaveText(`${OPEN.length} open`);
+    await expect(page.locator('#empty-body')).toBeHidden();
+    await expect(page.locator('#filters-open')).toBeHidden();
+    await page.locator('label.chip', { hasText: 'Scholarship' }).click(); // no handler: nothing may change
+    await expect(page.locator('#results article:visible')).toHaveCount(OPEN.length);
+  });
+});
+void known; void doc;

@@ -1,7 +1,18 @@
 ---
+// S15 Not found.
 import Base from '../layouts/Base.astro';
+import Arrow from '../components/Arrow.astro';
 ---
 <Base title="Page not found" noindex>
-  <h1>We couldn't find that page</h1>
-  <p>The opportunity may have closed or moved. <a href="/browse">Browse what's open now</a>.</p>
+  <section class="nf">
+    <p class="nf-code" aria-hidden="true">404</p>
+    <h1>We couldn't find that page</h1>
+    <p class="lead">The opportunity may have closed or moved. <a href="/discover">Browse what's open now</a>.</p>
+    <a class="btn has-icon cta" href="/discover">Explore opportunities <Arrow /></a>
+  </section>
 </Base>
+<style>
+  .nf { background: var(--ivory); border-radius: var(--radius-lg); padding: var(--space-12) var(--space-4); margin-top: var(--space-6); text-align: center; }
+  .nf .lead { margin: 0 auto var(--space-6); }
+  .nf-code { font-family: var(--font-heading); font-weight: 600; font-size: clamp(5rem, 3rem + 10vw, 12.5rem); line-height: 0.9; letter-spacing: -0.03em; margin: 0 0 var(--space-4); }
+</style>

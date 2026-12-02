@@ -74,9 +74,24 @@ export const test = base.extend<{ csp: string[] }>({
 export { expect };
 
 export const PAGES: Array<{ path: string; name: string }> = [
-  { path: '/', name: 'home' }, { path: '/browse', name: 'browse' }, { path: '/p/fixture-open-scholarship', name: 'detail-open' },
+  { path: '/', name: 'home' }, { path: '/discover', name: 'discover' }, { path: '/p/fixture-open-scholarship', name: 'detail-open' },
   { path: '/p/fixture-closed-grant', name: 'detail-closed' }, { path: '/p/fixture-fee-competition', name: 'detail-fee' },
   { path: '/subscribe', name: 'subscribe' }, { path: '/submit', name: 'submit' }, { path: '/advertise', name: 'advertise' },
   { path: '/saved', name: 'saved' }, { path: '/account', name: 'account' }, { path: '/privacy', name: 'privacy' }, { path: '/terms', name: 'terms' },
   { path: '/about/verification', name: 'verification' }, { path: '/about/advertising-policy', name: 'advertising-policy' }, { path: '/no-such-page', name: '404' },
 ];
+
+/** Base URLs of the extra builds (see playwright.config.ts / build-site.mjs). */
+const PORT = Number(process.env.E2E_PORT ?? 4321);
+export const EMPTY_URL = `http://127.0.0.1:${PORT + 1}`;
+export const SPONSORED_URL = `http://127.0.0.1:${PORT + 2}`;
+
+/** Open listings ordered the way docs/05 orders them: soonest deadline first, rolling and undated last, then name. */
+export const OPEN_BY_DEADLINE = [...OPEN].sort((a, b) =>
+  (a.deadline_at ? Date.parse(a.deadline_at) : Infinity) - (b.deadline_at ? Date.parse(b.deadline_at) : Infinity) || a.programme_name.localeCompare(b.programme_name));
+
+/** Colours from docs/11-visual-handoff.md. */
+export const CLAY_BG = 'rgb(233, 182, 162)';      // #E9B6A2: "closes within 7 days" badge
+export const DANGER_TEXT = 'rgb(142, 31, 11)';    // #8E1F0B: fee badge / danger text
+/** Words that must never appear anywhere: template filler and template credit (ADR-41, docs/11). */
+export const FORBIDDEN_TEXT = /\b(Sample listing|Design example|Book an audit|Powered by Framer|Made in Framer|Built with Framer|Contact details coming soon)\b|\bSample\b/i;

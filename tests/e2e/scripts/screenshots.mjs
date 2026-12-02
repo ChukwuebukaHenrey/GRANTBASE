@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 const base = `http://127.0.0.1:${process.env.E2E_PORT ?? 4321}`;
 const shots = [
   ['home-360', '/', { width: 360, height: 640 }, {}],
-  ['browse-320-overflow', '/browse', { width: 320, height: 568 }, {}],
+  ['discover-320', '/discover', { width: 320, height: 568 }, {}],
   ['detail-no-deadline-360', '/p/fixture-no-deadline', { width: 360, height: 640 }, {}],
   ['privacy-table-360', '/privacy', { width: 360, height: 640 }, { fullPage: true }],
   ['saved-nojs-360', '/saved', { width: 360, height: 640 }, { js: false }],

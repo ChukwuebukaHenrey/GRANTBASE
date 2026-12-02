@@ -32,6 +32,7 @@ paths:
       - { name: cycleId, in: path, required: true, schema: { type: string, format: uuid } }
       - { name: t, in: query, description: Per-recipient click token (email/Telegram); never contains personal data., schema: { type: string, maxLength: 64 } }
       - { name: s, in: query, description: "Channel: web, email, telegram, whatsapp, partner.", schema: { type: string, maxLength: 20, default: web } }
+      - { name: p, in: query, description: "Optional sponsor placement id (digits). Passed to go_resolve as p_placement only when present.", schema: { type: string, pattern: '^[0-9]{1,12}$' } }
     get:
       tags: [redirect]
       summary: Send the visitor to the approved official link, or explain why not
@@ -41,6 +42,9 @@ paths:
         unknown → 404; link not on the organisation's domain or allowlist → 410; withdrawn/quarantined → 410;
         closed/archived → 410 closed; risk ≥ 20 and published < 72 h ago → 200 interstitial; otherwise 302.
         The target always comes from the latest approved snapshot, never the editable row.
+        Before any 302 or interstitial link the Worker re-parses the target with the WHATWG URL parser (`safeTarget`) and refuses (410) unless
+        it is https, has no userinfo, port, backslash, whitespace or trailing dot, and its host is the approved organisation domain (or a subdomain)
+        or an allowed host returned by go_resolve (`official_domain`, `allowed_domains`). No approved host returned means no redirect.
         Every request is logged as a click; HEAD, bots, link scanners, link previews and repeats within 10 s are logged as filtered.
       responses:
         '302':
@@ -197,7 +201,10 @@ paths:
     post:
       tags: [webhooks]
       summary: Paystack payment events
-      description: Verifies `x-paystack-signature` (HMAC-SHA512 of the raw body, hex). Only `charge.success` is acted on; recording is idempotent by reference (T14).
+      description: |
+        Verifies `x-paystack-signature` (HMAC-SHA512 of the raw body, hex). Only `charge.success` in currency `NGN` with a well-formed reference
+        and a positive amount is recorded (other signed events are acknowledged with 200 and ignored). A `metadata.campaign_id` that is not a UUID is
+        dropped: the payment is recorded but activates nothing. Recording is idempotent by reference (T14). A database failure returns 503 so Paystack retries.
       parameters:
         - { name: x-paystack-signature, in: header, required: true, schema: { type: string, pattern: '^[0-9a-f]{128}$' } }
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
@@ -205,12 +212,14 @@ paths:
         '200': { description: Recorded or ignored }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /webhooks/email:
     post:
       tags: [webhooks]
       summary: Email provider events (hard bounces, spam complaints)
       parameters:
-        - { name: key, in: query, required: true, description: EMAIL_WEBHOOK_SECRET, compared in constant time., schema: { type: string } }
+        - { name: key, in: query, required: false, description: "Legacy: EMAIL_WEBHOOK_SECRET in the URL (ends up in request logs; prefer a header). Compared in constant time.", schema: { type: string } }
+        - { name: X-Webhook-Key, in: header, required: false, description: "Preferred: EMAIL_WEBHOOK_SECRET (or send it as `Authorization: Bearer <secret>`).", schema: { type: string } }
       requestBody:
         required: true
         content:
@@ -222,6 +231,7 @@ paths:
       responses:
         '200': { description: Count of suppressed addresses, content: { application/json: { schema: { type: object, properties: { suppressed: { type: integer } } } } } }
         '401': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   # ---------------------------------------------------------------- Data server (PostgREST). Paths are relative to /rest/v1.
   /rpc/publish_cycle:
     servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]

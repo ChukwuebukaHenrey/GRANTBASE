@@ -1,31 +1,36 @@
 ---
-// Shared wrapper for public forms posted to the Worker. Turnstile token is sent as "turnstile".
-interface Props { id: string; endpoint: string; success: string; submitLabel: string }
-const { id, endpoint, success, submitLabel } = Astro.props;
+// Shared wrapper for public forms posted to the Worker. The Turnstile token is sent as "turnstile"; the widget carries
+// data-action so the Worker can bind the token to this form (GB-F-038, apps/worker TURNSTILE_ACTIONS).
+import Arrow from './Arrow.astro';
+interface Props { id: string; endpoint: string; action: 'subscribe' | 'submit' | 'enquiry' | 'report'; success: string; submitLabel: string }
+const { id, endpoint, action, success, submitLabel } = Astro.props;
 ---
-<form id={id} data-endpoint={endpoint} data-success={success} novalidate>
+<form id={id} class="gb-form" data-endpoint={endpoint} data-success={success} novalidate>
   <slot />
-  <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY}></div>
-  <button class="btn" type="submit">{submitLabel}</button>
-  <p class="muted" role="status" data-msg></p>
+  <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action}></div>
+  <button class="btn has-icon cta" type="submit">{submitLabel} <Arrow /></button>
+  <p class="form-msg" role="status" data-msg></p>
 </form>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <script>
+  import { postForm, loadTurnstile, resetTurnstile, FORM_COPY } from '../scripts/forms';
+  loadTurnstile();
   for (const f of document.querySelectorAll<HTMLFormElement>('form[data-endpoint]')) {
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!f.checkValidity()) { f.reportValidity(); return; }
-      const out = f.querySelector('[data-msg]')!; const btn = f.querySelector('button[type=submit]') as HTMLButtonElement;
+      const out = f.querySelector<HTMLElement>('[data-msg]')!; const btn = f.querySelector<HTMLButtonElement>('button[type=submit]')!;
       const body: Record<string, unknown> = {};
       for (const [k, v] of new FormData(f)) body[k === 'cf-turnstile-response' ? 'turnstile' : k] = v === 'on' ? true : v;
-      btn.disabled = true; out.textContent = 'Sending…';
-      try {
-        const r = await fetch(f.dataset.endpoint!, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const j = await r.json().catch(() => ({}));
-        if (r.status === 202) { out.textContent = f.dataset.success!.replace('{ref}', j.reference ?? ''); f.reset(); }
-        else out.textContent = j.error?.message ?? 'Something went wrong. Please try again.';
-      } catch { out.textContent = 'You seem to be offline. Your answers are still here; try again when you are connected.'; }
-      btn.disabled = false; (window as unknown as { turnstile?: { reset(): void } }).turnstile?.reset();
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); out.textContent = FORM_COPY.sending;
+      const r = await postForm(f.dataset.endpoint!, body);
+      if (r.ok) { out.textContent = f.dataset.success!.replace('{ref}', r.reference ?? ''); f.reset(); }
+      else out.textContent = r.message;
+      btn.disabled = false; btn.removeAttribute('aria-busy'); resetTurnstile();
     });
   }
 </script>
+<style>
+  .gb-form { display: grid; gap: var(--space-2); max-width: 36rem; }
+  .cf-turnstile { min-height: 65px; margin: var(--space-2) 0; }
+  .gb-form .btn { justify-self: start; }
+</style>

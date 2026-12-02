@@ -1,17 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, verifyPaystack, type Env, type Db } from '../src/index.ts';
+import { handle, verifyPaystack, verifyTurnstile, redactRoute, type Env, type Db } from '../src/index.ts';
 import { buildIcs } from '../src/ics.ts';
 
 const env: Env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_KEY: 'svc', TURNSTILE_SECRET: 'ts', IP_HASH_SECRET: 'ih', UNSUBSCRIBE_SECRET: 'us',
-  PAYSTACK_SECRET: 'sk_test_123', EMAIL_WEBHOOK_SECRET: 'whk', SITE_ORIGIN: 'https://grantbase.ng', CONSENT_TEXT_VERSION: '2026-12-v1' };
+  PAYSTACK_SECRET: 'sk_test_123', EMAIL_WEBHOOK_SECRET: 'whk', SITE_ORIGIN: 'https://grantbase.ng', CONSENT_TEXT_VERSION: '2026-12-v1',
+  RATE_LIMITER: { limit: async () => ({ success: true }) } };
+const CAMP = '00000000-0000-0000-0000-0000000000ca';
 const CY = '00000000-0000-0000-0000-0000000000c1';
 
 function fakeDb(responses: Record<string, unknown | ((args: Record<string, unknown>) => unknown)>, calls: Array<[string, Record<string, unknown>]> = []): Db {
   return { async rpc(fn, args) { calls.push([fn, args]); const r = responses[fn]; if (r instanceof Error) throw r;
     return (typeof r === 'function' ? (r as (a: Record<string, unknown>) => unknown)(args) : r) as never; } };
 }
-const turnstileOk: typeof fetch = async () => new Response(JSON.stringify({ success: true }));
+const turnstileOk: typeof fetch = async () => new Response(JSON.stringify({ success: true, hostname: 'grantbase.ng', action: '' }));
 const turnstileNo: typeof fetch = async () => new Response(JSON.stringify({ success: false }));
 const req = (path: string, init: RequestInit = {}) => new Request('https://grantbase.ng' + path, init);
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -19,7 +21,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 
 test('W-01 /go redirects a healthy published listing', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
-  const db = fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://apply.example.org/f', blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 200 } }, calls);
+  const db = fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: [], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 200 } }, calls);
   const r = await handle(req(`/go/${CY}?t=tok&s=email`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } }), env, { db });
   assert.equal(r.status, 302); assert.equal(r.headers.get('Location'), 'https://apply.example.org/f');
   assert.equal(calls[0][1].p_ua_class, 'browser'); assert.equal(calls[0][1].p_token, 'tok');
@@ -41,7 +43,7 @@ test('W-03 /go blocks withdrawn and off-allowlist targets; closed returns 410', 
 test('W-04 link-preview and scanner hits are classified for filtering', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   await handle(req(`/go/${CY}`, { method: 'HEAD', headers: { 'User-Agent': 'WhatsApp/2.23' } }), env,
-    { db: fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://example.org', allowed: true } }, calls) });
+    { db: fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://example.org', official_domain: 'example.org', allowed: true } }, calls) });
   assert.equal(calls[0][1].p_ua_class, 'preview'); assert.equal(calls[0][1].p_is_head, true);
 });
 test('W-05 forms require Turnstile and validate input', async () => {
@@ -69,7 +71,7 @@ test('W-07 unsubscribe: GET only shows a button (scanners cannot unsubscribe peo
   assert.equal(p.status, 200); assert.equal(calls[0][0], 'unsubscribe');
 });
 test('W-08 Paystack webhook: bad signature rejected, valid one recorded in naira', async () => {
-  const body = JSON.stringify({ event: 'charge.success', data: { reference: 'ref1', amount: 1200000, metadata: { campaign_id: 'c' } } });
+  const body = JSON.stringify({ event: 'charge.success', data: { reference: 'ref1', amount: 1200000, currency: 'NGN', metadata: { campaign_id: CAMP } } });
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PAYSTACK_SECRET), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
   const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   assert.equal(await verifyPaystack(body, sig, env.PAYSTACK_SECRET), true);
@@ -105,4 +107,144 @@ test('W-12 email webhook: wrong key rejected; hard bounces and complaints suppre
   const r = await handle(req('/webhooks/email?key=whk', { method: 'POST', body: JSON.stringify({ events: [
     { event: 'hard_bounce', email: 'a@b.co' }, { event: 'soft_bounce', email: 'c@d.co' }, { event: 'spam', email: 'e@f.co' }] }) }), env, { db });
   assert.deepEqual(await r.json(), { suppressed: 2 }); assert.deepEqual(calls.map((c) => c[1].p_email), ['a@b.co', 'e@f.co']);
+});
+
+// ---------------------------------------------------------------------------------------------- GB-F-011 Worker re-check
+const goReq = (u = '') => req(`/go/${CY}${u}`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } });
+const goRow = (over: Record<string, unknown>) => ({ found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: [], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 500, ...over });
+test('W-13 /go refuses SEC-02 URLs even when the database says allowed=true: no 302, no link rendered', async () => {
+  for (const url of ['https://evil.example\\.example.org/pay-fee', 'https://example.org:x@evil.example/pay-fee', 'https://example.org@evil.example/', 'http://apply.example.org/f',
+                     'javascript:alert(1)', 'https://apply.example.org:8443/f', 'https://example.org./f', 'https://evil.example.org.evil.net/']) {
+    const r = await handle(goReq(), env, { db: fakeDb({ go_resolve: goRow({ url }) }) });
+    assert.equal(r.status, 410, url); assert.equal(r.headers.get('Location'), null, url);
+    assert.ok(!(await r.text()).includes('evil'), `${url} must not be echoed back as a link`);
+  }
+});
+test('W-14 /go fails closed when the database does not return the approved host, and the interstitial never links an unsafe URL', async () => {
+  const none = await handle(goReq(), env, { db: fakeDb({ go_resolve: goRow({ official_domain: undefined, allowed_domains: undefined }) }) });
+  assert.equal(none.status, 410); assert.equal(none.headers.get('Location'), null);
+  const risky = await handle(goReq(), env, { db: fakeDb({ go_resolve: goRow({ risk_score: 30, published_hours_ago: 2, url: 'https://example.org:x@evil.example/' }) }) });
+  assert.equal(risky.status, 410); assert.ok(!(await risky.text()).includes('evil.example'));
+  const okRisk = await handle(goReq(), env, { db: fakeDb({ go_resolve: goRow({ risk_score: 30, published_hours_ago: 2 }) }) });
+  assert.equal(okRisk.status, 200); assert.match(await okRisk.text(), /https:\/\/apply\.example\.org\/f/);
+});
+test('W-15 /go redirects a canonical target (uppercase host normalised; explicitly allowed partner host)', async () => {
+  const up = await handle(goReq(), env, { db: fakeDb({ go_resolve: goRow({ url: 'https://APPLY.Example.ORG/Form' }) }) });
+  assert.equal(up.status, 302); assert.equal(up.headers.get('Location'), 'https://apply.example.org/Form');
+  const partner = await handle(goReq(), env, { db: fakeDb({ go_resolve: goRow({ url: 'https://forms.partner.com/x', allowed_domains: ['forms.partner.com'] }) }) });
+  assert.equal(partner.status, 302);
+});
+
+// ---------------------------------------------------------------------------------------------- GB-F-021 platform part
+test('W-16 /go: prefetch is filtered; placement id is only sent to go_resolve when ?p= is present', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ go_resolve: goRow({}) }, calls);
+  await handle(req(`/go/${CY}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 11; CUBOT P50) Chrome/120 Mobile Safari/537.36', 'Sec-Purpose': 'prefetch' } }), env, { db });
+  assert.equal(calls[0][1].p_ua_class, 'preview'); assert.ok(!('p_placement' in calls[0][1]));
+  await handle(req(`/go/${CY}?p=17`, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 11; CUBOT P50) Chrome/120 Mobile Safari/537.36' } }), env, { db });
+  assert.equal(calls[1][1].p_ua_class, 'browser'); assert.equal(calls[1][1].p_placement, 17);
+  await handle(req(`/go/${CY}?p=abc`), env, { db });
+  assert.ok(!('p_placement' in calls[2][1]));
+});
+test('W-16b /go: an oversized or malformed click token is not passed on (SEC-16)', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ go_resolve: goRow({}) }, calls);
+  await handle(req(`/go/${CY}?t=${'A'.repeat(5000)}`), env, { db });
+  await handle(req(`/go/${CY}?t=${encodeURIComponent('<script>')}`), env, { db });
+  await handle(req(`/go/${CY}?t=Ab_9-xYz`), env, { db });
+  assert.equal(calls[0][1].p_token, null); assert.equal(calls[1][1].p_token, null); assert.equal(calls[2][1].p_token, 'Ab_9-xYz');
+});
+
+// ---------------------------------------------------------------------------------------------- GB-F-028
+test('W-17 logs never contain tokens, keys, IPs or emails (SEC-13)', async () => {
+  const lines: string[] = [];
+  const log = (l: Record<string, unknown>) => { lines.push(JSON.stringify(l)); };
+  const T = 'AAAAAAAAAAAAAAAAAAAAAA', K = 'whk';
+  const db = fakeDb({ calendar_feed: [], subscribe_confirm: 'active', unsubscribe: 'x', record_bounce: null });
+  await handle(req(`/cal/${T}.ics`), env, { db, log });
+  await handle(req(`/u/${T}`, { method: 'POST' }), env, { db, log });
+  await handle(req(`/confirm?token=${T}`), env, { db, log });
+  await handle(req(`/webhooks/email?key=${K}`, { method: 'POST', body: JSON.stringify({ event: 'hard_bounce', email: 'secret.person@b.co' }) }), env, { db, log });
+  await handle(post('/api/subscribe', { email: 'secret.person@b.co', consent: true, turnstile: 'x' }), env, { db: fakeDb({ subscribe_request: {} }), fetcher: turnstileOk, log });
+  assert.equal(lines.length, 5);
+  const all = lines.join('\n');
+  for (const secret of [T, 'key=', 'token=', 'secret.person', '102.89.1.1']) assert.ok(!all.includes(secret), `log leaked ${secret}`);
+  assert.match(all, /\/cal\/\[token\]\.ics/); assert.match(all, /\/u\/\[token\]/);
+  assert.equal(redactRoute('/x/' + 'Z'.repeat(30)), '/x/[redacted]');
+});
+test('W-18 email webhook accepts the secret in a header, bearer or (legacy) query; never an empty or wrong one', async () => {
+  const db = fakeDb({ record_bounce: null });
+  const evt = JSON.stringify({ event: 'hard_bounce', email: 'a@b.co' });
+  for (const [path, headers] of [['/webhooks/email', { 'X-Webhook-Key': 'whk' }], ['/webhooks/email', { Authorization: 'Bearer whk' }], ['/webhooks/email?key=whk', {}]] as const) {
+    const r = await handle(req(path, { method: 'POST', body: evt, headers }), env, { db }); assert.equal(r.status, 200, path);
+  }
+  for (const [path, headers] of [['/webhooks/email', {}], ['/webhooks/email?key=', {}], ['/webhooks/email', { 'X-Webhook-Key': 'nope' }]] as const)
+    assert.equal((await handle(req(path, { method: 'POST', body: evt, headers }), env, { db })).status, 401, path);
+  const noSecret = await handle(req('/webhooks/email?key=', { method: 'POST', body: evt }), { ...env, EMAIL_WEBHOOK_SECRET: '' }, { db });
+  assert.equal(noSecret.status, 401);
+  const dbDown = await handle(req('/webhooks/email?key=whk', { method: 'POST', body: evt }), env, { db: fakeDb({ record_bounce: new Error('down') }) });
+  assert.equal(dbDown.status, 503);
+});
+async function signed(body: string): Promise<Record<string, string>> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PAYSTACK_SECRET), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+  const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return { 'x-paystack-signature': sig };
+}
+test('W-19 Paystack webhook: currency, reference and campaign id are validated; errors get proper status codes', async () => {
+  const send = async (data: Record<string, unknown>, db: Db) => { const body = JSON.stringify({ event: 'charge.success', data }); return handle(req('/webhooks/paystack', { method: 'POST', body, headers: await signed(body) }), env, { db }); };
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ record_payment: 'recorded' }, calls);
+  const good = { reference: 'GB_ref-1.2', amount: 500000, currency: 'NGN', metadata: { campaign_id: CAMP } };
+  assert.equal((await send(good, db)).status, 200); assert.equal(calls.length, 1); assert.equal(calls[0][1].p_campaign, CAMP); assert.equal(calls[0][1].p_amount, 5000);
+  const usd = await send({ ...good, currency: 'USD' }, db); assert.equal(usd.status, 200); assert.deepEqual(await usd.json(), { ignored: 'currency' });
+  assert.equal((await send({ ...good, currency: undefined }, db)).status, 200);
+  assert.equal(calls.length, 1, 'non-NGN or missing currency must not reach record_payment');
+  const badCamp = await send({ ...good, metadata: { campaign_id: "x'; drop table payment;--" } }, db);
+  assert.equal(badCamp.status, 200); assert.equal(calls[1][1].p_campaign, null);
+  for (const d of [{ ...good, reference: 'bad ref!' }, { ...good, reference: undefined }, { ...good, amount: 'lots' }, { ...good, amount: -5 }, { ...good, amount: 0 }]) assert.equal((await send(d, db)).status, 200);
+  assert.equal(calls.length, 2, 'malformed signed events are acknowledged but never recorded');
+  const down = await send(good, fakeDb({ record_payment: new Error('db down') })); assert.equal(down.status, 503);   // Paystack retries; not an unhandled 500
+  const bad = await handle(req('/webhooks/paystack', { method: 'POST', body: '{}', headers: { 'x-paystack-signature': 'f'.repeat(128) } }), env, { db });
+  assert.equal(bad.status, 401);
+  const notJson = 'not json'; assert.equal((await handle(req('/webhooks/paystack', { method: 'POST', body: notJson, headers: await signed(notJson) }), env, { db })).status, 400);
+});
+test('W-20 Turnstile: hostname and action are checked; an outage is 503 not 500', async () => {
+  const resp = (o: Record<string, unknown>): typeof fetch => async () => new Response(JSON.stringify({ success: true, ...o }));
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', resp({ hostname: 'grantbase.ng', action: 'report' }), 'report'), 'ok');
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', resp({ hostname: 'GrantBase.ng' }), 'report'), 'ok');                       // no action on the widget yet: tolerated
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', resp({ hostname: 'evil.example', action: 'report' }), 'report'), 'failed');
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', resp({ action: 'report' }), 'report'), 'failed');                           // hostname missing
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', resp({ hostname: 'grantbase.ng', action: 'subscribe' }), 'report'), 'failed');
+  assert.equal(await verifyTurnstile({ ...env, TURNSTILE_REQUIRE_ACTION: '1' }, 't', '1.1.1.1', resp({ hostname: 'grantbase.ng' }), 'report'), 'failed');
+  assert.equal(await verifyTurnstile({ ...env, TURNSTILE_HOSTNAMES: 'staging.grantbase.ng' }, 't', '1.1.1.1', resp({ hostname: 'staging.grantbase.ng' }), 'report'), 'ok');
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', async () => { throw new Error('net'); }, 'report'), 'unavailable');
+  assert.equal(await verifyTurnstile(env, 't', '1.1.1.1', async () => new Response('x', { status: 502 }), 'report'), 'unavailable');
+  assert.equal(await verifyTurnstile(env, '', '1.1.1.1', resp({}), 'report'), 'failed');
+  // through the route: a cross-site token and a form mismatch give 403, an outage gives 503
+  const db = fakeDb({ submit_report: { status: 'received' } });
+  const body = { cycle_id: CY, field: 'scam', turnstile: 'x' };
+  assert.equal((await handle(post('/api/report', body), env, { db, fetcher: resp({ hostname: 'evil.example', action: 'report' }) })).status, 403);
+  assert.equal((await handle(post('/api/report', body), env, { db, fetcher: resp({ hostname: 'grantbase.ng', action: 'subscribe' }) })).status, 403);
+  assert.equal((await handle(post('/api/report', body), env, { db, fetcher: async () => { throw new Error('net'); } })).status, 503);
+  assert.equal((await handle(post('/api/report', body), env, { db, fetcher: resp({ hostname: 'grantbase.ng', action: 'report' }) })).status, 202);
+});
+test('W-21 rate limiter: missing binding or a failing limiter fails closed for public forms; an explicit dev flag opts out', async () => {
+  const db = fakeDb({ submit_report: { status: 'received' } });
+  const body = { cycle_id: CY, field: 'scam', turnstile: 'x' };
+  const noLimiter: Env = { ...env, RATE_LIMITER: undefined };
+  assert.equal((await handle(post('/api/report', body), noLimiter, { db, fetcher: turnstileOk })).status, 503);
+  assert.equal((await handle(post('/api/report', body), { ...noLimiter, ALLOW_NO_RATE_LIMITER: '1' }, { db, fetcher: turnstileOk })).status, 202);
+  const broken: Env = { ...env, RATE_LIMITER: { limit: async () => { throw new Error('binding'); } } };
+  assert.equal((await handle(post('/api/report', body), broken, { db, fetcher: turnstileOk })).status, 503);
+  const limited: Env = { ...env, RATE_LIMITER: { limit: async () => ({ success: false }) } };
+  assert.equal((await handle(post('/api/report', body), limited, { db, fetcher: turnstileOk })).status, 429);
+  // non-form routes (calendar, unsubscribe, /go) do not depend on the limiter
+  assert.equal((await handle(req('/u/AAAAAAAAAAAAAAAAAAAAAA'), noLimiter, { db })).status, 200);
+});
+test('W-22 an unexpected exception becomes a plain 500 with no internals', async () => {
+  const boom: Db = { async rpc() { throw new Error('secret detail'); } };
+  const r = await handle(req(`/go/${CY}`), env, { db: { rpc: async () => { throw new Error('x'); } } });
+  assert.equal(r.status, 200);   // /go fails closed to the interstitial, not an error
+  const r2 = await handle(post('/api/enquiry', { org_name: 'o', contact_name: 'n', contact_email: 'a@b.co', product: 'other', turnstile: 'x' }), env, { db: boom, fetcher: turnstileOk });
+  assert.equal(r2.status, 503); assert.ok(!(await r2.text()).includes('secret detail'));
 });

@@ -21,7 +21,7 @@ function add(o) {
     fee_required: !!o.fee, fee_note: o.fee ? (o.feeNote ?? '₦5,000 processing fee (TEST)') : null,
     levels: o.levels ?? [], eligible_states: o.states ?? [], eligible_nationalities: [], participation_mode: null,
     official_url: `https://${slug}.example.org/programme`, apply_url: o.apply ?? null, last_checked_at: null,
-    status: o.status ?? 'published', version_id: 100 + n, eligibility: o.elig ?? null, fixture_marker: MARKER, evidence: o.evidence ?? [],
+    status: o.status ?? 'published', version_id: 100 + n, eligibility: o.elig ?? null, fixture_marker: MARKER, evidence: o.evidence ?? [], ...(o.recurring ? { recurring: o.recurring } : {}),
     _fixture: { deadline_days: o.days ?? null, deadline_time: o.time ?? '23:59', checked_days_ago: 2 },
   };
   rows.push({ doc, snapshot_hash: createHash('sha256').update(MARKER + slug).digest('hex') });
@@ -43,7 +43,10 @@ add({ slug: 'fixture-long-title', name: 'Fixture Extraordinarily Long Titled Int
   type: 'fellowship', days: 30, disciplines: ['engineering', 'health', 'agriculture'], funding: 'full',
   summary: 'A deliberately long summary to test wrapping on a 320 pixel screen: Averyveryveryverylongunbrokenword and then some more ordinary words so it runs over several lines.' });
 add({ slug: 'fixture-no-deadline', name: 'Fixture Deadline Not Announced Exchange (TEST)', type: 'exchange', disciplines: ['general'], levels: [] });
-add({ slug: 'fixture-usd-conference', name: 'Fixture USD Conference Travel Grant (TEST)', type: 'conference', days: 45, funding: 'partial', benefit: 'US$1,200 travel support (fictional).', disciplines: ['sciences'], levels: ['graduate'] });
+add({ slug: 'fixture-usd-conference', name: 'Fixture USD Conference Travel Grant (TEST)', type: 'conference', days: 45, funding: 'partial', benefit: 'US$1,200 travel support (fictional).', disciplines: ['sciences'], levels: ['graduate'],
+  // hostile characters on purpose (SEC-08): a raw "<" or "</script>" must never reach a JSON-LD / JSON script block
+  summary: 'Compare <b>fees</b> & dates </script><script>window.__xss=1</script><img src=x onerror="window.__xss=2"> before travelling.' });
+add({ slug: 'fixture-closed-annual', name: 'Fixture Closed Annual Prize (TEST)', type: 'award', status: 'closed', days: -40, recurring: 'annual', disciplines: ['arts'], levels: ['any'] });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(new URL('./catalogue.fixture.json', import.meta.url), JSON.stringify(rows, null, 2) + '\n');
