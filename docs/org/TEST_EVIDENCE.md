@@ -77,3 +77,12 @@ Re-run by the orchestrator on the integration branch after merging fix/R1b-integ
 | `TEST_DB=gb_integ4 npm run test:db` | exit 0, 300 `ok -` assertions (154 + 146 in 50_integrity.sql) |
 | e2e build + `E2E_STRICT=1 playwright test` | 823 passed, 0 failed, 158 skipped |
 | `bash audit/repro/security/run.sh` (updated harness) | secure: SEC-01 (23), 02 (16 live), 03, 05 (live), 07 (14), 08, 10 (10), 13 (8), 14, 15, 16, 17, 20 (16), 21, 22, 23, 40 (73 hostile URLs), legit flows; still VULNERABLE: R2 scope SEC-04, 06, 09, 10 calendar, 12; follow-ups SEC-30, 32, 42..49, SEC-13 legacy ?key=, SEC-17 (closed now by config); stale scripts sec02_host_parse.mjs/sec20_source_hosts.mjs (copy the pre-0007 regex and pre-C2 filter; superseded by sec40_host_live.mjs and the H2 e2e SEC-05 tests) |
+
+## §6 Integration checkpoint 6 — wave 3 merged: 0008 (R2b) + 0009 (F1), audited by G3 (2 Dec 2026)
+| Command | Result |
+|---|---|
+| combined branch combo/wave3 (109377c): `npm test` / typecheck / check-openapi / site check / worker dry-run | 175 pass / 0 / ok / 0 errors / 28.43 KiB |
+| combined branch: `npm run test:db` | 461 ok (300 + 80 in 60_lifecycle + 81 in 70_prelaunch); one fixture adjusted for 0009 subdomain rule |
+| combined branch: e2e build + strict run | 823 passed, 0 failed, 158 skipped |
+| G3 independent audit | MERGE WITH FOLLOW-UPS; all in-scope findings VERIFIED except SEC-13 ?key= (unchanged); new SEC-60..67, LOG-40/41, privacy P-1..P-10 |
+| integration after merge (20aa50f): npm audit / npm test / typecheck / check-openapi / test:db | 0 vulns / 175 pass / 0 / ok / 461 ok |
