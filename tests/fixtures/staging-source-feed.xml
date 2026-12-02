@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Grantbase staging collector fixture</title>
+    <link>https://grantbase-staging.pages.dev/</link>
+    <description>Synthetic data for Grantbase staging verification. Grantbase permits its collector to poll this fixture.</description>
+    <item>
+      <title>Grantbase staging test lead (fictional)</title>
+      <link>https://grantbase-staging.pages.dev/about/verification</link>
+      <guid isPermaLink="false">grantbase-staging-collector-fixture-v1</guid>
+      <description>This is a test item. There is no application or award.</description>
+    </item>
+  </channel>
+</rss>
