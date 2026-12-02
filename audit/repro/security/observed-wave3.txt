@@ -173,7 +173,7 @@ secure      SEC-16 : editor go_resolve (7 args) refused: permission denied for f
 VULNERABLE  SEC-48 : 25 unfiltered clicks attributed to placement 4201 from links the attacker made up (no signature binds ?p to the sponsored slot)
 secure      SEC-48 : a placement id that is not active on this cycle is stored as NULL
 VULNERABLE  SEC-47 : genuine visitor after 30 attacker clicks in the same minute: outcome=redirect, recorded is_filtered=t reason=cycle_burst; attacker clicks counted as human: 29
-info        SEC-47 : 10,000 HEAD calls took 18.1 s in the database
+info        SEC-47 : 10,000 HEAD calls took 18.8 s in the database
 secure      SEC-47 : after 10,000 HEAD requests from one ip_hash, a genuine click: outcome=redirect logged=true; rows stored for C1 today: 133 (head-filtered: 100)
 secure      SEC-47 : the redirect itself is unaffected by the cap (outcome redirect)
 == audit/repro/security/sec60_wave3_lifecycle.sql
@@ -211,7 +211,7 @@ secure      SEC-19 : exactly one granted double_opt_in row at confirmation
 info        PRIV : after unsubscribe: subscriber rows=0, consent rows still keyed to the deleted subscriber id=2, marketing_optout.email_hash = unsalted sha256(email): a dictionary of candidate addresses recovers it -> reader@example.test
 info        PRIV : subscribe_request_log keeps email_hash (unsalted sha256) and ip_hash per attempt: rows=1
 secure      I11 : reminder consent off cancels queued reminders
-secure      LOG-22 : past-deadline publish refused, admins included: GB050 the deadline (2026-11-30T07:32:39.989866+00:00) has al
+secure      LOG-22 : past-deadline publish refused, admins included: GB050 the deadline (2026-11-30T07:38:29.581806+00:00) has al
 legit-ok    GB050 : cycle closed by expiry: status=closed
 legit-ok    GB050 : extension of a CLOSED cycle republished by an editor: status=published
 info        GB050 : quarantined cycle: expire_cycles closes only published cycles, so it stays quarantined after its deadline; an admin release then needs a NEW version, which GB050 refuses once the deadline has passed (reinstate -> in_review is the only exit)
@@ -265,6 +265,9 @@ info        SEC-47 : attacker clicks counted as human from ONE network in one mi
 info        SEC-47 : genuine click after the unfiltered cap is full: logged=false, click_overflow day_cap=1, click rows stored for it=0 (an aggregate count only: no channel, placement or filter reason)
 legit-ok    LOG-24 : placement attributed on a live listing: 61001
 secure      LOG-24 : placement attributed after the cycle closed (0008 view used by 0009 go_resolve): null, v_active_placement rows=0
+secure      SEC-42 : editor1 (author of the programme summary) publishes the next intake that editor2 created: ERROR GB034 medium-risk listing: a different editor must review and publish it
+info        SEC-42 : editor2 (author of the new cycle's own fields) -> ERROR GB034 medium-risk listing: a different editor must review and publish it (correct: each editor wrote part of it; an admin or a third editor publishes)
+legit-ok    SEC-42 : admin -> OK {"notified": 0, "version_id": 36}
 == audit/repro/security/sec02_host_parse.mjs
 VULNERABLE  SEC-02 : "https://evil.example\\.example.org/pay-fee" sqlAllowed=true browserHost=evil.example
 VULNERABLE  SEC-02 : "https://example.org:x@evil.example/pay-fee" sqlAllowed=true browserHost=evil.example
@@ -402,14 +405,14 @@ secure      SEC-40 : "https://scholarsagg.example:443/x": canonical=null valid=f
 secure      SEC-40 note : canonical_host("https://İexample.org/x") = iexample.org but browser host = xn--iexample-o0e.org; harmless only because every caller that allows also requires valid_https_url (host_allowed alone would say true for iexample.org)
 summary: 72 inputs, 2 where the DB and the browser disagree on an allowed link, 47 refused that a browser would open (false negatives)
 == audit/repro/security/sec44_legit_flows.mjs
-legit-ok     GB031 : organiser-domain listing, one editor, no admin: {"notified": 0, "version_id": 36}
+legit-ok     GB031 : organiser-domain listing, one editor, no admin: {"notified": 0, "version_id": 37}
 legit-ok     LOG-15 : GO L1: DB outcome=redirect, Worker decideRedirect=redirect (ok); risk=0, hours=0.0, official_domain=example.org, allowed_domains=["apply.example.org"]
 secure       GB031 : editor alone, off-domain form: ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve 
-legit-ok     LOG-15 : admin approves the off-domain host: {"notified": 0, "version_id": 37}
+legit-ok     LOG-15 : admin approves the off-domain host: {"notified": 0, "version_id": 38}
 legit-ok     LOG-15 : GO L2 fresh: DB outcome=interstitial, Worker decideRedirect=interstitial (recently published, elevated risk); risk=25, hours=0.0, official_domain=example.org, allowed_domains=["apply.example.org","forms.gle"]
 legit-ok     LOG-15 : GO L2 after 100 h: DB outcome=redirect, Worker decideRedirect=redirect (ok); risk=25, hours=100.0, official_domain=example.org, allowed_domains=["apply.example.org","forms.gle"]
 secure       LOG-14 : author of the correction publishes alone: ERROR GB034 medium-risk listing: a different editor must review and publish it
-legit-ok     LOG-14 : second editor publishes the correction, no admin: {"notified": 0, "version_id": 38}
+legit-ok     LOG-14 : second editor publishes the correction, no admin: {"notified": 0, "version_id": 39}
 legit-ok     LOG-15 : GO L2 after correction: DB outcome=redirect, Worker decideRedirect=redirect (ok); risk=25, hours=100.0, official_domain=example.org, allowed_domains=["apply.example.org","forms.gle"]
 secure       SEC-44 : a NEW form URL on the admin-approved shared host, written by editor1, published by editor2 without an admin: ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve 
 info         SEC-44 : /go for the new form: DB outcome=redirect, Worker=redirect, url=https://forms.gle/AbCdEf123, hours=100.0 (interstitial for 72 h, then a direct 302)
