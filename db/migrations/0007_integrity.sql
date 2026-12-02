@@ -11,7 +11,9 @@
 --
 -- New error codes: GB040 org domain is admin-only · GB041 verified rule needs a different second encoder · GB042 link is
 -- not a canonical https address · GB043 source reclassification is admin-only · GB044 source host is a public suffix ·
--- GB045 publication versions are written only by publish_cycle. Status changes keep GB010.
+-- GB045 publication versions are written only by publish_cycle. Status changes keep GB010. GB046-GB049 are reserved.
+-- Also: saves may point only at public cycles on UPDATE (SEC-10b); /go click ledger is capped per cycle per Lagos day and
+-- flags rotating-hash bursts (SEC-16); go_resolve has one signature with an optional p_placement bigint.
 
 -- ================================================================ 1. one shared host canonicaliser (SEC-02, SEC-20)
 -- Canonical host of an https URL as written, or NULL when the URL is not plainly unambiguous: backslash, whitespace or
@@ -98,10 +100,13 @@ create or replace function app.structural_risk(p_cycle uuid) returns int languag
   select app.snapshot_risk(app.cycle_snapshot(p_cycle)) $$;
 
 -- Effective floor at publish: structural risk, and never below the highest risk an editor or admin gave any other cycle of
--- the same programme (a clone of a risky cycle with risk 0 inherits it; only an admin can lower risk, GB033).
+-- the same programme, or any other cycle that sends people to the same link (a clone of a risky cycle with risk 0, in the
+-- same programme or a new one, inherits it; only an admin can lower risk, GB033).
 create or replace function app.risk_floor(p_cycle uuid) returns int language sql stable security definer set search_path = public, pg_temp as $$
   select greatest(app.structural_risk(p_cycle),
-                  coalesce((select max(s.risk_score) from public.cycle c join public.cycle s on s.programme_id = c.programme_id and s.id <> c.id
+                  coalesce((select max(s.risk_score) from public.cycle c join public.cycle s on s.id <> c.id
+                              and (s.programme_id = c.programme_id
+                                   or lower(coalesce(s.apply_url, s.official_url)) = lower(coalesce(c.apply_url, c.official_url)))
                             where c.id = p_cycle), 0)) $$;
 
 -- ================================================================ 3. cycle status state machine (GB-F-010, ADR-28)
@@ -116,10 +121,10 @@ create or replace function app.cycle_transition_ok(p_from text, p_to text) retur
     ('withdrawn','in_review'), ('quarantined','in_review'),                                                  -- reinstate_cycle (admin)
     ('closed','archived'), ('withdrawn','archived')) $$;                                                     -- expire_cycles
 
-create or replace function app.guard_cycle_transition() returns trigger language plpgsql as $$
+create or replace function app.guard_cycle_transition() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if tg_op = 'INSERT' then
-    if new.status not in ('draft','in_review') then
+    if new.status is distinct from 'draft' then
       raise exception 'GB010 a new cycle starts as draft; status % can only be reached through the publishing functions', new.status using errcode = 'P0001';
     end if;
     return new;
@@ -151,10 +156,11 @@ create or replace function app.cycle_is_public(p uuid) returns boolean language 
 alter table public.publication_version add column risk_score int, add column offdomain_host text;
 comment on column public.publication_version.risk_score is 'effective risk (editor score vs server floor) when approved';
 comment on column public.publication_version.offdomain_host is 'host off the organisation domain that an admin approved with this version (GB031 override)';
-create or replace function app.guard_publication_version() returns trigger language plpgsql as $$
+-- The GUC alone is not proof (any session can set it), so the writer must also be the owner (inside publish_cycle).
+create or replace function app.guard_publication_version() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if tg_op = 'INSERT' then
-    if coalesce(current_setting('app.publishing', true), '') <> new.cycle_id::text then
+    if not app.trusted_writer() or coalesce(current_setting('app.publishing', true), '') <> new.cycle_id::text then
       raise exception 'GB045 publication versions are created only by publish_cycle' using errcode = '42501';
     end if;
   elsif new.snapshot is distinct from old.snapshot or new.snapshot_hash is distinct from old.snapshot_hash
@@ -179,7 +185,7 @@ grant update (programme_id, label, opens_at, opens_confirmed, deadline_at, deadl
               risk_score, source_id) on public.cycle to authenticated;
 
 -- ================================================================ 4. links are canonical on write (GB-F-011, SEC-20)
-create or replace function app.guard_links() returns trigger language plpgsql as $$
+create or replace function app.guard_links() returns trigger language plpgsql set search_path = public, pg_temp as $$
 declare bad text;
 begin
   if app.trusted_writer() then return new; end if;
@@ -210,7 +216,7 @@ alter table public.organisation add constraint "GB042 organisation.official_doma
   check (official_domain is null or app.valid_host(official_domain)) not valid;
 
 -- ================================================================ 5. organisation domain is admin-only and audited (SEC-07a, LOG-03a/d)
-create or replace function app.guard_organisation() returns trigger language plpgsql as $$
+create or replace function app.guard_organisation() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if app.trusted_writer() then return new; end if;
   if (tg_op = 'INSERT' and (new.official_domain is not null or new.verified_at is not null or new.verified_by is not null))
@@ -265,12 +271,21 @@ begin
 end $$;
 
 -- ================================================================ 6. "verified" eligibility rules need a second person (LOG-03c)
-create or replace function app.guard_eligibility_spec() returns trigger language plpgsql as $$
+-- For API writers: whoever writes the rule is its encoder (encoded_by is stamped from the session, never taken from the
+-- request), and "verified" is a separate act by a different signed-in person who leaves the rule exactly as encoded. A
+-- rule change on a verified spec must drop verified (it is re-verified afterwards). The owner (fixtures, definer
+-- functions) is trusted to set both encoders, but even then they must be two different people.
+create or replace function app.guard_eligibility_spec() returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare trusted boolean := app.trusted_writer(); me uuid := auth.uid();
+        rule_changed boolean := tg_op = 'INSERT' or new.rule is distinct from old.rule;
 begin
+  if not trusted and me is not null then
+    new.encoded_by := case when rule_changed then me else old.encoded_by end;
+  end if;
   if new.verified and (tg_op = 'INSERT' or not old.verified or new.rule is distinct from old.rule
                        or new.encoded_by is distinct from old.encoded_by or new.second_encoded_by is distinct from old.second_encoded_by) then
     if new.encoded_by is null or new.second_encoded_by is null or new.second_encoded_by = new.encoded_by
-       or (not app.trusted_writer() and new.second_encoded_by is distinct from auth.uid()) then
+       or (not trusted and (rule_changed or new.second_encoded_by is distinct from me)) then
       raise exception 'GB041 a rule is verified only when a second person, signed in as themselves, encodes it' using errcode = '42501';
     end if;
   end if;
@@ -433,15 +448,32 @@ alter table public.click alter column wat_day set default ((now() at time zone '
 comment on column public.click.wat_day is 'Lagos (WAT) calendar day of the click; daily reports group by this, not by UTC';
 comment on column public.click.outcome is 'what /go did; only redirect clicks are unfiltered (delivered)';
 
--- p_placement: optional sponsor placement id (?p=). Stored only for an active placement of this cycle.
--- Returns, from the latest approved snapshot: url, official_domain and allowed_domains (canonical; admin-approved off-domain
--- hosts included) for the Worker's independent re-check, plus status, risk_score (max of editor score, risk at approval and
--- the snapshot's structural risk), published_hours_ago (since the current target was first approved), outcome.
-create or replace function public.go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text,
-                                             p_is_head boolean, p_channel text, p_placement bigint) returns jsonb
+-- One /go function. p_placement (optional, default NULL) is the sponsor placement id from ?p= (placement.id is a bigint;
+-- the Worker sends it only when present). It is stored only for an ACTIVE placement of THIS cycle, otherwise NULL.
+-- Returns, from the latest approved snapshot: url, official_domain and allowed_domains (canonical hosts; admin-approved
+-- off-domain hosts included) for the Worker's independent re-check, plus status, risk_score (max of the editor score, the
+-- risk at approval and the snapshot's structural risk), published_hours_ago (since the current target was first approved),
+-- outcome, and logged (false when the per-day logging cap was reached).
+--
+-- Click ledger rules (GB-F-021, LOG-16, SEC-16). The redirect decision never depends on them.
+--   * token kept only if it matches ^[A-Za-z0-9_-]{1,64}$, channel only if ^[a-z0-9_-]{1,20}$ (else 'other').
+--   * filtered (not a human, delivered click), first reason wins: head · bot/scanner/preview/prefetch user agent ·
+--     'burst' (same ip_hash on this cycle within 10 s) · the outcome was not a redirect (blocked/closed/interstitial) ·
+--     'cycle_burst' (30 or more unfiltered clicks on this cycle in the trailing 60 s, whatever their ip_hash: rotating
+--     hashes from one burst look like many people).
+--   * at most 10,000 click rows per cycle per Lagos (WAT) day; later requests that day are redirected as usual but not
+--     stored (bounded storage; quota key go_click:<cycle>).
+-- False-positive risk: a genuine spike (a big WhatsApp broadcast, a newsletter send) of more than 30 people a minute on
+-- one listing is counted as cycle_burst, and real clicks beyond 10,000 a day go unrecorded. Both make reports
+-- UNDER-count, never over-claim, which is the safe direction for sponsor reports. Undetectable scanners remain.
+drop function if exists public.go_resolve(uuid, text, text, text, boolean, text);
+drop function if exists public.go_resolve(uuid, text, text, text, boolean, text, bigint);
+create function public.go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text,
+                                  p_is_head boolean, p_channel text, p_placement bigint default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare c record; v record; snap jsonb; blocked boolean; target text; h text; org text; allowed_hosts text[]; allowed boolean;
-        risk int; since timestamptz; hours numeric; outcome text; filtered boolean := false; why text; pl bigint;
+        risk int; since timestamptz; hours numeric; outcome text; filtered boolean := false; why text; pl bigint; logged boolean;
+        burst_window constant interval := interval '60 seconds'; burst_max constant int := 30; day_cap constant int := 10000;
 begin
   select cy.id, cy.status, cy.risk_score into c from public.cycle cy where cy.id = p_cycle;
   select pv.id, pv.snapshot, pv.risk_score into v from public.publication_version pv where pv.cycle_id = p_cycle order by pv.id desc limit 1;
@@ -467,28 +499,35 @@ begin
                   when c.status <> 'published' then 'blocked'
                   when risk >= 20 and hours < 72 then 'interstitial'
                   else 'redirect' end;
-  if p_is_head then filtered := true; why := 'head';
-  elsif p_ua_class in ('bot','scanner','preview','prefetch') then filtered := true; why := p_ua_class;
-  elsif exists (select 1 from public.click where cycle_id = p_cycle and ip_hash = p_ip_hash and at > now() - interval '10 seconds') then
-    filtered := true; why := 'burst';
-  elsif outcome <> 'redirect' then filtered := true; why := outcome;     -- refused or interstitial: never a delivered click
+  -- the decision above is final; everything below only decides how (and whether) the click is recorded
+  logged := public.consume_quota('go_click:' || p_cycle, day_cap, (now() at time zone 'Africa/Lagos')::date);
+  if logged then
+    if p_is_head then filtered := true; why := 'head';
+    elsif p_ua_class in ('bot','scanner','preview','prefetch') then filtered := true; why := p_ua_class;
+    elsif exists (select 1 from public.click where cycle_id = p_cycle and ip_hash = p_ip_hash and at > now() - interval '10 seconds') then
+      filtered := true; why := 'burst';
+    elsif outcome <> 'redirect' then filtered := true; why := outcome;     -- refused or interstitial: never a delivered click
+    elsif (select count(*) from (select 1 from public.click where cycle_id = p_cycle and at > now() - burst_window and not is_filtered
+                                 limit burst_max) b) >= burst_max then
+      filtered := true; why := 'cycle_burst';
+    end if;
+    if p_placement is not null and exists (select 1 from public.v_active_placement ap where ap.placement_id = p_placement and ap.cycle_id = p_cycle) then
+      pl := p_placement;
+    end if;
+    insert into public.click(cycle_id, token, channel, placement_id, ip_hash, user_agent_class, is_filtered, filter_reason, outcome)
+    values (p_cycle, case when p_token ~ '^[A-Za-z0-9_-]{1,64}$' then p_token end,
+            case when p_channel ~ '^[a-z0-9_-]{1,20}$' then p_channel when p_channel is not null then 'other' end,
+            pl, left(p_ip_hash, 128), left(p_ua_class, 20), filtered, why, outcome);
   end if;
-  if p_placement is not null and exists (select 1 from public.v_active_placement ap where ap.placement_id = p_placement and ap.cycle_id = p_cycle) then
-    pl := p_placement;
-  end if;
-  insert into public.click(cycle_id, token, channel, placement_id, ip_hash, user_agent_class, is_filtered, filter_reason, outcome)
-  values (p_cycle, case when p_token ~ '^[A-Za-z0-9_-]{1,64}$' then p_token end, left(p_channel, 20), pl, left(p_ip_hash, 128),
-          left(p_ua_class, 20), filtered, why, outcome);
   return jsonb_build_object('found', true, 'status', c.status, 'url', target, 'risk_score', risk, 'slug', snap ->> 'programme_slug',
     'published_hours_ago', hours, 'blocklisted', blocked, 'allowed', allowed,
-    'official_domain', org, 'allowed_domains', to_jsonb(allowed_hosts), 'outcome', outcome);
+    'official_domain', org, 'allowed_domains', to_jsonb(allowed_hosts), 'outcome', outcome, 'logged', logged);
 end $$;
 
--- The original six-argument signature stays (callers without ?p=); it is the same function without a placement.
-create or replace function public.go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text,
-                                             p_is_head boolean, p_channel text) returns jsonb
-language sql security definer set search_path = public, pg_temp as $$
-  select public.go_resolve(p_cycle, p_token, p_ip_hash, p_ua_class, p_is_head, p_channel, null::bigint) $$;
+-- SEC-10b: a member's save may point only at a public cycle on UPDATE as on INSERT (the site's upsert re-save takes this
+-- path). Without it a member could repoint a save at a draft, and the foreign key answered "does this uuid exist?".
+-- Consequence: a member cannot change reminder days on a save whose cycle has since been withdrawn (nothing to remind).
+alter policy self_update on public.save using (member_id = auth.uid()) with check (member_id = auth.uid() and app.cycle_is_public(cycle_id));
 
 -- Daily quota keys follow the Lagos (WAT) day, not the server's UTC date.
 create or replace function public.consume_quota(p_key text, p_cap int, p_day date default ((now() at time zone 'Africa/Lagos')::date)) returns boolean
@@ -531,6 +570,12 @@ declare bad text[]; auth_part text;
 begin
   auth_part := substring(new.url from '^[Hh][Tt][Tt][Pp][Ss]://([^/?#]*)');
   if auth_part is not null then new.url := 'https://' || lower(auth_part) || substr(new.url, length('https://' || auth_part) + 1); end if;
+  if tg_op = 'INSERT' or new.url is distinct from old.url then
+    if app.is_public_suffix(app.site_host(app.url_host(new.url))) then
+      raise exception 'GB044 % is a public suffix shared by many unrelated sites; register the organisation''s own host', app.url_host(new.url)
+        using errcode = '23514';
+    end if;
+  end if;
   select array_agg(x) into bad from unnest(new.disciplines) x where not exists (select 1 from public.discipline d where d.code = x);
   if bad is not null then raise exception 'unknown discipline code(s): %', bad using errcode = '23514'; end if;
   select array_agg(x) into bad from unnest(new.levels) x where not exists (select 1 from public.study_level l where l.code = x);
@@ -560,7 +605,7 @@ begin
 end $$;
 
 -- SEC-21: what a source IS (its URL, kind, primary flag) is admin-only after creation; the change is audited (audit_source).
-create or replace function app.guard_source_reclassify() returns trigger language plpgsql as $$
+create or replace function app.guard_source_reclassify() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if (new.url is distinct from old.url or new.kind is distinct from old.kind or new.is_primary is distinct from old.is_primary)
      and not app.trusted_writer() and not app.is_admin() then
@@ -603,4 +648,5 @@ grant execute on all functions in schema app to service_role;
 
 revoke execute on function public.go_resolve(uuid, text, text, text, boolean, text, bigint) from public, anon, authenticated;
 grant execute on function public.go_resolve(uuid, text, text, text, boolean, text, bigint) to service_role;
-grant select, insert, update, delete on app.content_author to service_role;
+revoke execute on function public.consume_quota(text, int, date) from public, anon, authenticated;   -- already so since 0003; explicit
+grant select on app.content_author to service_role;   -- authorship is written only by the definer triggers
