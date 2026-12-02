@@ -1,3 +1,7 @@
+// NOTE (G1d, cycle 2): the SQL side of this script re-implements the PRE-0007 regex in JavaScript and never queries the
+// database, so its SEC-02/SEC-20 "VULNERABLE" lines describe 0002/0006, not the live functions. After 0007 use
+// sec40_host_live.mjs, which runs the same hostile inputs (and more) against app.canonical_host, valid_https_url,
+// host_allowed, the GB042 trigger and the GB037 guard in the database. The SEC-05 lines in sec02 are still valid.
 // SEC-02 (browser side) + SEC-05: how a WHATWG-compliant URL parser (Node's URL, same algorithm as browsers)
 // resolves the strings that the SQL allowlist and the /auth/callback `next` check accept.
 // Run: node audit/repro/security/sec02_host_parse.mjs   (no network, no dependencies)

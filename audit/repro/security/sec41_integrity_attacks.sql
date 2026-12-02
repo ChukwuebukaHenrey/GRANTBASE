@@ -233,6 +233,23 @@ select r.verdict((public.go_resolve('00000000-0000-0000-0041-0000000000c2', null
 select r.refused('SEC-46', 'service_role: DELETE admin_event rows (audit trail)', $q$with d as (delete from public.admin_event where entity = 'organisation' returning 1) select count(*)::text from d$q$);
 reset role;
 
+-- ======================================================================== I. off-domain evidence links (GB031 intent; /p/{slug} renders them as plain <a href>)
+select set_config('request.jwt.claims', '', false);
+select r.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
+insert into public.programme(id, slug, org_id, name, type, disciplines, summary, official_home_url) values
+ ('00000000-0000-0000-0041-0000000000f9', 'g1d-evidence-programme', '00000000-0000-0000-0000-00000000000a', 'Example Research Grant', 'scholarship',
+  '{engineering}', 'A small research grant for Nigerian engineering undergraduates in 300 and 400 level.', 'https://example.org/grant');
+insert into public.cycle(id, programme_id, label, deadline_at, official_url, apply_url) values
+ ('00000000-0000-0000-0041-0000000000c9', '00000000-0000-0000-0041-0000000000f9', 'g1d evidence', now() + interval '20 days',
+  'https://example.org/scholarship', 'https://apply.example.org/c9');
+insert into public.cycle_evidence(cycle_id, field, url, quote) values
+ ('00000000-0000-0000-0041-0000000000c9', 'deadline', 'https://example-foundation-portal.example/apply-now', 'Applications close on the date shown.');
+create temp table g1d_i as select r.try($q$select public.publish_cycle('00000000-0000-0000-0041-0000000000c9')::text$q$) as res;
+reset role;
+select r.verdict((select res from g1d_i) not like 'ERROR%', 'SEC-49',
+  'editor alone published a listing whose only evidence link is off the organisation''s domain (example-foundation-portal.example): '
+  || left((select res from g1d_i), 50) || ' | stored risk=' || coalesce((select risk_score::text from public.publication_version where cycle_id = '00000000-0000-0000-0041-0000000000c9'), '-'));
+
 -- ======================================================================== H. pending_versions (LOG-21 / GB-F-037)
 select r.verdict(exists (select 1 from public.pending_versions() p join public.publication_version v on v.id = p.version_id
                          where v.cycle_id = '00000000-0000-0000-0000-0000000000c1'), 'LOG-21', 'pending_versions omits the withdrawn/reinstated C1');
