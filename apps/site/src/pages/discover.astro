@@ -80,7 +80,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           <div class="card empty"><h3>There are no open listings right now.</h3>
             <p>We only list opportunities an editor has checked against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear about new ones.</p></div>
         )}
-        <div id="results" class="opp-grid" aria-labelledby="results-h">{all.map((d) => <Card doc={d} now={now} />)}</div>
+        <div id="results" class="opp-grid" role="region" aria-labelledby="results-h">{all.map((d) => <Card doc={d} now={now} />)}</div>
       </div>
     </div>
   </form>

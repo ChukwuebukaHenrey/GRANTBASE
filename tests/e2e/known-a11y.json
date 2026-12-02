@@ -1,3 +1,1 @@
-{
-  "discover-empty": { "id": "QA-21", "why": "axe aria-prohibited-attr (serious, WCAG 4.1.2): <div id=\"results\" aria-labelledby=\"results-h\"> has no role, so aria-labelledby is not allowed on it; flagged when the results list is empty" }
-}
+{}
