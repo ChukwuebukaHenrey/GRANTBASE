@@ -79,7 +79,7 @@ import Base from '../../layouts/Base.astro';
     if (!me) { $('#gate').innerHTML = '<p>This page is for Grantbase editors. <a href="/account?next=/admin">Sign in</a> with your staff email.</p>'; throw new Error('not staff'); }
     $('#gate').hidden = true; $('#app').hidden = false;
     const isAdmin = me.role === 'admin';
-    let current: { programme_id?: string; cycle_id?: string } = {};
+    let current: { programme_id?: string; cycle_id?: string; risk_score?: number } = {};
     const msg = (t: string, bad = false) => { const m = $('#ed-msg'); m.textContent = t; m.style.color = bad ? 'var(--color-danger)' : ''; };
 
     // reference data
@@ -130,11 +130,13 @@ import Base from '../../layouts/Base.astro';
       const cycle = { programme_id: p.data.id, label: field('label').value, deadline_at: lagosToUtc(field('deadline_local').value), rolling: field('rolling').checked,
         benefit: field('benefit').value || null, funding_level: field('funding_level').value, fee_required: field('fee_required').checked, fee_note: field('fee_note').value || null,
         levels: csv('levels'), eligible_states: csv('eligible_states').map((s) => s.toUpperCase()), official_url: field('official_url').value, apply_url: field('apply_url').value || null,
-        risk_score: r.score };
+        // LOG-14: a reviewer's source box is usually empty, so their preview score is lower than the saved one. Editors can
+        // only raise a score (GB033), so keep the higher of the two; an admin's preview is sent as is.
+        risk_score: isAdmin ? r.score : Math.max(r.score, current.risk_score ?? 0) };
       const c = current.cycle_id ? await supabase.from('cycle').update(cycle).eq('id', current.cycle_id).select('id').single()
                                  : await supabase.from('cycle').insert(cycle).select('id').single();
       if (c.error) { msg(friendlyDbError(c.error.message), true); return false; }
-      current.cycle_id = c.data.id;
+      current.cycle_id = c.data.id; current.risk_score = cycle.risk_score;
       await supabase.from('cycle_evidence').delete().eq('cycle_id', c.data.id);
       const ev = [...document.querySelectorAll<HTMLElement>('#evidence .ev')].map((row) => ({ cycle_id: c.data.id,
         field: (row.querySelector('[name=ev_field]') as HTMLSelectElement).value, url: (row.querySelector('[name=ev_url]') as HTMLInputElement).value,
@@ -212,7 +214,7 @@ import Base from '../../layouts/Base.astro';
       const { data: c } = await supabase.from('cycle').select('*, programme:programme_id(*)').eq('id', id).single();
       const { data: ev } = await supabase.from('cycle_evidence').select('field,url,quote').eq('cycle_id', id).order('id');
       if (!c) return;
-      current = { programme_id: c.programme_id, cycle_id: c.id }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
+      current = { programme_id: c.programme_id, cycle_id: c.id, risk_score: c.risk_score ?? 0 }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
       for (const [k, v] of Object.entries({ ...c.programme, ...c })) { const el = f.elements.namedItem(k) as HTMLInputElement | null;
         if (!el || k === 'disciplines') continue; if (el.type === 'checkbox') el.checked = !!v; else if (Array.isArray(v)) el.value = v.join(','); else if (v != null) el.value = String(v); }
       for (const o of $<HTMLSelectElement>('#disc').options) o.selected = c.programme.disciplines.includes(o.value);

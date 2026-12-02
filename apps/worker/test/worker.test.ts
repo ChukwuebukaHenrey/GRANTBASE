@@ -146,6 +146,14 @@ test('W-16 /go: prefetch is filtered; placement id is only sent to go_resolve wh
   await handle(req(`/go/${CY}?p=abc`), env, { db });
   assert.ok(!('p_placement' in calls[2][1]));
 });
+test('W-16b /go: an oversized or malformed click token is not passed on (SEC-16)', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ go_resolve: goRow({}) }, calls);
+  await handle(req(`/go/${CY}?t=${'A'.repeat(5000)}`), env, { db });
+  await handle(req(`/go/${CY}?t=${encodeURIComponent('<script>')}`), env, { db });
+  await handle(req(`/go/${CY}?t=Ab_9-xYz`), env, { db });
+  assert.equal(calls[0][1].p_token, null); assert.equal(calls[1][1].p_token, null); assert.equal(calls[2][1].p_token, 'Ab_9-xYz');
+});
 
 // ---------------------------------------------------------------------------------------------- GB-F-028
 test('W-17 logs never contain tokens, keys, IPs or emails (SEC-13)', async () => {
