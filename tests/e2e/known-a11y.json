@@ -1,4 +1,3 @@
 {
-  "account-signed-in@mobile-360": { "id": "QA-16", "why": "axe target-size (WCAG 2.2 AA 2.5.8, serious): profile 'Citizenship' text input is 21px tall" },
-  "account-signed-in@small-320": { "id": "QA-16", "why": "axe target-size (WCAG 2.2 AA 2.5.8, serious): profile 'Citizenship' text input is 21px tall" }
+  "discover-empty": { "id": "QA-21", "why": "axe aria-prohibited-attr (serious, WCAG 4.1.2): <div id=\"results\" aria-labelledby=\"results-h\"> has no role, so aria-labelledby is not allowed on it; flagged when the results list is empty" }
 }
