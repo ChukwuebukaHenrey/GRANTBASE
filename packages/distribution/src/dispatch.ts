@@ -1,6 +1,7 @@
 // Dispatcher core: claims outbox rows in Postgres (atomic, SKIP LOCKED), renders, sends, completes.
-// Delivery is at-most-once once a row is claimed: a row whose completion is lost is dead-lettered as "delivery unknown"
-// by outbox_recover_stuck(), never re-sent automatically (docs/07 rule 6).
+// No duplicates once the provider has the message: handoff() (outbox_handoff) marks a row as handed over right before
+// the provider call; a handed row whose completion is lost is dead-lettered as "delivery unknown" by
+// outbox_recover_stuck(), never re-sent. A claimed row that was never handed over is safely re-queued (docs/07 rule 6).
 // Runs inside a Supabase Edge Function on a 5-minute pg_cron schedule (supabase/functions/dispatcher).
 // All dependencies are injected so the loop is testable without network access.
 import { render, marketingCompliant } from './index.ts';
@@ -16,7 +17,8 @@ export interface DispatchDeps {
   complete(id: number, ok: boolean, error?: string): Promise<string>;
   skip(id: number, reason: string): Promise<void>;
   /** outbox_handoff: called right before the provider call; false = the row was cancelled meanwhile (account deleted,
-   *  consent withdrawn, unsubscribed), so it must not be sent. Optional only until the Edge Function wires it. */
+   *  consent withdrawn, unsubscribed), so it must not be sent. Without it, cancellations after the claim are not seen
+   *  and a crash after sending re-sends (at-least-once); supabase/functions/dispatcher wires it. */
   handoff?(id: number): Promise<boolean>;
   renderEmail(row: OutboxRow): Promise<Rendered>;
   sendEmail(to: string, msg: Rendered): Promise<SendResult>;

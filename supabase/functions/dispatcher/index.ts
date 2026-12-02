@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
       ((await rpc('outbox_claim', { p_channel: channel, p_remaining: remaining, p_reserve: reserve, p_limit: limit })) ?? []) as OutboxRow[],
     complete: async (id, ok, err) => (await rpc('outbox_complete', { p_id: id, p_ok: ok, p_error: err ?? null })) as string,
     skip: async (id, reason) => { await rpc('outbox_skip', { p_id: id, p_reason: reason }); },
+    handoff: async (id) => (await rpc('outbox_handoff', { p_id: id })) === true,
     renderEmail: (row) => buildEmail(row, { origin, unsubscribeSecret: Deno.env.get('UNSUBSCRIBE_SECRET')!, loadCycle }),
     sendEmail: brevoSender(Deno.env.get('BREVO_API_KEY')!, { email: Deno.env.get('MAIL_FROM') ?? 'hello@mail.grantbase.ng', name: 'Grantbase' }),
     triggerBuild: async (reason) => {
