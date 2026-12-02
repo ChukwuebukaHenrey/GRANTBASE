@@ -62,7 +62,8 @@ create or replace function app.url_exact(u text) returns text language sql immut
 -- trailing slashes ignored); query and fragment removed. https://X.org/a/?ref=1#y and https://www.x.org/a are the same link.
 create or replace function app.link_key(u text) returns text language sql immutable as $$
   select case when app.browser_host(u) is null then null
-              else app.site_host(app.browser_host(u)) || app.url_path(u) end $$;
+              else app.site_host(app.browser_host(u))
+                   || rtrim(lower(coalesce(substring(replace(u, '\', '/') from '^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)'), '')), '/') end $$;
 
 -- Organisation domain and subdomain allowlist (SEC-44). The domain may not be a public suffix or a shared hosting site, even for
 -- an admin (GB060); the allowlist is admin-only and may hold only proper, non-shared subdomains of the domain (GB061).
@@ -475,6 +476,36 @@ create or replace function public.go_resolve(p_cycle uuid, p_token text, p_ip_ha
                                              p_is_head boolean, p_channel text, p_placement bigint) returns jsonb
 language sql security definer set search_path = public, pg_temp as $$
   select public.go_resolve(p_cycle, p_token, p_ip_hash, p_ua_class, p_is_head, p_channel, p_placement, null::text) $$;
+
+-- ================================================================ 7b. genuine links with raw spaces (SEC-32)
+-- 0007 refuses a raw space anywhere in a link (GB042), which also refused genuine official pages whose path or query contains one.
+-- Editors' links are now tidied first (surrounding spaces trimmed, inner spaces percent-encoded, as a browser does); a space in the
+-- HOST still fails (the encoded host is not canonical). Everything else is as strict as before. Unicode hosts (IDN) must still be
+-- entered as punycode: the admin console should convert them with packages/platform canonicalLink (GB-F-054).
+create or replace function app.guard_links() returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare bad text;
+begin
+  if app.trusted_writer() then return new; end if;
+  if tg_table_name = 'cycle' then
+    new.official_url := replace(btrim(new.official_url), ' ', '%20');
+    new.apply_url := replace(btrim(new.apply_url), ' ', '%20');
+    if not app.valid_https_url(new.official_url) then bad := new.official_url;
+    elsif new.apply_url is not null and not app.valid_https_url(new.apply_url) then bad := new.apply_url;
+    else select x into bad from unnest(new.allowed_domains) x where not app.valid_host(x) limit 1;
+    end if;
+  elsif tg_table_name = 'cycle_evidence' then
+    new.url := replace(btrim(new.url), ' ', '%20');
+    if not app.valid_https_url(new.url) then bad := new.url; end if;
+  elsif tg_table_name = 'programme' then
+    new.official_home_url := replace(btrim(new.official_home_url), ' ', '%20');
+    if not app.valid_https_url(new.official_home_url) then bad := new.official_home_url; end if;
+  end if;
+  if bad is not null then
+    raise exception 'GB042 % is not a plain https link (lowercase host, no port, user name, backslash, spaces or trailing dot)', left(bad, 200)
+      using errcode = '23514';
+  end if;
+  return new;
+end $$;
 
 -- ================================================================ 9. duplicate detection keeps matching an organisation's subdomains
 -- host_allowed is now a TRUST test (exact domain only). Duplicate detection is a hint for editors, not a trust decision: a submission

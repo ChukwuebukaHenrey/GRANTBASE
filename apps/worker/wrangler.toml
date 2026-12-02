@@ -27,6 +27,13 @@ name = "RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 10, period = 60 }
 
+# Per-address limit on /go CLICK LOGGING (SEC-47). A request over the limit is still resolved and redirected; only the click row is skipped
+# (the database counts it as 'rate_limited'). Not used for security decisions. Check the binding syntax against the current docs before first deploy.
+[[ratelimits]]
+name = "GO_RATE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
+
 # Cloudflare's automatic invocation logs record full request URLs, which carry bearer tokens (/u, /cal, /confirm?token=, ?key=): off.
 # The Worker emits its own redacted log line per request (method, route label, status). SEC-13.
 [observability]

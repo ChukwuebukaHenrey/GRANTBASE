@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomToken, sha256Hex, ipHash, provenanceRef, classifyUserAgent, classifyRequest, decideRedirect, safeTarget, normaliseHost } from '../src/index.ts';
+import { randomToken, sha256Hex, ipHash, provenanceRef, classifyUserAgent, classifyRequest, decideRedirect, safeTarget, normaliseHost, ipKeys, placementSig, verifyPlacement, canonicalLink } from '../src/index.ts';
 
 test('tokens are 22-char base64url and unique', () => {
   const s = new Set(Array.from({ length: 2000 }, randomToken));
@@ -73,7 +73,7 @@ const ORG = { orgDomain: 'example.org', allowedHosts: ['forms.partner.com'] };
 test('GB-F-011 safeTarget table: only canonical https URLs on the approved host pass', () => {
   const pass: Array<[string, string]> = [
     ['https://example.org/apply', 'example.org'],
-    ['https://apply.example.org/f?x=1#y', 'apply.example.org'],
+    ['https://www.example.org/f?x=1#y', 'www.example.org'],      // the www. twin of the domain is trusted
     ['https://EXAMPLE.ORG/Apply', 'example.org'],             // uppercase host is normalised, not refused
     ['https://forms.partner.com/x', 'forms.partner.com'],     // explicitly allowed host
   ];
@@ -95,6 +95,7 @@ test('GB-F-011 safeTarget table: only canonical https URLs on the approved host 
     'https://example.org /x',
     'http://example.org/',                                    // not https
     'javascript:alert(1)', 'data:text/html,<script>1</script>', 'JAVASCRIPT:alert(1)', 'ftp://example.org/', '//example.org/', 'example.org',
+    'https://apply.example.org/f', 'https://anything.example.org/',   // SEC-44: other subdomains are trusted only when listed in allowedHosts
     'https://notexample.org/', 'https://example.org.evil.example/', 'https://evil.example/?u=example.org',
     'https://xn--exmple-cua.org/',                            // punycode of a different (homograph) domain
     'https://exämple.org/',                                   // unicode IDN: parser rewrites it, so refuse as non-canonical
@@ -108,7 +109,7 @@ test('GB-F-011 safeTarget: punycode hosts match only when approved as punycode; 
   assert.ok(safeTarget('https://www.xn--exmple-cua.org/a', { orgDomain: 'XN--EXMPLE-CUA.ORG.' }).ok);   // approval normalised: case, trailing dot
   assert.equal(safeTarget('https://example.org/', {}).ok, false);
   assert.equal(safeTarget('https://example.org/', { orgDomain: null, allowedHosts: [] }).ok, false);
-  assert.equal(safeTarget('https://example.org/', { orgDomain: 'org' }).ok, true);   // approval is whatever the DB says; the DB owns the domain list
+  assert.equal(safeTarget('https://example.org/', { orgDomain: 'org' }).ok, false);   // SEC-44: only the exact domain, not subdomains of whatever the DB says
   assert.equal(safeTarget('https://a.example.org/', { allowedHosts: ['example.org'] }).ok, false);   // allowed hosts are exact, not suffix
   assert.equal(normaliseHost('Example.ORG.'), 'example.org'); assert.equal(normaliseHost('ex ample.org'), null); assert.equal(normaliseHost('a/b'), null);
 });
@@ -132,4 +133,41 @@ test('GB-F-011 decideRedirect never redirects or shows a link for an unsafe or u
     assert.equal(decideRedirect({ ...base, riskScore: 30, publishedHoursAgo: 1, url, approved: { orgDomain: 'example.org' } }).action, 'blocked', String(url));
   }
   assert.equal(decideRedirect({ ...base, url: 'https://example.org/a' }).action, 'blocked');   // no approved host from the DB: fail closed
+});
+
+test('SEC-44 safeTarget: a listed subdomain passes, an unlisted sibling and a shared host do not', () => {
+  assert.ok(safeTarget('https://apply.example.org/f', { orgDomain: 'example.org', allowedHosts: ['apply.example.org'] }).ok);
+  assert.equal(safeTarget('https://other.example.org/f', { orgDomain: 'example.org', allowedHosts: ['apply.example.org'] }).ok, false);
+  assert.equal(safeTarget('https://docs.google.com/forms/d/e/x/viewform', { orgDomain: 'google.com' }).ok, false);
+  assert.ok(safeTarget('https://docs.google.com/forms/d/e/x/viewform', { orgDomain: 'google.com', allowedHosts: ['docs.google.com'] }).ok);   // the DB lists the host only for an admin-approved exact link
+});
+test('SEC-47 ipKeys: IPv6 addresses in one /64 are one source, a /48 is one network; IPv4 source is the address, network the /24', () => {
+  assert.equal(ipKeys('2001:db8:1:2:aaaa:bbbb:cccc:dddd').src, ipKeys('2001:DB8:1:2::1').src);
+  assert.notEqual(ipKeys('2001:db8:1:2::1').src, ipKeys('2001:db8:1:3::1').src);
+  assert.equal(ipKeys('2001:db8:1:2::1').net, ipKeys('2001:db8:1:ffff::9').net);
+  assert.notEqual(ipKeys('2001:db8:1::1').net, ipKeys('2001:db8:2::1').net);
+  assert.equal(ipKeys('102.89.1.7').src, '102.89.1.7'); assert.equal(ipKeys('102.89.1.7').net, ipKeys('102.89.1.200').net);
+  assert.notEqual(ipKeys('102.89.1.7').net, ipKeys('102.89.2.7').net);
+  assert.equal(ipKeys('::ffff:102.89.1.7').src, '102.89.1.7');
+  assert.equal(ipKeys('not-an-ip').net, 'raw');
+});
+test('SEC-48 placement ids are accepted only with a valid signature for that cycle', async () => {
+  const cy = '00000000-0000-0000-0000-0000000000c1', other = '00000000-0000-0000-0000-0000000000c2';
+  const sig = await placementSig('s3cret', cy, 17);
+  assert.equal(await verifyPlacement('s3cret', cy, `17.${sig}`), 17);
+  assert.equal(await verifyPlacement('s3cret', cy, '17'), null);                    // unsigned
+  assert.equal(await verifyPlacement('s3cret', cy, `18.${sig}`), null);             // another placement
+  assert.equal(await verifyPlacement('s3cret', other, `17.${sig}`), null);          // another cycle
+  assert.equal(await verifyPlacement('other', cy, `17.${sig}`), null);              // wrong key
+  assert.equal(await verifyPlacement(undefined, cy, `17.${sig}`), null);            // no secret configured: nothing is attributed
+  assert.equal(await verifyPlacement('s3cret', cy, `17.${sig.slice(0, 15)}A`), null);
+  assert.equal(await verifyPlacement('s3cret', cy, null), null);
+});
+test('GB-F-054 canonicalLink accepts genuine links and keeps everything else fail-closed', () => {
+  assert.equal(canonicalLink('https://example.org/my form/apply now?x=a b'), 'https://example.org/my%20form/apply%20now?x=a%20b');
+  assert.equal(canonicalLink(' https://example.org/a '), 'https://example.org/a');
+  assert.equal(canonicalLink('https://bücher.example/pay'), 'https://xn--bcher-kva.example/pay');
+  for (const bad of ['http://example.org/', 'https://example.org:8443/', 'https://u@example.org/', 'https://example.org\\@evil.example/', 'https://127.0.0.1/', 'https://localhost/',
+    'https://exa mple.org/', 'https://example.org%2e/', 'javascript:alert(1)', 'https://example.org/a\tb', null, 42])
+    assert.equal(canonicalLink(bad), null, String(bad));
 });

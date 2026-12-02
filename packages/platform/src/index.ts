@@ -25,6 +25,55 @@ export async function ipHash(ip: string, dailySecret: string, isoDate: string): 
   return b64url((await hmac(dailySecret + ':' + isoDate, ip)).slice(0, 12));
 }
 
+/** The parts of a client address the click ledger keys on, before hashing: `src` is the address (IPv6: its /64, because one
+ *  subscriber holds a whole /64 and can rotate inside it), `net` is the wider network (IPv4 /24, IPv6 /48). SEC-47. */
+export function ipKeys(ip: string): { src: string; net: string } {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (v4) return { src: ip, net: `v4/24:${v4[1]}.${v4[2]}.${v4[3]}` };
+  if (ip.includes(':')) {
+    const v4tail = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);          // ::ffff:1.2.3.4 style: treat as the IPv4 address
+    if (v4tail && /^::ffff:$/i.test(v4tail[1])) return ipKeys(v4tail[2]);
+    const [head, tail = ''] = ip.toLowerCase().split('::');
+    const h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+    const groups = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+    if (groups.length === 8 && groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) {
+      const g = groups.map((x) => x.padStart(4, '0'));
+      return { src: `v6/64:${g.slice(0, 4).join(':')}`, net: `v6/48:${g.slice(0, 3).join(':')}` };
+    }
+  }
+  return { src: `raw:${ip.slice(0, 64)}`, net: 'raw' };
+}
+
+/** Signature that binds a sponsor placement id to its cycle (SEC-48). Sponsored links carry `?p=<id>.<sig>`; the Worker attributes
+ *  clicks to a placement only when the signature verifies. */
+export async function placementSig(secret: string, cycleId: string, placementId: number | string): Promise<string> {
+  return b64url((await hmac(secret, `placement:${cycleId.toLowerCase()}:${placementId}`)).slice(0, 12));
+}
+/** Parses and verifies a `p` query value. Returns the placement id, or null for anything unsigned, malformed or forged. */
+export async function verifyPlacement(secret: string | undefined, cycleId: string, p: string | null): Promise<number | null> {
+  const m = /^([0-9]{1,12})\.([A-Za-z0-9_-]{16})$/.exec(p ?? '');
+  if (!m || !secret) return null;
+  const want = await placementSig(secret, cycleId, m[1]);
+  let diff = want.length ^ m[2].length;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ (m[2].charCodeAt(i) || 0);
+  return diff === 0 ? Number(m[1]) : null;
+}
+
+/** For links typed by editors (SEC-32): percent-encodes raw spaces in the path and query and converts a Unicode host to punycode, so a
+ *  genuine official link passes the plain-https rules. Everything else stays strict: returns null (refuse) for non-https, userinfo, a
+ *  port, backslashes, control characters, IP literals, and hosts that are not plain names after conversion. */
+export function canonicalLink(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const t = raw.trim();
+  if (!/^https:\/\//i.test(t) || /[\\\u0000-\u0008\u000a-\u001f\u007f-\u009f]/.test(t) || t.includes('\t')) return null;
+  const m = /^https:\/\/([^/?#]*)(.*)$/is.exec(t);
+  if (!m || m[1].includes('@') || m[1].includes(':') || m[1].includes('%') || m[1].includes(' ')) return null;
+  let u: URL;
+  try { u = new URL('https://' + m[1] + m[2].replace(/ /g, '%20')); } catch { return null; }
+  if (u.username || u.password || u.port !== '' || normaliseHost(u.hostname) !== u.hostname || !u.hostname.includes('.') || /^[0-9.]+$/.test(u.hostname)) return null;
+  return u.href.length > 2000 ? null : u.href;
+}
+
 /** Provenance ID for API clients (ADR-16): lets a republished dataset be attributed to a key without fake records. */
 export async function provenanceRef(clientId: string, cycleId: string, secret: string): Promise<string> {
   return 'gb_' + b64url((await hmac(secret, clientId + ':' + cycleId)).slice(0, 9));
@@ -73,9 +122,10 @@ export function classifyRequest(ua: string | null | undefined, headers?: { get(n
 
 // ---------------------------------------------------------------- redirect target safety (GB-F-011, SEC-02)
 export interface ApprovedHosts {
-  /** The organisation's own domain: the target host may equal it or be a subdomain of it. */
+  /** The organisation's own domain: the target host may equal it or its www. twin. Other subdomains are NOT trusted (SEC-44). */
   orgDomain?: string | null;
-  /** Hosts explicitly allowed on the cycle (exact match only). */
+  /** Hosts explicitly trusted for this listing (exact match only): the organisation's admin-listed subdomains and the host of an
+   *  admin-approved link. Returned by go_resolve as allowed_domains. */
   allowedHosts?: readonly string[] | null;
 }
 export type SafeTarget = { ok: true; href: string; host: string } | { ok: false; reason: string };
@@ -91,7 +141,8 @@ export function normaliseHost(h: unknown): string | null {
  * Independent re-check of a redirect target, using the WHATWG URL parser that browsers use (not the database's regex).
  * Refuses unless: scheme https, no userinfo, no port, no backslash/whitespace/control characters, no percent-escapes or
  * trailing dot in the host, the parsed host equals the host as written (no parser differential, no IDN rewriting),
- * and that host is the approved organisation domain, a subdomain of it, or an explicitly allowed host.
+ * and that host is the approved organisation domain (or its www. twin) or an explicitly allowed host. A subdomain of the domain is
+ * trusted only when it is in allowedHosts (SEC-44).
  */
 export function safeTarget(raw: unknown, approved: ApprovedHosts): SafeTarget {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return { ok: false, reason: 'missing or oversized url' };
@@ -113,7 +164,7 @@ export function safeTarget(raw: unknown, approved: ApprovedHosts): SafeTarget {
   if (normaliseHost(host) !== host) return { ok: false, reason: 'host is not a plain ascii hostname' };
   const org = normaliseHost(approved.orgDomain ?? null);
   const allowed = (approved.allowedHosts ?? []).map(normaliseHost).filter((h): h is string => h !== null);
-  const ok = (org !== null && (host === org || host.endsWith('.' + org))) || allowed.includes(host);
+  const ok = (org !== null && (host === org || host === 'www.' + org || 'www.' + host === org)) || allowed.includes(host);
   if (!ok) return { ok: false, reason: 'host is not the approved host' };
   return { ok: true, href: u.href, host };
 }

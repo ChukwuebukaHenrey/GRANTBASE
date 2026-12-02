@@ -30,3 +30,4 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/30_explain.sql
 echo "== sources, re-check queue, duplicate candidates"
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/40_sources.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/50_integrity.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/70_prelaunch.sql
