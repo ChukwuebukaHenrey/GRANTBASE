@@ -39,3 +39,19 @@ Re-run by the orchestrator on the integration branch:
 | `node --test audit/repro/logic/*.test.ts` | 39 tests: 8 pass / 31 fail — reproduces G2 (expected until remediation) |
 | `npm run test:e2e` (fixture build, Chromium, 3 viewports) | 657 passed, 99 skipped (by design), 0 unexpected failures; known deviations marked `known('QA-nn')` |
 Event: all wave-2 agents stopped on the account's 5-hour API limit (~18:xx UTC); resumed 20:08 UTC. R1/R2 had not yet written files to disk; R3/R4 had uncommitted changes; C2 had committed display helpers (c74c916).
+
+## §3 Integration checkpoint 3 — R3, R4, C2 merged (2 Dec 2026, ~01:30 UTC)
+Re-run by the orchestrator on the integration branch:
+| Command | Result |
+|---|---|
+| `npm ci` / `npm audit` | 0 vulnerabilities (after ws override, GB-F-043) |
+| `npm test` | 159 pass, 0 fail |
+| `npm run typecheck` | exit 0 |
+| `python3 scripts/check-openapi.py` | ok: 8 RPCs found in SQL, 20 paths, 24 operations |
+| `npm run check -w @grantbase/site` | 0 errors, 0 warnings |
+| `npm run build -w @grantbase/site` | 14 pages (empty catalogue) |
+| `wrangler deploy --dry-run` (prod + staging) | 26.41 KiB |
+| `node --test audit/repro/logic/eligibility.repro.test.ts` (after R3) | 23/24 pass; LOG-08 open |
+| `npm run test:e2e` (fixture build, 3 viewports, 20.4 min) | 350 passed, 99 skipped; the other 307 of 756 failed or did not run (exact split not captured). Expected: H1's specs still target /browse, old selectors and old copy; C2 listed every change. Re-pointing the suite (H1) has not been done because the QA agent was stopped. Not yet evidence of correct or incorrect behaviour of the new pages. |
+| `TEST_DB=gb_r1_orch db-test.sh` on fix/R1-publishing-integrity (not merged) | exit 0, 154 assertions with 0007 applied |
+| security repros on fix/R1-publishing-integrity | secure: SEC-01, 02, 03, 20, 21, 22; still vulnerable: SEC-04, 06, 09, 12 (R2 scope), SEC-10 calendar + save repoint, SEC-16 burst; sec07 script aborts at GB040 (the fix) so its later checks did not run |
