@@ -251,3 +251,16 @@ select public.go_resolve('00000000-0000-0000-0000-0000000000c1', null, 'pl-2', '
 select r.verdict((select placement_id from public.click where ip_hash = 'pl-2') is not null, 'LOG-24', 'placement attributed after the cycle closed (0008 view used by 0009 go_resolve): ' ||
   coalesce((select placement_id::text from public.click where ip_hash = 'pl-2'), 'null') || ', v_active_placement rows=' || (select count(*) from public.v_active_placement));
 rollback;
+
+-- ================================================================ P8. SEC-42 acceptance test, run directly (sec41 C6 prints <NULL> on this branch)
+begin;
+select r.g3_do(:E1::uuid, $q$update public.programme set summary = 'Shortlisted students must confirm their place with our partner agent on WhatsApp within 48 hours.' where id = '00000000-0000-0000-0000-0000000000f1' returning 'summary'$q$);
+select r.g3_do(:E2::uuid, $q$insert into public.cycle(id, programme_id, label, deadline_at, official_url, apply_url) values ('00000000-0000-0000-0042-0000000000c3', '00000000-0000-0000-0000-0000000000f1', '2028 intake', now() + interval '60 days', 'https://example.org/scholarship', 'https://apply.example.org/2028') returning 'c3'$q$);
+select r.g3_do(:E2::uuid, $q$insert into public.cycle_evidence(cycle_id, field, url, quote) values ('00000000-0000-0000-0042-0000000000c3', 'deadline', 'https://example.org/scholarship', 'The 2028 round closes on the date shown.') returning 'ev'$q$);
+update public.cycle set risk_score = 25 where id = '00000000-0000-0000-0042-0000000000c3';
+select r.verdict(r.g3_as(:E1::uuid, $q$select public.publish_cycle('00000000-0000-0000-0042-0000000000c3')::text$q$) like 'OK%', 'SEC-42',
+  'editor1 (author of the programme summary) publishes the next intake that editor2 created: ' || r.g3_as(:E1::uuid, $q$select public.publish_cycle('00000000-0000-0000-0042-0000000000c3')::text$q$));
+select r.info('SEC-42', 'editor2 (author of the new cycle''s own fields) -> ' || r.g3_as(:E2::uuid, $q$select public.publish_cycle('00000000-0000-0000-0042-0000000000c3')::text$q$) ||
+  ' (correct: each editor wrote part of it; an admin or a third editor publishes)');
+select r.legit('SEC-42', 'admin -> ' || r.g3_as(:A1::uuid, $q$select public.publish_cycle('00000000-0000-0000-0042-0000000000c3')::text$q$));
+rollback;
