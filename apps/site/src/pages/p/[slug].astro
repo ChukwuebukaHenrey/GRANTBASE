@@ -84,7 +84,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
   <section class="evidence" aria-labelledby="ev-h" data-pagefind-ignore>
     <h2 id="ev-h">Where this information comes from</h2>
     {evidence.length ? <ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
-        <p class="muted">{host(e.url) && <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>}{e.retrieved_at && `, checked ${shortDate(e.retrieved_at)}`}</p></li>)}</ul>
+        <p class="muted">{host(e.url) && <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul>
       : <p class="muted">No quotes recorded.</p>}
     <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
   </section>
@@ -171,7 +171,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
 
 <style>
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); }
-  .crumbs a { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+  .crumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); }
   .closed-banner { background: var(--clay); border: 0; margin: var(--space-2) 0 var(--space-4); }
   .closed-banner a { color: var(--ink); }
   .detail-head { background: var(--white); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); }
