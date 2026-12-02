@@ -30,3 +30,6 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/30_explain.sql
 echo "== sources, re-check queue, duplicate candidates"
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/40_sources.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/50_integrity.sql
+
+echo "== lifecycle, notifications and privacy (0008)"
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/60_lifecycle.sql
