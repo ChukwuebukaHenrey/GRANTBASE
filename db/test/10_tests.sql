@@ -263,7 +263,8 @@ select t.ok(public.build_weekly_digest(now(), 1) = 0, 'T17c digest is idempotent
 select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ->> 'page_url') like 'https://%/p/example-undergrad-scholarship', 'T17d email context exposes public fields and links');
 select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ? 'risk_score') = false, 'T17e email context does not leak internal fields');
 reset role;
-select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
+-- c1 still carries the T10 'reports:' block, so only an admin may republish it (GB-F-010 / LOG-02; was an editor before 0007)
+select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000a1');
 select public.publish_cycle('00000000-0000-0000-0000-0000000000c1');
 reset role;
 select t.as_user('service_role', null);

@@ -23,6 +23,12 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB037: { who: 'staff', message: 'This evidence link is from an aggregator or another secondary source. Quote the organiser\'s official page instead: aggregators are leads, not evidence.' },
   GB038: { who: 'staff', message: 'That source, submission or cycle no longer exists. Refresh the page.' },
   GB039: { who: 'staff', message: 'Pick one submission or one cycle to check for duplicates.' },
+  GB040: { who: 'staff', message: 'Only an admin can set or change an organisation\'s official website. Ask an admin to check it and add it.' },
+  GB041: { who: 'staff', message: 'A rule is marked verified only when a second editor, signed in as themselves, checks the rule exactly as written. Ask a colleague to verify it.' },
+  GB042: { who: 'staff', message: 'Use a plain https link: lowercase website name, no port, no user name, no backslash, no spaces and no dot at the end. Copy it again from the official page.' },
+  GB043: { who: 'staff', message: 'Only an admin can change a source\'s address, type or "primary" setting.' },
+  GB044: { who: 'staff', message: 'That address is a shared ending used by many unrelated sites (like edu.ng). Register the organisation\'s own website instead.' },
+  GB045: { who: 'staff', message: 'Published versions are created only by the Publish button and can\'t be edited.' },
 };
 
 /** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */

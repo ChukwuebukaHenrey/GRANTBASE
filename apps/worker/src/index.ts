@@ -132,7 +132,9 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
     const cycleId = go[1];
     if (!UUID.test(cycleId)) return html(404, pages.notFound());
     const ua = classifyRequest(req.headers.get('User-Agent'), req.headers);
-    const token = url.searchParams.get('t');
+    // SEC-16: a click token is short base64url or nothing (go_resolve applies the same rule; an 8,000-character token is dropped)
+    const rawToken = url.searchParams.get('t');
+    const token = rawToken !== null && /^[A-Za-z0-9_-]{1,64}$/.test(rawToken) ? rawToken : null;
     const channel = (url.searchParams.get('s') ?? 'web').slice(0, 20);
     // optional sponsor placement id (?p=): sent to go_resolve only when present, so the RPC call shape is unchanged for ordinary links
     const placement = /^[0-9]{1,12}$/.test(url.searchParams.get('p') ?? '') ? Number(url.searchParams.get('p')) : null;

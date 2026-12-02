@@ -1,6 +1,6 @@
 # 02 · Database
 
-Source of truth: `db/migrations/0001…0005`. This page explains them; if the two disagree, the migrations win and this page is a bug.
+Source of truth: `db/migrations/0001…0007`. This page explains them; if the two disagree, the migrations win and this page is a bug.
 
 ## Migration policy
 
@@ -14,7 +14,7 @@ Source of truth: `db/migrations/0001…0005`. This page explains them; if the tw
 
 1. **Programme vs cycle.** A programme (`/p/{slug}`) is stable across years; a cycle is one intake with its own deadline and rules. Reminders and saves attach to cycles.
 2. **Approved snapshots.** Editors edit rows freely. Nothing reaches the public until `publish_cycle` writes a `publication_version` with a frozen JSON snapshot and its SHA-256. The public view, the `/go` redirect target and the emails all read the snapshot, so an unpublished edit cannot leak or redirect anyone (T04d, T19).
-3. **Status changes only through functions.** A trigger (`guard_cycle_status`) refuses `published`/`withdrawn`/`quarantined` unless set inside `publish_cycle`/`withdraw_cycle`/`submit_report` (T03).
+3. **Status changes only through functions.** A transition table (`app.cycle_transition_ok`, enforced by the `cycle_guard` trigger on INSERT and UPDATE) is the only way status moves; see [Cycle status machine](#cycle-status-machine) (T03, I01–I08).
 4. **Transactional state lives only in Postgres** (ADR-13). Quotas, outbox, dedupe and blocklists are rows with constraints, never Workers KV.
 5. **Paid placements are a separate model** (ADR-15). No `sponsored` column on cycles; organic queries never join placements.
 
@@ -39,7 +39,8 @@ Source of truth: `db/migrations/0001…0005`. This page explains them; if the tw
 | | `outbox`, `quota_counter` | Message queue with priority P0–P4 and unique dedupe keys; atomic counters |
 | Measurement | `click`, `event` | Outbound clicks (with filter reason) and product events, pseudonymous |
 | Commercial | `enquiry`, `campaign`, `placement`, `payment` | Sales pipeline, paid slots (always labelled "Sponsored"), Paystack records |
-| Audit | `admin_event` | Every insert/update on `cycle` with actor and changed fields |
+| Audit | `admin_event` | Every real change (no-op saves skipped) to `cycle`, `organisation`, `programme`, `cycle_evidence`, `eligibility_spec` and `source`, with actor and changed fields |
+| | `app.content_author` | Internal: who last authored each item of each cycle's snapshot (four-eyes, GB034). Not readable by API roles |
 
 ## Access matrix (generated from the test database)
 
@@ -49,11 +50,11 @@ Source of truth: `db/migrations/0001…0005`. This page explains them; if the tw
 |---|---|---|---|---|
 | discipline, opp_type, study_level, ng_state | on | SELECT | SELECT | taxonomy_read |
 | v_public_cycle, v_active_placement (views) | n/a | SELECT | SELECT | view filters to approved/active rows |
-| save | on | – | SELECT, INSERT, UPDATE, DELETE | self_* (insert only for published cycles) |
+| save | on | – | SELECT, INSERT, UPDATE, DELETE | self_* (insert **and update** only to a public cycle, SEC-10b) |
 | calendar_token, member | on | – | SELECT | self_read |
 | profile | on | – | SELECT, INSERT, UPDATE | self_rw |
 | staff | on | – | SELECT | own row, or admin |
-| organisation, programme, cycle, eligibility_spec | on | – | SELECT, INSERT, UPDATE | staff_rw |
+| organisation, programme, cycle, eligibility_spec | on | – | SELECT, INSERT, UPDATE (cycle: content columns only; `organisation.official_domain`/`verified_*` admin-only, GB040) | staff_rw |
 | cycle_evidence | on | – | + DELETE | staff_rw |
 | report, submission, enquiry | on | – | SELECT | staff_rw |
 | publication_version, edge_blocklist, outbox, click, admin_event | on | – | SELECT | staff_read |
@@ -67,10 +68,34 @@ The two views run with their owner's rights by design (they are the public read 
 
 **Staff (callable by `authenticated`, role checked inside):** `publish_cycle`, `withdraw_cycle`, `reinstate_cycle` (admin), `resolve_report`.
 **Member:** `set_reminder_consent`, `my_settings`, `create_calendar_token`, `delete_me`.
-**Service only:** `go_resolve`, `submit_report`, `submit_listing`, `submit_enquiry`, `subscribe_request`, `subscribe_confirm`, `unsubscribe`, `record_bounce`, `outbox_claim`, `outbox_complete`, `outbox_skip`, `outbox_recover_stuck`, `plan_reminders`, `expire_cycles`, `build_weekly_digest`, `retention_purge`, `consume_quota`, `record_payment`, `track_event`, `calendar_feed`, `email_context`, `pending_versions`, `mark_build`, `mark_version_live`.
-**Internal (`app` schema):** `is_staff`, `is_admin`, `cycle_is_public`, `host_allowed`, `url_host`, `cycle_snapshot`, `structural_risk`, `enqueue_build`, `notify_savers`, `set_status`, `site_origin`, `sha256_hex`.
+**Service only:** `go_resolve` (6- and 7-argument forms), `submit_report`, `submit_listing`, `submit_enquiry`, `subscribe_request`, `subscribe_confirm`, `unsubscribe`, `record_bounce`, `outbox_claim`, `outbox_complete`, `outbox_skip`, `outbox_recover_stuck`, `plan_reminders`, `expire_cycles`, `build_weekly_digest`, `retention_purge`, `consume_quota`, `record_payment`, `track_event`, `calendar_feed`, `email_context`, `pending_versions`, `mark_build`, `mark_version_live`.
+**Internal (`app` schema):** `is_staff`, `is_admin`, `cycle_is_public`, `host_allowed`, `url_host`, `canonical_host`, `browser_host`, `valid_https_url`, `valid_host`, `is_public_suffix`, `cycle_snapshot`, `structural_risk`, `snapshot_risk`, `risk_floor`, `authored_unapproved`, `enqueue_build`, `notify_savers`, `set_status`, `site_origin`, `sha256_hex`, plus the trigger functions.
 
-All `security definer` functions pin `search_path = public, pg_temp`.
+All `security definer` functions pin `search_path = public, pg_temp`, and so do the 0007 invoker trigger functions. Since 0007, EXECUTE is revoked from PUBLIC/anon/authenticated on every `app` function, and from PUBLIC on functions the owner creates later (default privileges). Only these are granted: `is_staff`, `is_admin`, `cycle_is_public` (anon + authenticated, used by policies) and the pure link helpers `all_iso2`, `url_host`, `canonical_host`, `browser_host`, `host_allowed`, `valid_https_url`, `valid_host`, `is_public_suffix`, `site_host`, `title_tokens`, `trusted_writer` (authenticated: used by checks, index expressions and invoker triggers). Test I40a fails if any other function in `public` or `app` becomes executable by anon or authenticated.
+
+**Trusted writer.** Triggers tell the migration owner (inside a SECURITY DEFINER function, or maintenance) from the API roles with `app.trusted_writer()`. API writes are checked; owner writes are trusted, because the owner can disable a trigger anyway.
+
+### Cycle status machine
+
+Enforced by `cycle_guard` (BEFORE INSERT OR UPDATE OF status). Anything not listed is refused with GB010 for every role, the owner included. API roles (the console, the Worker) may only move `draft ↔ in_review`; every other move happens inside a function.
+
+| From → To | How |
+|---|---|
+| (insert) → `draft` | console; inserting any other status is refused (GB010) |
+| `draft` ↔ `in_review` | editor, plain update |
+| `draft`/`in_review`/`closed`/`quarantined` → `published` | `publish_cycle` (quarantined: admin only, GB032); `published` needs a `publication_version` |
+| `published` → `closed` | `expire_cycles` |
+| `draft`/`in_review`/`published`/`closed`/`quarantined` → `withdrawn` | `withdraw_cycle` |
+| `published` → `quarantined` | `submit_report` (2 distinct open reporters) |
+| `withdrawn`/`quarantined` → `in_review` | `reinstate_cycle` (admin) |
+| `closed`/`withdrawn` → `archived` | `expire_cycles` |
+| `archived` → anything; `withdrawn` → `closed`/`draft`/`published` | never |
+
+Public (`v_public_cycle`, `app.cycle_is_public`) = `published`/`closed` **and** at least one approved snapshot.
+
+### Links are canonical (GB042)
+
+API writes to `cycle.official_url`, `cycle.apply_url`, `cycle.allowed_domains`, `cycle_evidence.url` and `programme.official_home_url` must be plain https links: lowercase host of ordinary labels (punycode allowed, Unicode not), no userinfo, port, backslash, whitespace or control character, percent-escape, IP literal or trailing dot, at most 2,000 characters. `publish_cycle` re-checks the links for everyone, admins included. `organisation.official_domain` and source URLs have equivalent check constraints. `app.canonical_host` returns NULL (= not allowed) for anything ambiguous; `app.browser_host` reads a URL the lenient way browsers do and is used only to detect risk and secondary sources.
 
 ### Publishing rules (`publish_cycle`)
 
@@ -80,14 +105,54 @@ All `security definer` functions pin `search_path = public, pg_temp`.
 | Not withdrawn/archived | GB022 | admin via `reinstate_cycle` first |
 | ≥ 1 evidence quote | GB023 | nobody |
 | Deadline set, or rolling | GB024 | nobody |
-| Risk = max(editor score, structural floor) < 40 | GB025 | admin |
+| Risk = max(editor score, server floor) < 40 | GB025 | admin |
 | Fee explained when a fee is charged | GB026 | nobody |
-| Risk 20–39: publisher has not edited it since last publication (four-eyes) | GB034 | admin |
-| Apply link on the organisation's own domain | GB031 | admin |
-| Not quarantined by reports | GB032 | admin |
+| Apply and official links are canonical https links | GB042 | nobody |
+| Apply link on the organisation's own domain | GB031 | admin (the approved host is stored on the version and trusted by `/go`) |
+| Risk 20–39: the publisher authored none of the content being approved (four-eyes) | GB034 | admin |
+| Not quarantined, and no `/go` block | GB032 | admin |
 | Editors may not lower a risk score (trigger) | GB033 | admin |
 
-Structural floor (`app.structural_risk`): fee +50, link off the organisation's domain +25, URL shortener +20. Text-based signals (freemail contact, look-alike names, "processing fee" wording) come from the editor console's `riskScore` and can only push the score up.
+Server floor (`app.risk_floor`), computed at publish from the rows being approved, never from a column the editor controls:
+- structural (`app.snapshot_risk`): fee required, **or fee wording** in the fee note, benefit, summary or any evidence quote (negations such as "no application fee" ignored), +50; link off the organisation's domain +25; URL shortener, judged by where a browser really goes, +20;
+- never below the highest risk score of any other cycle of the same programme, or of any other cycle with the same apply link (a risk-0 clone inherits the original's score).
+
+Text signals from the console's `riskScore` (freemail contact, look-alike names) can only push the score up. For editors the console keeps the higher of the saved and the previewed score.
+
+**Four-eyes against the snapshot (GB034).** Every scalar field and every evidence quote of the snapshot has an author in `app.content_author`: the last person who changed the value (cycle, programme, organisation or eligibility rule) or who first added the quote; removing a quote is recorded too. For risk 20–39 a non-admin may publish only if they authored none of the items that differ from the last approved snapshot (all items, for a first publication) and removed none. A console save that changes nothing (including deleting and re-inserting the same evidence) authors nothing, so a second editor can review and publish (LOG-14). Authorship before 0007 is unknown ("legacy"); for those items the old rule applies (any edit of the cycle since the last approval).
+
+**Organisation domain (GB040).** Only an admin can set or change `organisation.official_domain`, `verified_at` and `verified_by`; the latter two are stamped with the admin and the time. The change is audited with the old and new domain.
+
+**Verified eligibility rules (GB041).** For API writers the encoder (`encoded_by`) is whoever wrote the rule, taken from the session, not from the request. `verified = true` needs a different signed-in person (`second_encoded_by = auth.uid()`) who leaves the rule unchanged; changing a verified rule requires dropping `verified` first.
+
+**Snapshots (GB045).** `publication_version` rows are created only inside `publish_cycle` (owner + transaction flag) and their content (snapshot, hash, approver, risk, approved off-domain host) is never rewritten.
+
+### `/go` contract (`go_resolve`)
+
+`go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text, p_is_head boolean, p_channel text [, p_placement bigint])`, service role only. The six-argument form is the seven-argument one with `p_placement = NULL`; the Worker sends `p_placement` only when the link has `?p=`. (`placement.id` is a bigint.)
+
+Returns `{"found": false}` for an unknown or never-published cycle; otherwise, from the **latest approved snapshot**:
+
+| Key | Meaning |
+|---|---|
+| `found`, `status`, `slug` | live status of the cycle; programme slug from the snapshot |
+| `url` | redirect target (apply link, else official link) |
+| `official_domain` | the snapshot's organisation domain (canonical) or null |
+| `allowed_domains` | canonical hosts also allowed: the snapshot's `allowed_domains` plus any off-domain host an admin approved at publish |
+| `allowed` | the target is a canonical https link on `official_domain` (or a subdomain) or on `allowed_domains` |
+| `blocklisted` | an `edge_blocklist` row exists |
+| `risk_score` | max(editor score, risk at approval, structural risk of the snapshot) |
+| `published_hours_ago` | hours since the current target link was first approved |
+| `outcome` | `redirect`, `interstitial` (risk ≥ 20 and under 72 h), `closed`, or `blocked` |
+| `logged` | false when the day's click-logging cap for this cycle was reached |
+
+The Worker re-parses `url` itself against `official_domain`/`allowed_domains` before any 302 and fails closed.
+
+**Click ledger.** One `click` row per request, with `outcome` and the Lagos day (`wat_day`). The token is kept only if it matches `^[A-Za-z0-9_-]{1,64}$` (the Worker applies the same rule); the channel only if it matches `^[a-z0-9_-]{1,20}$` (else `other`). `placement_id` is stored only for an active placement of this cycle. A click is *unfiltered* (human, delivered) only if none of these applies; the first reason wins: HEAD (`head`); bot, scanner, preview or prefetch user agent; same `ip_hash` on this cycle within 10 s (`burst`); outcome not `redirect` (`blocked`, `closed`, `interstitial`); 30 or more unfiltered clicks on this cycle in the trailing 60 s (`cycle_burst`, which catches bursts from rotating IP hashes). At most 10,000 rows per cycle per Lagos day are stored (quota key `go_click:<cycle>`); later requests are still redirected but not recorded.
+
+False-positive risk: a genuine spike of more than 30 people a minute on one listing (a large WhatsApp broadcast, a newsletter send) is filtered as `cycle_burst`, and clicks beyond 10,000 a day are not recorded. Reports then under-count; they never over-claim. None of these rules ever blocks the redirect.
+
+`pending_versions()` lists the latest version of each **published or closed** cycle still awaiting post-deploy verification; withdrawn, quarantined and archived cycles are not waited for.
 
 ## Error codes
 
@@ -102,6 +167,13 @@ Structural floor (`app.structural_risk`): fee +50, link off the organisation's d
 | GB029 | `reinstate_cycle` | Cycle not withdrawn/quarantined |
 | GB030 | member functions | Not signed in |
 | GB031–GB034 | publishing | See table above |
+| GB040 | `organisation` trigger | Official domain or verification set by a non-admin |
+| GB041 | `eligibility_spec` trigger | `verified` without a different signed-in second encoder, or a verified rule changed |
+| GB042 | link triggers, `publish_cycle`, check constraints | Link or host is not a canonical https address |
+| GB043 | `source` trigger | Source URL, kind or primary flag changed by a non-admin |
+| GB044 | `source` trigger and check | Source registered on a public suffix (`edu.ng`, `github.io` …) |
+| GB045 | `publication_version` trigger | Version written outside `publish_cycle`, or an approved snapshot rewritten |
+| GB046–GB049 | – | Reserved for the publishing-integrity area |
 
 User-facing copy for each code: `packages/platform/src/errors.ts`. Test P-ERR fails if a code is raised without copy.
 
@@ -110,6 +182,7 @@ User-facing copy for each code: `packages/platform/src/errors.ts`. Test P-ERR fa
 | Data | Kept | Then |
 |---|---|---|
 | Click member link + token | 90 days | set to null (pseudonymised) |
+| Click rows beyond the daily cap | – | not stored (10,000 per cycle per Lagos day) |
 | Click rows | 13 months | deleted |
 | Sent / skipped / dead outbox rows | 30 days | deleted |
 | Confirmation tokens in outbox payload | until sent | purged on success |
