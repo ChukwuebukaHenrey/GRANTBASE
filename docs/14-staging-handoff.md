@@ -1,31 +1,18 @@
 # Staging source collection handoff
 
-Updated: 2026-12-02
+Updated 2026-12-02
 
-## Current state
+## Verified on staging
 
-- The feature branch was merged to `main`. Commit `b91508f` configures the staging Worker with `workers_dev = true`, no custom-domain routes, staging Pages as its site origin, and a 15-minute cron.
-- Staging Pages URL: https://grantbase-staging.pages.dev
-- Staging Supabase project: `gucafmihsysrqftdeico`; migrations through `0010_source_collection.sql` were applied.
-- A confirmed Auth user with adult metadata and no staff role is registered in `app.source_collector`.
-- Worker secret bindings now include `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SOURCE_COLLECTOR_EMAIL`. Do not print or commit their values.
-- Supabase shows the registered collector has a password. `SOURCE_COLLECTOR_PASSWORD` is still missing from the staging Worker. The user reports configuring Supabase SMTP with Brevo. Successful delivery has not been verified.
-- No RSS sources are registered in staging. The opportunitydesk.org and opportunitiesforafricans.com feeds remain pending publisher permission and explicit admin approval. Do not enable either feed until both conditions are satisfied.
-- The connected Cloudflare account has no `grantbase.ng` DNS zone. The user says they do not own that domain. Do not change its DNS or use it as an authenticated sender domain.
-- Cloudflare confirms an active staging Worker deployment and an active `*/15 * * * *` cron. Staging Pages serves the feature branch.
-- Staging has one Auth user, the non-staff collector. A separate confirmed Auth user needs the `admin` role before anyone can approve a feed in the editor console.
+- At 19:18 UTC, a Cloudflare scheduled invocation signed into Supabase as the dedicated non-staff collector, polled the [Grantbase-owned RSS fixture](../tests/fixtures/staging-source-feed.xml), and recorded one fictional lead. The feed reported `ok`.
+- The collector account could not read the lead. A temporary staging admin acting through the same functions as the editor console could read and dismiss it. The fixture was paused, its allowlist binding was removed, and the temporary admin account was removed. No listing draft was created.
+- The live Worker `grantbase-edge-staging` is back on the `*/15 * * * *` schedule. It has `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SOURCE_COLLECTOR_EMAIL`, and `SOURCE_COLLECTOR_PASSWORD` in Cloudflare secrets. The key binding uses the staging Supabase publishable key. The collector password was generated for the Worker and rotated directly on the existing staging Auth record.
+- The Worker compatibility flag `fetch_redirect_error` is set on staging and in Wrangler config on `main` and the feature branch. The flag lets the collector reject redirects on its Auth and feed requests. The legacy Supabase key was rejected with a 401, while the publishable key authenticated the collector and its database calls.
+- Staging Pages is at https://grantbase-staging.pages.dev. The staging Supabase project is `gucafmihsysrqftdeico`, with migrations through `0010_source_collection.sql`.
 
-## Next steps
+## Enable the first publisher feed
 
-1. Save the existing collector password as `SOURCE_COLLECTOR_PASSWORD` on `grantbase-edge-staging` and deploy the change. If the operator does not know the password, use the [Supabase Auth Admin API](https://supabase.com/docs/reference/javascript/auth-admin-updateuserbyid) from a trusted server-side environment to set it directly. The staging `/auth/callback` page handles sign-in and has no password reset form. Keep credentials in secret settings.
-2. Identify the owner's separate, confirmed staging Auth user and grant that user `admin` in `public.staff` using the procedure in [Accounts and sign-in](04-auth.md). The collector must remain outside `public.staff`.
-3. Document publisher permission for a candidate feed and have the owner approve it in the editor console. A temporary Grantbase-owned feed with a fictional item can exercise the staging pipeline once approved. Set `SOURCE_FEED_URLS` to the exact approved HTTPS feed URL.
-4. Observe the next scheduled run in **Source feeds** and confirm that **Collected leads** shows the expected private lead. Publisher leads still require staff verification with the organiser before publishing.
-
-## Operational notes
-
-- Feed collection is scheduled every 15 minutes and polls up to five due feeds per run.
-- Supabase's built-in email provider previously returned `429 email rate limit exceeded` after repeated requests. Avoid repeated retries. Verify custom SMTP separately with one successful Auth email.
-- An empty `SOURCE_FEED_URLS` causes the collector to exit before signing in. An active cron alone does not prove collection.
-- The collector currently references `grantbase.ng` in its User-Agent. Use a Grantbase-controlled contact page before polling third-party publishers.
-- The source collector account is restricted and non-staff. Leads stay private until accepted and converted to drafts; normal verification and publishing gates still apply.
+1. Identify the owner's separate, confirmed staging Auth user and grant that user the `admin` role in `public.staff` as described in [Accounts and sign-in](04-auth.md). Keep the collector outside `public.staff`. Test delivery of a staging Auth email separately if the owner has trouble signing in.
+2. Document publisher permission and have the owner approve a feed in the editor console. Opportunity Desk and Opportunities For Africans remain candidates. Grantbase does not control `grantbase.ng`. Use a Grantbase-controlled contact URL if including one in the collector User-Agent for publisher feeds.
+3. Set `SOURCE_FEED_URLS` on `grantbase-edge-staging` to the exact approved HTTPS feed URL. The collector exits before signing in when the allowlist is empty.
+4. Observe a scheduled check in **Source feeds** and inspect its private **Collected leads**. Staff verify each real lead against the organiser before publishing. See the [source collection runbook](13-sources.md#scheduled-feed-collection).
