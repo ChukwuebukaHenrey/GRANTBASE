@@ -47,7 +47,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
           <a class="btn secondary" href={saveHref} data-save={d.cycle_id}>Save and remind me</a>
         </div>
       )}
-      <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>
+      {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
       <p id="save-msg" class="form-msg" role="status"></p>
     </section>
 

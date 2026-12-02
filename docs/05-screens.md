@@ -84,7 +84,7 @@ Homepage contract (approved design, Dec 2026). Listing previews never exceed 6; 
 | Empty catalogue (pre-launch only) | Build fails (`checkCatalogue` refuses a collapse); the old site stays. |
 | After account deletion (`?deleted=1`) | Status line at top: "Your account has been deleted." |
 
-Search placeholder: "e.g. engineering scholarship".
+Search placeholder: "e.g. law scholarship".
 
 ### Card (shared component)
 

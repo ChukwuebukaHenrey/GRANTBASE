@@ -55,6 +55,21 @@ Applications, Tracker, Calendar, Preferences and Notifications workspace screens
 
 Local, not committed (`apps/site/.screenshots/`, gitignored), fixture catalogue, Chromium, deviceScaleFactor 1: `home-360.png`, `home-1280.png`, `discover-360.png`, `discover-1280.png`, `discover_q_siwes-*.png`, `p_fixture_open_scholarship-360/1280.png`, `p_fixture_closed_grant-360/1280.png`, `saved-*`, `account-*`, `privacy-*`, `about_verification-*`, `subscribe-*`, `404-*`. No horizontal overflow at 320, 360 or 1280 on any of them.
 
+## Page weight (first load, cold cache, same-origin bytes over the wire, fixture build, 360 × 640)
+
+Measured with Chromium CDP `encodedDataLength` (gzip from the local test server; Turnstile is third party and blocked locally). Budget 150 KB for listing and discovery pages.
+
+| Page | KB | Notes |
+|---|---|---|
+| `/` | 53.4 | includes both font files (37 KB) |
+| `/discover` | 56.4 | Pagefind (≈ 15 KB js + index) loads only when a search runs (`/discover?q=…` ≈ 71 KB) |
+| `/p/{slug}` open | 64.7 | eligibility engine for Check my fit; supabase-js only on Save |
+| `/p/{slug}` closed | 64.5 | |
+| `/privacy` | 52.3 | |
+| `/saved`, `/account` | 108.5, 110.8 | supabase-js (session pages) |
+
+Before C2, every page carried ≈ 57 KB of supabase-js from the shell (QA-H1 weight table).
+
 ## Differences from the Framer reference that remain
 
 1. Headings render in the system grotesk (Arial/Liberation, Roboto, SF or Segoe depending on the device), not Switzer, so letterforms and widths differ; the hero headline wraps to 4 lines at 1280 px (3 in Framer).
