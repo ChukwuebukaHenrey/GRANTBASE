@@ -49,13 +49,9 @@ invocation_logs = false
 
 [env.staging]
 name = "grantbase-edge-staging"
-routes = [ { pattern = "staging.grantbase.ng/go/*", zone_name = "grantbase.ng" },
-           { pattern = "staging.grantbase.ng/api/*", zone_name = "grantbase.ng" },
-           { pattern = "staging.grantbase.ng/confirm", zone_name = "grantbase.ng" },
-           { pattern = "staging.grantbase.ng/u/*", zone_name = "grantbase.ng" },
-           { pattern = "staging.grantbase.ng/cal/*", zone_name = "grantbase.ng" },
-           { pattern = "staging.grantbase.ng/webhooks/*", zone_name = "grantbase.ng" } ]
-vars = { SITE_ORIGIN = "https://staging.grantbase.ng", CONSENT_TEXT_VERSION = "2026-12-v1", TURNSTILE_REQUIRE_ACTION = "1" }
+workers_dev = true
+routes = []
+vars = { SITE_ORIGIN = "https://grantbase-staging.pages.dev", CONSENT_TEXT_VERSION = "2026-12-v1", TURNSTILE_REQUIRE_ACTION = "1" }
 [env.staging.triggers]
 crons = ["*/15 * * * *"]
 
