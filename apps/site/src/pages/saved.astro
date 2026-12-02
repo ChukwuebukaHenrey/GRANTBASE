@@ -1,0 +1,69 @@
+---
+// S6 Saved (member island). The static default is the signed-out prompt, so without JavaScript the page still says
+// what to do (QA-11); the script replaces it with "Loading…" and then the member's list.
+import Base from '../layouts/Base.astro';
+---
+<Base title="Saved opportunities" noindex current="saved">
+  <div class="page-head">
+    <p class="eyebrow">Your shortlist</p>
+    <h1>Saved opportunities</h1>
+  </div>
+  <div id="state" role="status" class="saved-state">
+    <p>Sign in to see what you saved and get deadline reminders.</p>
+    <p><a class="btn cta" href="/account?next=/saved">Sign in with email</a></p>
+  </div>
+  <ul id="list" class="saved-list"></ul>
+  <section class="card cal" id="cal" hidden>
+    <h2>Add deadlines to your calendar</h2>
+    <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>
+    <button class="btn secondary" id="mkcal" type="button">Create calendar link</button>
+    <p id="calout" class="form-msg muted" role="status"></p>
+  </section>
+  <script>
+    import { supabase } from '../lib/supabase';
+    import { randomToken } from '../../../../packages/platform/src/index.ts';
+    import { formatDeadline } from '../../../../packages/catalogue/src/index.ts';
+    const state = document.getElementById('state')!, list = document.getElementById('list')!;
+    const signedOut = state.innerHTML;
+    state.innerHTML = '<p class="muted">Loading your saved opportunities…</p>';
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) state.innerHTML = signedOut;
+    else {
+      // RLS: a member sees only their own saves; the public view gives the approved details.
+      const { data: saves, error } = await supabase.from('save').select('cycle_id, remind_days');
+      if (error) state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p>';
+      else if (!saves.length) state.innerHTML = '<p>You haven\'t saved anything yet. Tap <strong>Save and remind me</strong> on any listing.</p><p><a class="btn" href="/discover">Browse opportunities</a></p>';
+      else {
+        const { data: docs } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
+        state.innerHTML = '';
+        for (const d of (docs ?? []).sort((a, b) => String(a.deadline_at ?? '9').localeCompare(String(b.deadline_at ?? '9')))) {
+          const li = document.createElement('li'); li.className = 'card saved-item';
+          const a = document.createElement('a'); a.href = `/p/${d.programme_slug}`; a.textContent = `${d.doc.programme_name} (${d.doc.label})`; a.className = 'saved-title';
+          const meta = document.createElement('p'); meta.className = 'muted';
+          // all text set with textContent: catalogue text is never parsed as HTML
+          meta.textContent = d.status !== 'published' ? 'Closed' : d.deadline_at ? `Deadline ${formatDeadline(d.deadline_at).replace(/^\w{3} /, '')}` : d.doc.rolling ? 'Rolling' : 'Deadline not announced';
+          const rm = document.createElement('button'); rm.className = 'btn secondary small'; rm.type = 'button'; rm.textContent = 'Remove';
+          rm.setAttribute('aria-label', `Remove ${d.doc.programme_name}`);
+          rm.onclick = async () => { const { error: e } = await supabase.from('save').delete().eq('cycle_id', d.cycle_id); if (e) { meta.textContent = 'Could not remove. Please try again.'; return; } li.remove(); };
+          li.append(a, meta, rm); list.append(li);
+        }
+        const missing = saves.length - (docs?.length ?? 0);
+        if (missing > 0) state.innerHTML = `<p class="muted">${missing} saved item(s) were removed from Grantbase. We emailed you about each one.</p>`;
+        document.getElementById('cal')!.hidden = false;
+        document.getElementById('mkcal')!.onclick = async () => {
+          const t = randomToken(); const { error: e } = await supabase.rpc('create_calendar_token', { p_token: t });
+          document.getElementById('calout')!.textContent = e ? 'Could not create a link. Try again.' : `Your calendar link (any older link stops working): ${location.origin}/cal/${t}.ics`;
+        };
+      }
+    }
+  </script>
+</Base>
+<style>
+  .saved-state { max-width: 44rem; }
+  .saved-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; max-width: 48rem; }
+  :global(.saved-item) { display: grid; gap: var(--space-2); justify-items: start; }
+  :global(.saved-title) { font-family: var(--font-heading); font-size: var(--text-h3); color: var(--ink); display: inline-flex; min-height: var(--tap-min); align-items: center; }
+  :global(.saved-item .muted) { margin: 0; }
+  .cal { margin-top: var(--space-6); max-width: 48rem; }
+  .cal h2 { font-size: var(--text-lg); }
+</style>

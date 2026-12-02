@@ -1,0 +1,41 @@
+---
+// S12 How we check listings.
+import Base from '../../layouts/Base.astro';
+const steps = [
+  ['Official source only.', "Every listing links to the organiser's own website. We record the exact sentence on that page that states the deadline and who can apply."],
+  ['Risk checks.', "Listings that ask for a fee, use a free email address, link away from the organiser's domain or look like another organisation's name get a second review. High-risk listings need a senior editor."],
+  ['Re-checks.', 'Each listing shows when we last checked it. Saved opportunities are re-checked before reminders go out.'],
+  ['Reports.', 'Anyone can report a problem. When two different people report the same listing, we stop sending people to it until an editor has looked.'],
+  ['Removal.', 'If we remove something you saved, we email you straight away and tell you not to pay anyone about it.'],
+];
+---
+<Base title="How we check listings" current="verification">
+  <div class="page-head">
+    <p class="eyebrow">Trust and safety</p>
+    <h1>How we check listings</h1>
+    <p class="lead">Grantbase never charges you to find or apply for an opportunity. Here is what happens before a listing appears, and after.</p>
+  </div>
+  <ol class="steps">
+    {steps.map(([t, b], i) => <li class="card"><span class="step-n" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span><p><strong>{t}</strong> {b}</p></li>)}
+  </ol>
+  <section class="panel-dark report-box" aria-labelledby="report">
+    <h2 id="report">Report a scam or a wrong listing</h2>
+    <p>Use <strong>Report a problem</strong> on the listing page. If someone contacted you directly claiming to be from Grantbase, email <a href="mailto:safety@grantbase.ng">safety@grantbase.ng</a>. We will never ask you for money, your BVN, or your bank details.</p>
+  </section>
+  <section class="prose fit-note">
+    <h2>What "Check my fit" means</h2>
+    <p>It compares the profile you entered with the requirements the organiser lists. "You meet the listed criteria" is not a promise that you will be accepted: organisers can apply rules they don't publish.</p>
+  </section>
+</Base>
+<style>
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 810px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .steps li { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); align-items: start; }
+  .steps p { margin: 0; }
+  .step-n { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--citron); font-weight: 600; font-size: var(--text-sm); }
+  .report-box { margin-top: var(--space-8); max-width: 48rem; }
+  .report-box h2 { font-size: var(--text-xl); }
+  .report-box a { color: var(--citron); }
+  .fit-note { margin-top: var(--space-8); }
+  .fit-note h2 { font-size: var(--text-xl); margin-top: 0; }
+</style>

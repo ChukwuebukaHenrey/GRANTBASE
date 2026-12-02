@@ -1,0 +1,7 @@
+---
+// Renders docs/legal/terms.md. DRAFT: must be reviewed by a Nigerian lawyer before launch (docs/legal/README.md).
+import Base from '../layouts/Base.astro';
+import { Content } from '../../../../docs/legal/terms.md';
+---
+<Base title="Terms of use" current="terms"><article class="prose legal"><Content /></article></Base>
+<style>.legal { padding-top: var(--space-6); }</style>

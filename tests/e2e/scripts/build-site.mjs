@@ -1,0 +1,66 @@
+// Builds apps/site against the TEST fixture into tests/e2e/.site-dist* (isolated), then restores
+// apps/site/src/data/catalogue.json exactly as it was. If there was no catalogue.json it is left as `[]` (never the
+// fixture), so the fixture never stays in apps/site/src/data. Three variants are built, each into its own folder:
+//   default   fixture rows, no placements                  -> .site-dist
+//   empty     empty catalogue `[]` (honest empty states)    -> .site-dist-empty
+//   sponsored fixture rows + two active paid placements (home_featured, browse_inline) -> .site-dist-sponsored
+// Usage: node tests/e2e/scripts/build-site.mjs
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { loadFixture } from '../lib/fixture.mjs';
+
+const root = path.resolve(fileURLToPath(import.meta.url), '../../../..');
+const site = path.join(root, 'apps/site');
+const dataDir = path.join(site, 'src/data');
+const target = path.join(dataDir, 'catalogue.json');
+const backup = target + '.e2e-backup';
+const placeTarget = path.join(dataDir, 'placements.json');
+const placeBackup = placeTarget + '.e2e-backup';
+const env = { ...process.env, PUBLIC_SUPABASE_URL: 'https://fixture-test.supabase.co', PUBLIC_SUPABASE_ANON_KEY: 'fixture-anon-key', PUBLIC_TURNSTILE_SITE_KEY: '1x00000000000000000000AA', SITE_ORIGIN: 'http://127.0.0.1:4321' };
+
+let hadCatalogue = false, hadPlacements = false;
+function restore() {
+  if (existsSync(backup)) renameSync(backup, target);
+  else if (!hadCatalogue) writeFileSync(target, '[]');
+  if (existsSync(placeBackup)) renameSync(placeBackup, placeTarget);
+  else if (!hadPlacements) rmSync(placeTarget, { force: true });
+}
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { restore(); process.exit(130); });
+
+function build(name, outDir, rows, placements, builtAt) {
+  writeFileSync(target, JSON.stringify(rows));
+  if (placements) writeFileSync(placeTarget, JSON.stringify(placements)); else rmSync(placeTarget, { force: true });
+  const out = path.join(root, outDir);
+  rmSync(out, { recursive: true, force: true });
+  const run = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: site, env, stdio: 'inherit' }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.status})`); };
+  run('npx', ['astro', 'build', '--outDir', out]);
+  run('npx', ['pagefind', '--site', out]);
+  writeFileSync(path.join(out, 'e2e-build-info.json'), JSON.stringify({ builtAt: builtAt.toISOString(), variant: name }));
+  console.log(`fixture site (${name}) built at ${out}`);
+}
+
+try {
+  mkdirSync(dataDir, { recursive: true });
+  if (existsSync(backup)) renameSync(backup, target);            // leftovers from a crashed run: recover first
+  if (existsSync(placeBackup)) renameSync(placeBackup, placeTarget);
+  hadCatalogue = existsSync(target); hadPlacements = existsSync(placeTarget);
+  if (hadCatalogue) writeFileSync(backup, readFileSync(target));
+  if (hadPlacements) writeFileSync(placeBackup, readFileSync(placeTarget));
+  const builtAt = new Date();
+  const rows = loadFixture(builtAt);
+  const cycle = (slug) => rows.find((r) => r.doc.programme_slug === slug).doc.cycle_id;
+  const win = { starts_at: new Date(builtAt.getTime() - 86_400_000).toISOString(), ends_at: new Date(builtAt.getTime() + 30 * 86_400_000).toISOString() };
+  const placements = [
+    { placement_id: 'e2e-home', cycle_id: cycle('fixture-organic-listing'), slot: 'home_featured', label: 'Sponsored', ...win },
+    { placement_id: 'e2e-inline', cycle_id: cycle('fixture-usd-conference'), slot: 'browse_inline', label: 'Sponsored', ...win },
+  ];
+  build('default', 'tests/e2e/.site-dist', rows, null, builtAt);
+  build('empty', 'tests/e2e/.site-dist-empty', [], null, builtAt);
+  build('sponsored', 'tests/e2e/.site-dist-sponsored', rows, placements, builtAt);
+} finally {
+  restore();
+  if (existsSync(backup)) rmSync(backup, { force: true });
+  if (existsSync(placeBackup)) rmSync(placeBackup, { force: true });
+}

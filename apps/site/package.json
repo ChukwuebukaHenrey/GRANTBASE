@@ -1,0 +1,20 @@
+{
+  "name": "@grantbase/site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "catalogue": "node ../../scripts/fetch-catalogue.ts",
+    "dev": "astro dev",
+    "build": "astro build && pagefind --site dist",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "astro": "^7.4.13"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "pagefind": "^1.1.0",
+    "typescript": "^5.6.0"
+  }
+}

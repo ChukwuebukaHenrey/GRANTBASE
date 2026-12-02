@@ -1,0 +1,46 @@
+---
+// S8 Magic-link landing. Uses token_hash + verifyOtp (works when the link opens in a different browser, e.g. the
+// Gmail app's in-app browser) and asks for one tap first, so email link scanners can't consume the one-time token.
+// SEC-05 / GB-F-019: `next` must be a same-origin path (safeNextPath). Login-CSRF mitigation: after verifying, the page
+// shows which address is now signed in and waits for "Continue", with "This isn't me" signing straight out again, so a
+// planted link cannot silently sign someone into another person's account. Spec: docs/04-auth.md.
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Finish signing in" noindex>
+  <div class="page-head">
+    <h1>Finish signing in</h1>
+    <p id="msg" role="status">Tap the button to sign in to Grantbase.</p>
+  </div>
+  <p class="actions">
+    <button class="btn cta" id="go" type="button">Sign me in</button>
+    <a class="btn" id="continue" href="/saved" hidden>Continue</a>
+    <button class="btn secondary" id="notme" type="button" hidden>This isn't me – sign out</button>
+  </p>
+  <noscript><p>Signing in needs JavaScript turned on in your browser.</p></noscript>
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { safeNextPath } from '../../../../../packages/catalogue/src/web.ts';
+    const q = new URLSearchParams(location.search);
+    const next = safeNextPath(q.get('next'), '/saved');   // never an open redirect
+    const msg = document.getElementById('msg')!; const btn = document.getElementById('go') as HTMLButtonElement;
+    const cont = document.getElementById('continue') as HTMLAnchorElement; const notme = document.getElementById('notme') as HTMLButtonElement;
+    const tokenHash = q.get('token_hash'), code = q.get('code');
+    const fail = (text: string, href: string, link: string) => { msg.textContent = text + ' '; msg.append(Object.assign(document.createElement('a'), { href, textContent: link }), '.'); btn.hidden = true; };
+    if (!tokenHash && !code) fail('This sign-in link is incomplete.', '/account', 'Get a new link');
+    btn.onclick = async () => {
+      btn.disabled = true; msg.textContent = 'Signing you in…';
+      const { data, error } = tokenHash ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
+                                        : await supabase.auth.exchangeCodeForSession(code!);
+      if (error) { fail('That link has expired or was already used.', '/account', 'Get a new sign-in link'); return; }
+      try {
+        if (localStorage.getItem('gb.pending_reminders') === '1') await supabase.rpc('set_reminder_consent', { p_granted: true, p_text_version: '2026-12-v1' });
+        localStorage.removeItem('gb.pending_reminders');
+      } catch { /* storage blocked */ }
+      const email = data.user?.email ?? data.session?.user?.email ?? '';
+      msg.textContent = email ? `You are signed in as ${email}.` : 'You are signed in.';
+      btn.hidden = true; cont.href = next; cont.hidden = false; notme.hidden = false; cont.focus();
+    };
+    notme.onclick = async () => { await supabase.auth.signOut(); msg.textContent = 'Signed out. Nothing was saved to that account.'; cont.hidden = true; notme.hidden = true; };
+  </script>
+</Base>
+<style>.actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }</style>

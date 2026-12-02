@@ -1,0 +1,216 @@
+// S6 Saved and S7 Account islands (signed out, and signed in with a mocked Supabase), no-JS degradation.
+import { test, expect, seedSession, isolate, doc, known } from './lib/base.ts';
+
+test.describe('S6 /saved signed out', () => {
+  test('sign-in prompt copy and link', async ({ page }) => {
+    await page.goto('/saved');
+    await expect(page.locator('h1')).toHaveText('Saved opportunities');
+    const s = page.locator('#state');
+    await expect(s).toHaveAttribute('role', 'status');
+    await expect(s).toContainText('Sign in to see what you saved and get deadline reminders.');
+    await expect(s.getByRole('link', { name: 'Sign in with email' })).toHaveAttribute('href', '/account?next=/saved');
+  });
+  test('page is noindex', async ({ page }) => {
+    await page.goto('/saved');
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
+  });
+  test.describe('without JavaScript', () => {
+    test.use({ javaScriptEnabled: false });
+    test('offers the sign-in prompt and link instead of "Loading…" forever (QA-11)', async ({ page }) => {
+      await page.goto('/saved');
+      await expect(page.locator('#state')).toContainText('Sign in to see what you saved and get deadline reminders.');
+      await expect(page.locator('#state')).not.toContainText('Loading');
+      await expect(page.locator('main').getByRole('link', { name: 'Sign in with email' })).toHaveAttribute('href', '/account?next=/saved');
+    });
+  });
+});
+
+test.describe('S6 /saved signed in (mocked API)', () => {
+  test.beforeEach(async ({ page }) => { await isolate(page, true); await seedSession(page); });
+  const rest = (page: any, saves: unknown, status = 200, docs: unknown = []) => page.route(/fixture-test\.supabase\.co\/rest\/v1\//, (r: any) =>
+    r.request().url().includes('/save') ? r.fulfill({ status, json: saves }) : r.fulfill({ json: docs }));
+
+  test('empty state', async ({ page }) => {
+    await rest(page, []);
+    await page.goto('/saved');
+    await expect(page.locator('#state')).toContainText("You haven't saved anything yet. Tap Save and remind me on any listing.");
+    await expect(page.locator('#state').getByRole('link', { name: 'Browse opportunities' })).toHaveAttribute('href', '/discover');
+  });
+  test('error state', async ({ page }) => {
+    await rest(page, { message: 'boom' }, 500);
+    await page.goto('/saved');
+    await expect(page.locator('#state')).toContainText('We could not load your saved list. Check your connection and refresh.');
+  });
+  test('list item, calendar card', async ({ page }) => {
+    const d = doc('fixture-open-scholarship');
+    await rest(page, [{ cycle_id: d.cycle_id, remind_days: [7, 2] }], 200, [{ cycle_id: d.cycle_id, programme_slug: d.programme_slug, status: 'published', deadline_at: d.deadline_at, doc: d }]);
+    await page.goto('/saved');
+    const li = page.locator('#list li');
+    await expect(li.locator('a')).toHaveText(`${d.programme_name} (${d.label})`);
+    await expect(li.locator('a')).toHaveAttribute('href', `/p/${d.programme_slug}`);
+    await expect(li).toContainText(/Deadline .*\d{2}:\d{2} WAT/);
+    await expect(li.getByRole('button', { name: 'Remove' })).toBeVisible();
+    const cal = page.locator('#cal');
+    await expect(cal.locator('h2')).toHaveText('Add deadlines to your calendar');
+    await expect(cal).toContainText("Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.");
+    await expect(cal.getByRole('button', { name: 'Create calendar link' })).toBeVisible();
+  });
+});
+
+test.describe('S7 /account signed out', () => {
+  test.beforeEach(async ({ page }) => { await page.goto('/account'); });
+
+  test('copy, fields and labels', async ({ page }) => {
+    await expect(page.locator('h1:visible')).toHaveText('Sign in or create an account');
+    const f = page.locator('#magic');
+    await expect(page.locator('#signin')).toContainText("We'll email you a sign-in link. No password needed.");
+    await expect(f.getByLabel('Email address')).toBeVisible();
+    await expect(f.getByLabel('I am 18 or older')).toHaveAttribute('required', '');
+    await expect(f).toContainText('Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.');
+    const rem = f.getByLabel('Email me deadline reminders for opportunities I save (7 and 2 days before)');
+    await expect(rem).toBeChecked();
+    await expect(f).toContainText('By continuing you agree to the terms and confirm you have read the privacy notice.');
+    await expect(f.getByRole('button', { name: 'Email me a sign-in link' })).toBeVisible();
+    await expect(page.locator('#magic-msg')).toHaveAttribute('role', 'status');
+  });
+
+  test('18+ must be ticked (no request otherwise)', async ({ page }) => {
+    let hit = 0; await page.route(/auth\/v1\/otp/, (r) => { hit++; r.fulfill({ json: {} }); });
+    await page.getByLabel('Email address').fill('a@example.org');
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    await page.waitForTimeout(300);
+    expect(hit).toBe(0);
+  });
+
+  test('success and error copy', async ({ page }) => {
+    let body: any;
+    await page.route(/auth\/v1\/otp/, (r) => { body = r.request().postDataJSON(); r.fulfill({ json: {} }); });
+    await page.getByLabel('Email address').fill('a@example.org');
+    await page.getByLabel('I am 18 or older').check();
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    await expect(page.locator('#magic-msg')).toHaveText('Check your email for a sign-in link. It works once and expires in 1 hour.');
+    expect(body.email).toBe('a@example.org');
+    expect(JSON.stringify(body)).toContain('is_adult');
+    await page.unroute(/auth\/v1\/otp/);
+    await page.route(/auth\/v1\/otp/, (r) => r.fulfill({ status: 500, json: { msg: 'x' } }));
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    await expect(page.locator('#magic-msg')).toHaveText('We could not send the link. Check the address and try again in a minute.');
+  });
+
+  test.describe('without JavaScript', () => {
+    test.use({ javaScriptEnabled: false });
+    test('explains that signing in needs JavaScript and links to the no-account paths (QA-11)', async ({ page }) => {
+      await page.goto('/account');
+      await expect(page.locator('main h1:visible')).toHaveCount(1);
+      await expect(page.locator('main h1:visible')).toHaveText('Sign in or create an account');
+      await expect(page.locator('main')).toContainText('Signing in needs JavaScript turned on in your browser. You can still browse opportunities and get the weekly digest without an account.');
+      await expect(page.locator('main').getByRole('link', { name: 'browse opportunities' })).toHaveAttribute('href', '/discover');
+      await expect(page.locator('main').getByRole('link', { name: 'get the weekly digest' })).toHaveAttribute('href', '/subscribe');
+    });
+  });
+});
+
+test.describe('S7 /account signed in (mocked API)', () => {
+  test.beforeEach(async ({ page }) => { await isolate(page, true); await seedSession(page); await page.goto('/account'); });
+
+  test('cards and copy', async ({ page }) => {
+    await expect(page.locator('#who')).toHaveText('Signed in as tester@example.org');
+    await expect(page.locator('#reminders h2')).toHaveText('Deadline reminders');
+    await expect(page.locator('#profile h2')).toHaveText('Your profile (for "Check my fit")');
+    await expect(page.locator('#profile')).toContainText('Saved on this device only. We use it to tell you which listed requirements you match. It is never shared with organisers.');
+    await expect(page.locator('section.card h2', { hasText: 'Sign out or delete' })).toBeVisible();
+  });
+  test('reminder toggle messages and profile save', async ({ page }) => {
+    const rem = page.locator('#rem');
+    await rem.check();
+    await expect(page.locator('#rem-msg')).toHaveText('Reminders on.');
+    await rem.uncheck();
+    await expect(page.locator('#rem-msg')).toHaveText('Reminders off. We will not email you about deadlines.');
+    await page.locator('#pf select[name=level]').selectOption('200L');
+    await page.getByRole('button', { name: 'Save profile on this device' }).click();
+    await expect(page.locator('#pf-msg')).toHaveText('Saved on this device.');
+  });
+  test('delete asks for confirmation with the spec text', async ({ page }) => {
+    let msg = '';
+    page.once('dialog', (d) => { msg = d.message(); d.dismiss(); });
+    await page.locator('details.danger-zone summary', { hasText: 'Delete my account' }).click();
+    await expect(page.locator('details.danger-zone')).toContainText('It cannot be undone.');
+    await page.getByRole('button', { name: 'Delete my account permanently' }).click();
+    await expect.poll(() => msg).toBe('Delete your Grantbase account permanently?');
+  });
+});
+
+// S8 Finish signing in (docs/05 S8; SEC-05 / GB-F-019 open-redirect guard; login-CSRF confirmation step).
+test.describe('S8 /auth/callback', () => {
+  const SESSION = { access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u1', aud: 'authenticated', email: 'tester@example.org', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } };
+  const verifyOk = (page: any) => page.route(/fixture-test\.supabase\.co\/auth\/v1\/verify/, (r: any) => r.fulfill({ json: SESSION }));
+  const sign = async (page: any, qs: string) => { await page.goto(`/auth/callback?token_hash=abc&type=email${qs}`); await page.getByRole('button', { name: 'Sign me in' }).click(); };
+
+  test('first state: heading, one-tap button, noindex', async ({ page }) => {
+    await page.goto('/auth/callback?token_hash=abc');
+    await expect(page.locator('h1')).toHaveText('Finish signing in');
+    await expect(page.locator('#msg')).toHaveText('Tap the button to sign in to Grantbase.');
+    await expect(page.locator('#msg')).toHaveAttribute('role', 'status');
+    await expect(page.getByRole('button', { name: 'Sign me in' })).toBeVisible();
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
+  });
+
+  test('confirmation step names the account and offers Continue / "This isn\'t me – sign out"; nothing is automatic', async ({ page }) => {
+    await verifyOk(page);
+    await page.goto('/auth/callback?token_hash=abc&next=/p/fixture-open-scholarship');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('link', { name: 'Continue' })).toBeHidden(); // no silent sign-in before the tap
+    await page.getByRole('button', { name: 'Sign me in' }).click();
+    await expect(page.locator('#msg')).toHaveText('You are signed in as tester@example.org.');
+    await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/p/fixture-open-scholarship');
+    await expect(page.getByRole('button', { name: "This isn't me – sign out" })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/auth/callback'); // still waiting for the user
+  });
+
+  test('"This isn\'t me" signs out and says nothing was saved', async ({ page }) => {
+    await verifyOk(page);
+    let loggedOut = 0; await page.route(/fixture-test\.supabase\.co\/auth\/v1\/logout/, (r: any) => { loggedOut++; r.fulfill({ status: 204, body: '' }); });
+    await sign(page, '');
+    await page.getByRole('button', { name: "This isn't me – sign out" }).click();
+    await expect(page.locator('#msg')).toHaveText('Signed out. Nothing was saved to that account.');
+    expect(loggedOut).toBeGreaterThan(0);
+    await expect(page.getByRole('link', { name: 'Continue' })).toBeHidden();
+  });
+
+  test('no token: "This sign-in link is incomplete. Get a new link."', async ({ page }) => {
+    await page.goto('/auth/callback');
+    await expect(page.locator('#msg')).toHaveText('This sign-in link is incomplete. Get a new link.');
+    await expect(page.locator('#msg a')).toHaveAttribute('href', '/account');
+  });
+
+  test('expired link: "That link has expired or was already used. Get a new sign-in link."', async ({ page }) => {
+    await page.route(/fixture-test\.supabase\.co\/auth\/v1\/verify/, (r: any) => r.fulfill({ status: 403, json: { code: 403, error_code: 'otp_expired', msg: 'expired' } }));
+    await sign(page, '');
+    await expect(page.locator('#msg')).toHaveText('That link has expired or was already used. Get a new sign-in link.');
+    await expect(page.locator('#msg a')).toHaveAttribute('href', '/account');
+  });
+
+  // SEC-05: `next` must be a same-origin path. Every hostile spelling falls back to /saved.
+  const HOSTILE: Array<[string, string]> = [
+    ['//evil', '&next=%2F%2Fevil'], ['//evil (raw)', '&next=//evil'], ['/\\evil', '&next=%2F%5Cevil'], ['/%09/evil (encoded tab)', '&next=%2F%09%2Fevil'],
+    ['/%09/evil (literal %09)', '&next=%2F%2509%2Fevil'], ['https://evil.example', '&next=https%3A%2F%2Fevil.example'], ['javascript:alert(1)', '&next=javascript%3Aalert(1)'],
+    ['///evil', '&next=%2F%2F%2Fevil'], ['/%2f/evil', '&next=%2F%252f%2Fevil'],
+  ];
+  for (const [label, qs] of HOSTILE) {
+    test(`next=${label} is refused: Continue goes to /saved`, async ({ page }) => {
+      await verifyOk(page);
+      await sign(page, qs);
+      const cont = page.getByRole('link', { name: 'Continue' });
+      await expect(cont).toBeVisible();
+      const href = await cont.getAttribute('href');
+      expect(href).toBe('/saved');
+      expect(new URL(href!, page.url()).origin).toBe(new URL(page.url()).origin);
+    });
+  }
+  test('a safe same-origin next (with query) is kept', async ({ page }) => {
+    await verifyOk(page);
+    await sign(page, '&next=%2Fp%2Ffixture-open-scholarship%3Fx%3D1');
+    await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/p/fixture-open-scholarship?x=1');
+  });
+});

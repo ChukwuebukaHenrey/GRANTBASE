@@ -1,0 +1,380 @@
+---
+// Staff console. Static shell; all data comes through supabase-js with the staff member's session, so RLS
+// (staff_rw / admin_rw) and the publishing functions' checks apply exactly as tested in db/test/10_tests.sql.
+// Screen spec: docs/05-screens.md §A1–A4.
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Editor console" noindex workspace>
+  <noscript><p>The editor console needs JavaScript.</p></noscript>
+  <div id="gate" role="status"><p>Checking your staff access…</p></div>
+  <div id="app" class="workspace" hidden>
+    <aside class="workspace-side">
+      <p class="kicker">Staff workspace</p>
+      <nav aria-label="Queues" class="queues">
+      <button class="btn secondary" data-q="draft">Drafts</button>
+      <button class="btn secondary" data-q="in_review">In review</button>
+      <button class="btn secondary" data-q="stale">Needs re-check (30+ days)</button>
+      <button class="btn secondary" data-q="reports">Open reports</button>
+      <button class="btn secondary" data-q="submissions">Submissions</button>
+      <button class="btn secondary" data-q="source_leads">Collected leads</button>
+      <button class="btn secondary" data-q="source_feeds" data-admin-only hidden>Source feeds</button>
+      <button class="btn" data-q="new">+ New listing</button>
+      </nav>
+    </aside>
+    <div class="workspace-main">
+    <h1 class="ws-title">Editor console</h1>
+    <section id="queue"></section>
+    <template id="source-feed-form">
+      <form class="card">
+        <h2>Approve an RSS or Atom feed</h2>
+        <p>Use the exact feed URL configured for the collector. Confirm the publisher allows scheduled collection.</p>
+        <label>Source name <input name="name" required minlength="3" maxlength="160" /></label>
+        <label>Feed URL <input name="url" required type="url" maxlength="2000" /></label>
+        <label>Permission basis <select name="basis" required>
+          <option value="terms_of_service">Terms of service</option>
+          <option value="written_permission">Written permission</option>
+          <option value="partner_agreement">Partner agreement</option>
+        </select></label>
+        <label>Where permission is recorded <textarea name="note" required maxlength="1000"></textarea></label>
+        <button class="btn" type="submit">Approve feed</button>
+        <p role="status"></p>
+      </form>
+    </template>
+    <section id="editor" hidden class="card">
+      <h2 id="ed-title" style="margin-top:0">New listing</h2>
+      <p id="lead-origin" class="muted" hidden></p>
+      <form id="ed">
+        <fieldset><legend>Programme (stays the same every year)</legend>
+          <label>Name <input name="name" required minlength="3" maxlength="160" /></label>
+          <label>URL slug <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /> <span class="muted">grantbase.ng/p/<span id="slug-preview"></span></span></label>
+          <label>Type <select name="type" id="types"></select></label>
+          <label>Fields (1–5) <select name="disciplines" id="disc" multiple size="6"></select></label>
+          <label>Organisation <select name="org_id" id="orgs"></select></label>
+          <label>Summary (40–600 characters, in your own words; never copied) <textarea name="summary" minlength="40" maxlength="600" rows="3" required></textarea></label>
+          <label>Official programme page <input name="official_home_url" type="url" pattern="https://.*" required /></label>
+        </fieldset>
+        <fieldset><legend>This cycle (this year's intake)</legend>
+          <label>Label <input name="label" required placeholder="2027 intake" /></label>
+          <label>Deadline (Lagos time) <input name="deadline_local" type="datetime-local" /></label>
+          <label><input name="rolling" type="checkbox" /> Rolling (no fixed deadline)</label>
+          <label>What you get <input name="benefit" maxlength="300" /></label>
+          <label>Funding <select name="funding_level"><option>unknown</option><option>full</option><option>partial</option><option>none</option></select></label>
+          <label><input name="fee_required" type="checkbox" /> Charges an application fee</label>
+          <label>Fee note <input name="fee_note" placeholder="Amount and what it is for" /></label>
+          <label>Levels <input name="levels" placeholder="200L,300L,400L" /></label>
+          <label>States (blank = all) <input name="eligible_states" placeholder="IM,AB" /></label>
+          <label>Official page for this cycle <input name="official_url" type="url" pattern="https://.*" required /></label>
+          <label>Apply link (if different) <input name="apply_url" type="url" pattern="https://.*" /></label>
+        </fieldset>
+        <fieldset><legend>Evidence (required to publish)</legend>
+          <p class="muted">Paste the exact sentence from the official page for each fact. Max 400 characters each.</p>
+          <div id="evidence"></div>
+          <button class="btn secondary" type="button" id="add-ev">+ Add evidence</button>
+        </fieldset>
+        <fieldset><legend>Risk check</legend>
+          <label>Paste the source text (used only for the check; not stored) <textarea id="srctext" rows="4"></textarea></label>
+          <label>Contact email on the source <input id="srcmail" type="email" /></label>
+          <p id="risk" role="status" class="muted">Risk: not checked</p>
+        </fieldset>
+        <p style="display:flex;gap:var(--space-2);flex-wrap:wrap">
+          <button class="btn secondary" type="submit">Save draft</button>
+          <button class="btn" type="button" id="publish">Publish</button>
+          <button class="btn secondary" type="button" id="withdraw" style="color:var(--color-danger);border-color:var(--color-danger)">Withdraw…</button>
+        </p>
+        <p id="ed-msg" role="status"></p>
+        <div id="rule-problems" role="alert" hidden></div>
+      </form>
+    </section>
+    </div>
+  </div>
+  <script>
+    import { supabase } from '../../lib/supabase';
+    import { riskScore, slugify, host } from '../../../../../packages/catalogue/src/index.ts';
+    import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
+    import { validateRule, type RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
+    const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
+    const { data: u } = await supabase.auth.getUser();
+    const { data: me } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null };
+    if (!me) { $('#gate').innerHTML = '<p>This page is for Grantbase editors. <a href="/account?next=/admin">Sign in</a> with your staff email.</p>'; throw new Error('not staff'); }
+    $('#gate').hidden = true; $('#app').hidden = false;
+    const isAdmin = me.role === 'admin';
+    let current: { programme_id?: string; cycle_id?: string; risk_score?: number; source_id?: string } = {};
+    const msg = (t: string, bad = false) => { const m = $('#ed-msg'); m.textContent = t; m.style.color = bad ? 'var(--color-danger)' : ''; };
+
+    // reference data
+    const [types, disc, orgs] = await Promise.all([supabase.from('opp_type').select('code,label').order('label'),
+      supabase.from('discipline').select('code,label').order('label'), supabase.from('organisation').select('id,name,official_domain').order('name')]);
+    for (const t of types.data ?? []) $<HTMLSelectElement>('#types').add(new Option(t.label, t.code));
+    for (const t of disc.data ?? []) $<HTMLSelectElement>('#disc').add(new Option(t.label, t.code));
+    $<HTMLSelectElement>('#orgs').add(new Option('(none)', ''));
+    for (const o of orgs.data ?? []) { const op = new Option(o.name, o.id); op.dataset.domain = o.official_domain ?? ''; $<HTMLSelectElement>('#orgs').add(op); }
+    const f = $<HTMLFormElement>('#ed');
+    const field = (n: string) => f.elements.namedItem(n) as HTMLInputElement;
+    field('name').addEventListener('input', () => { if (!current.programme_id) field('slug').value = slugify(field('name').value); $('#slug-preview').textContent = field('slug').value; });
+
+    function addEvidence(e = { field: 'deadline', url: '', quote: '' }) {
+      const row = document.createElement('div'); row.className = 'ev'; row.style.cssText = 'display:grid;gap:4px;margin-bottom:8px';
+      // built with DOM APIs: quotes come from third-party pages and must never be parsed as HTML
+      const sel = document.createElement('select'); sel.name = 'ev_field';
+      for (const x of ['deadline','eligibility','benefit','fee','apply_link','other']) sel.add(new Option(x, x, false, x === e.field));
+      const url = Object.assign(document.createElement('input'), { name: 'ev_url', type: 'url', placeholder: 'https://… (official page)', value: e.url, required: true });
+      const quote = Object.assign(document.createElement('textarea'), { name: 'ev_quote', maxLength: 400, rows: 2, placeholder: 'Exact sentence', value: e.quote, required: true });
+      row.append(sel, url, quote);
+      $('#evidence').append(row);
+    }
+    $('#add-ev').onclick = () => addEvidence();
+
+    // live risk preview (advisory; the database also applies a structural floor at publish time)
+    function risk() {
+      const org = $<HTMLSelectElement>('#orgs').selectedOptions[0]?.dataset.domain || null;
+      const r = riskScore({ text: $<HTMLTextAreaElement>('#srctext').value + (field('fee_required').checked ? ' application fee' : ''),
+        official_url: field('official_url').value, apply_url: field('apply_url').value || null, contact_email: $<HTMLInputElement>('#srcmail').value || null, org_domain: org });
+      $('#risk').textContent = `Risk ${r.score}: ${r.action === 'quarantine' ? 'admin must publish' : r.action === 'second_review' ? 'needs a second editor' : 'normal'}${r.signals.length ? ' (' + r.signals.join(', ') + ')' : ''}`;
+      return r;
+    }
+    f.addEventListener('input', risk);
+
+    function lagosToUtc(local: string) { return local ? new Date(local + ':00+01:00').toISOString() : null; }   // WAT is UTC+1, no DST
+    async function save(): Promise<boolean> {
+      if (!f.reportValidity()) return false;
+      const csv = (n: string) => field(n).value.split(',').map((s) => s.trim()).filter(Boolean);
+      const programme = { slug: field('slug').value, name: field('name').value, type: field('type').value,
+        disciplines: [...$<HTMLSelectElement>('#disc').selectedOptions].map((o) => o.value), org_id: field('org_id').value || null,
+        summary: (f.elements.namedItem('summary') as HTMLTextAreaElement).value, official_home_url: field('official_home_url').value };
+      const p = current.programme_id ? await supabase.from('programme').update(programme).eq('id', current.programme_id).select('id').single()
+                                     : await supabase.from('programme').insert(programme).select('id').single();
+      if (p.error) { msg(p.error.message.includes('slug') ? 'That URL slug is taken or invalid.' : friendlyDbError(p.error.message), true); return false; }
+      current.programme_id = p.data.id;
+      const r = risk();
+      const cycle = { programme_id: p.data.id, label: field('label').value, deadline_at: lagosToUtc(field('deadline_local').value), rolling: field('rolling').checked,
+        benefit: field('benefit').value || null, funding_level: field('funding_level').value, fee_required: field('fee_required').checked, fee_note: field('fee_note').value || null,
+        levels: csv('levels'), eligible_states: csv('eligible_states').map((s) => s.toUpperCase()), official_url: field('official_url').value, apply_url: field('apply_url').value || null,
+        // LOG-14: a reviewer's source box is usually empty, so their preview score is lower than the saved one. Editors can
+        // only raise a score (GB033), so keep the higher of the two; an admin's preview is sent as is.
+        risk_score: isAdmin ? r.score : Math.max(r.score, current.risk_score ?? 0) };
+      const c = current.cycle_id ? await supabase.from('cycle').update(cycle).eq('id', current.cycle_id).select('id').single()
+                                 : await supabase.from('cycle').insert({ ...cycle, source_id: current.source_id ?? null }).select('id').single();
+      if (c.error) { msg(friendlyDbError(c.error.message), true); return false; }
+      current.cycle_id = c.data.id; current.risk_score = cycle.risk_score;
+      await supabase.from('cycle_evidence').delete().eq('cycle_id', c.data.id);
+      const ev = [...document.querySelectorAll<HTMLElement>('#evidence .ev')].map((row) => ({ cycle_id: c.data.id,
+        field: (row.querySelector('[name=ev_field]') as HTMLSelectElement).value, url: (row.querySelector('[name=ev_url]') as HTMLInputElement).value,
+        quote: (row.querySelector('[name=ev_quote]') as HTMLTextAreaElement).value })).filter((e) => e.url && e.quote);
+      if (ev.length) { const e = await supabase.from('cycle_evidence').insert(ev); if (e.error) { msg(friendlyDbError(e.error.message), true); return false; } }
+      msg('Saved as draft. Not public until you publish.'); return true;
+    }
+    f.onsubmit = async (e) => { e.preventDefault(); await save(); };
+    // GB-F-041 / LOG-29: an eligibility rule with validation errors must never be published. Each problem is listed
+    // with its path so the editor can find it; warnings are shown but do not block. The database remains the final check.
+    async function ruleProblems(cycleId: string): Promise<RuleProblem[]> {
+      const { data: spec } = await supabase.from('eligibility_spec').select('rule').eq('cycle_id', cycleId).maybeSingle();
+      return spec ? validateRule(spec.rule) : [];
+    }
+    function showProblems(problems: RuleProblem[]) {
+      const box = $('#rule-problems'); box.replaceChildren(); box.hidden = problems.length === 0;
+      if (!problems.length) return;
+      const h = Object.assign(document.createElement('p'), { textContent: 'Eligibility rule problems' }); h.style.fontWeight = '600';
+      const ul = document.createElement('ul');
+      for (const p of problems) ul.append(Object.assign(document.createElement('li'), { textContent: `${p.severity === 'error' ? 'Error' : 'Warning'} at ${p.path}: ${p.message}` }));
+      box.append(h, ul);
+    }
+    $('#publish').onclick = async () => {
+      if (!(await save())) return;
+      const problems = await ruleProblems(current.cycle_id!);
+      showProblems(problems);
+      if (problems.some((p) => p.severity === 'error')) return msg('Not published: fix the eligibility rule errors listed below first.', true);
+      const r = await supabase.rpc('publish_cycle', { p_cycle: current.cycle_id });
+      if (r.error) return msg(friendlyDbError(r.error.message), true);
+      msg(`Published (version ${r.data.version_id}). The site rebuilds within about 5 minutes${r.data.notified ? `; ${r.data.notified} saver(s) will be emailed about the change` : ''}.`);
+    };
+    $('#withdraw').onclick = async () => {
+      if (!current.cycle_id) return;
+      const reason = prompt('Why are you withdrawing this? (recorded in the audit log; savers are told it was removed)');
+      if (!reason) return;
+      const r = await supabase.rpc('withdraw_cycle', { p_cycle: current.cycle_id, p_reason: reason });
+      msg(r.error ? friendlyDbError(r.error.message) : `Withdrawn. /go links are blocked now; ${r.data.notified} saver(s) will be emailed.`, !!r.error);
+    };
+
+    async function showSourceFeeds(box: HTMLElement) {
+      if (!isAdmin) { box.textContent = 'Only admins can manage source feeds.'; return; }
+      const { data, error } = await supabase.from('source_feed')
+        .select('source_id,url,enabled,last_result,next_run_at').order('next_run_at');
+      box.replaceChildren();
+      if (error) { box.textContent = friendlyDbError(error.message); return; }
+      const template = $<HTMLTemplateElement>('#source-feed-form');
+      const form = template.content.querySelector('form')!.cloneNode(true) as HTMLFormElement;
+      box.append(form);
+      const status = form.querySelector('[role=status]')!;
+      const submit = form.querySelector('button')!;
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        const values = new FormData(form);
+        submit.disabled = true;
+        const { error } = await supabase.rpc('approve_source_feed', {
+          p_name: String(values.get('name')).trim(), p_url: String(values.get('url')).trim(),
+          p_basis: values.get('basis'), p_note: String(values.get('note')).trim(),
+        });
+        if (error) { status.textContent = friendlyDbError(error.message); submit.disabled = false; return; }
+        await showSourceFeeds(box);
+      };
+      const labels: Record<string, string> = {
+        ok: 'Checked successfully', unreachable: 'Feed unavailable. Retrying later.',
+        invalid_feed: 'Unreadable or oversized feed. Retrying later.',
+        truncated: 'Only the first 100 entries were inspected.',
+        denied: 'Access refused. Check the publisher’s permission before reapproving.',
+      };
+      for (const feed of data ?? []) {
+        const card = document.createElement('article'); card.className = 'card';
+        const url = document.createElement('p'); url.textContent = feed.url;
+        const result = document.createElement('p');
+        result.textContent = feed.enabled
+          ? (labels[feed.last_result] ?? 'Waiting for the collector')
+          : feed.last_result === 'denied' ? labels.denied : 'Paused';
+        card.append(url, result);
+        if (feed.enabled) {
+          const pause = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Pause feed' });
+          pause.onclick = async () => {
+            pause.disabled = true;
+            const { error } = await supabase.rpc('pause_source_feed', { p_source: feed.source_id });
+            if (error) { result.textContent = friendlyDbError(error.message); pause.disabled = false; return; }
+            await showSourceFeeds(box);
+          };
+          card.append(pause);
+        }
+        box.append(card);
+      }
+    }
+
+    async function showCollectedLeads(box: HTMLElement, accepted = false) {
+      const query = supabase.from('source_lead').select('id,source_id,title,url,discovered_at')
+        .order('id', { ascending: !accepted }).limit(50);
+      const { data, error } = await (accepted ? query.eq('decision', 'accepted') : query.is('decision', null));
+      box.replaceChildren();
+      if (error) { box.textContent = friendlyDbError(error.message); return; }
+      const toggle = Object.assign(document.createElement('button'), {
+        className: 'btn secondary', textContent: accepted ? 'Show leads awaiting review' : 'Show accepted leads',
+      });
+      toggle.onclick = () => showCollectedLeads(box, !accepted);
+      box.append(toggle);
+      if (!data?.length) {
+        const empty = document.createElement('p');
+        empty.textContent = accepted ? 'No accepted leads yet.' : 'No leads awaiting review.';
+        box.append(empty);
+      }
+      for (const lead of data ?? []) {
+        const card = document.createElement('article'); card.className = 'card';
+        const link = Object.assign(document.createElement('a'), {
+          href: lead.url, textContent: lead.title, target: '_blank', rel: 'noopener noreferrer',
+        });
+        const details = document.createElement('p');
+        details.textContent = host(lead.url) + ' · ' + new Date(lead.discovered_at).toLocaleDateString('en-NG');
+        const outcome = document.createElement('p'); outcome.setAttribute('role', 'status');
+        card.append(link, details, outcome);
+        if (accepted) {
+          const draft = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Start listing draft' });
+          draft.onclick = async () => {
+            await show('new');
+            current.source_id = lead.source_id;
+            field('name').value = lead.title.slice(0, 160);
+            field('name').dispatchEvent(new Event('input'));
+            const origin = $('#lead-origin');
+            origin.textContent = 'Collected lead. Verify the official page and evidence before publishing.';
+            origin.hidden = false;
+          };
+          card.append(draft);
+        } else if (isAdmin) {
+          const approve = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Accept lead' });
+          const dismiss = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Dismiss lead' });
+          const decide = async (decision: 'accepted' | 'dismissed') => {
+            approve.disabled = dismiss.disabled = true;
+            const { error } = await supabase.rpc('review_source_lead', { p_lead: lead.id, p_decision: decision });
+            if (error) { outcome.textContent = friendlyDbError(error.message); approve.disabled = dismiss.disabled = false; return; }
+            await showCollectedLeads(box);
+          };
+          approve.onclick = () => decide('accepted');
+          dismiss.onclick = () => decide('dismissed');
+          card.append(approve, dismiss);
+        }
+        box.append(card);
+      }
+    }
+
+    // queues
+    async function show(q: string) {
+      const box = $('#queue'); $('#editor').hidden = q !== 'new'; box.innerHTML = '<p class="muted">Loading…</p>';
+      $('#lead-origin').hidden = true;
+      if (q === 'source_feeds') return showSourceFeeds(box);
+      if (q === 'source_leads') return showCollectedLeads(box);
+      if (q === 'new') { current = {}; f.reset(); $('#evidence').innerHTML = ''; addEvidence(); $('#ed-title').textContent = 'New listing'; box.innerHTML = ''; return; }
+      if (q === 'reports') {
+        const { data } = await supabase.from('report').select('id, cycle_id, field, note, created_at').eq('status', 'open').order('created_at');
+        box.innerHTML = (data ?? []).length ? '' : '<p class="muted">No open reports.</p>';
+        for (const r of data ?? []) { const d = document.createElement('div'); d.className = 'card';
+          d.innerHTML = `<p><strong>${r.field}</strong> on <a href="#" data-open="${r.cycle_id}">${r.cycle_id.slice(0, 8)}</a> · ${new Date(r.created_at).toLocaleString('en-GB')}</p><p></p>
+            ${[['confirmed','Confirmed (I fixed or withdrew it)'],['dismissed','Dismissed (listing is correct)']].map(([o, l]) => `<button class="btn secondary" data-resolve="${r.id}" data-o="${o}">${l}</button>`).join(' ')}`;
+          d.querySelectorAll('p')[1].textContent = r.note ?? ''; box.append(d); }
+        box.querySelectorAll<HTMLButtonElement>('[data-resolve]').forEach((b) => b.onclick = async () => {
+          const r = await supabase.rpc('resolve_report', { p_report: Number(b.dataset.resolve), p_outcome: b.dataset.o });
+          if (r.error) alert(friendlyDbError(r.error.message)); else show('reports'); });
+        return;
+      }
+      if (q === 'submissions') {
+        const { data } = await supabase.from('submission').select('id, kind, title, org_name, official_url, deadline_text, created_at').eq('status', 'new').order('created_at');
+        box.innerHTML = (data ?? []).length ? '' : '<p class="muted">No new submissions.</p>';
+        for (const s of data ?? []) { const d = document.createElement('div'); d.className = 'card'; d.textContent = `S-${s.id} · ${s.title} · ${s.org_name} · ${host(s.official_url)} · ${s.deadline_text ?? ''}`; box.append(d); }
+        return;
+      }
+      let query = supabase.from('cycle').select('id, label, status, deadline_at, risk_score, last_checked_at, programme:programme_id(name, slug)').order('deadline_at', { ascending: true, nullsFirst: false }).limit(100);
+      query = q === 'stale' ? query.eq('status', 'published').lt('last_checked_at', new Date(Date.now() - 30 * 864e5).toISOString()) : query.eq('status', q);
+      const { data, error } = await query;
+      if (error) { box.innerHTML = `<p>${friendlyDbError(error.message)}</p>`; return; }
+      box.innerHTML = data.length ? '' : '<p class="muted">Nothing here.</p>';
+      for (const c of data) { const d = document.createElement('div'); d.className = 'card';
+        const p = c.programme as unknown as { name: string; slug: string };
+        d.innerHTML = `<a href="#" data-open="${c.id}"></a> <span class="muted"></span>${c.risk_score >= 40 ? ' <span class="badge danger">admin</span>' : c.risk_score >= 20 ? ' <span class="badge urgent">2nd review</span>' : ''}`;
+        d.querySelector('a')!.textContent = `${p.name} (${c.label})`; d.querySelector('span')!.textContent = ` ${c.status} · deadline ${c.deadline_at?.slice(0, 10) ?? 'rolling'}`;
+        box.append(d); }
+      box.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) => a.onclick = (e) => { e.preventDefault(); open(a.dataset.open!); });
+    }
+    async function open(id: string) {
+      const { data: c } = await supabase.from('cycle').select('*, programme:programme_id(*)').eq('id', id).single();
+      const { data: ev } = await supabase.from('cycle_evidence').select('field,url,quote').eq('cycle_id', id).order('id');
+      if (!c) return;
+      current = { programme_id: c.programme_id, cycle_id: c.id, risk_score: c.risk_score ?? 0 }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
+      for (const [k, v] of Object.entries({ ...c.programme, ...c })) { const el = f.elements.namedItem(k) as HTMLInputElement | null;
+        if (!el || k === 'disciplines') continue; if (el.type === 'checkbox') el.checked = !!v; else if (Array.isArray(v)) el.value = v.join(','); else if (v != null) el.value = String(v); }
+      for (const o of $<HTMLSelectElement>('#disc').options) o.selected = c.programme.disciplines.includes(o.value);
+      if (c.deadline_at) field('deadline_local').value = new Date(Date.parse(c.deadline_at) + 3600e3).toISOString().slice(0, 16);
+      $('#evidence').innerHTML = ''; (ev ?? []).forEach(addEvidence); if (!ev?.length) addEvidence();
+      $<HTMLButtonElement>('#withdraw').hidden = !['published', 'closed', 'quarantined'].includes(c.status);
+      risk();
+      showProblems(await ruleProblems(c.id));
+    }
+    document.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => show(b.dataset.q!));
+    show('in_review');
+    document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach((el) => (el.hidden = !isAdmin));
+  </script>
+</Base>
+<style>
+  /* Light restyle only (forest sidebar, design tokens); console logic unchanged. */
+  .workspace { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-4); }
+  .workspace-side { background: var(--forest); border-radius: var(--radius-lg); padding: var(--space-5); }
+  .queues { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .queues .btn.secondary { color: var(--white); border-color: rgba(245, 243, 233, 0.4); }
+  .queues .btn.secondary:hover { background: var(--forest-2); }
+  .queues .btn:not(.secondary) { background: var(--citron); border-color: var(--citron); color: var(--ink); }
+  .workspace-side :focus-visible { outline-color: var(--citron); }
+  .ws-title { font-size: var(--text-xl); }
+  #editor fieldset { background: var(--ivory); border-radius: var(--radius); padding: var(--space-4); }
+  #editor legend { padding: 0 var(--space-1); }
+  #editor label { margin-bottom: var(--space-3); }
+  #editor input, #editor select, #editor textarea { display: block; margin-top: var(--space-1); }
+  #editor input[type=checkbox] { display: inline-block; width: 22px; height: 22px; min-height: 0; vertical-align: middle; }
+  #rule-problems { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--color-danger-bg); color: var(--color-danger); }
+  @media (min-width: 900px) {
+    .workspace { grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
+    .workspace-side { position: sticky; top: var(--space-4); min-height: 60vh; }
+    .queues { flex-direction: column; align-items: stretch; }
+    .queues .btn { justify-content: flex-start; }
+  }
+</style>

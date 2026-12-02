@@ -1,0 +1,203 @@
+---
+// S3 Listing detail. Carries gb-version/gb-hash markers that scripts/verify-deploy.ts reads after each deploy.
+// Every statement about the listing comes from packages/catalogue display rules; embedded JSON goes through safeJson (SEC-08).
+import Base from '../../layouts/Base.astro';
+import Arrow from '../../components/Arrow.astro';
+import { formatDeadline, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
+import { levelsText, statesText, fundingText, deadlineText, shortDate, closedNotice, listingJsonLd, isOpen } from '../../../../../packages/catalogue/src/display.ts';
+import { safeJson } from '../../../../../packages/catalogue/src/web.ts';
+import { bySlug, TYPE_LABEL, type Row } from '../../lib/data';
+export function getStaticPaths() { return [...bySlug().entries()].map(([slug, row]) => ({ params: { slug }, props: { row } })); }
+const { row } = Astro.props as { row: Row };
+const d = row.doc; const now = new Date().toISOString();
+const closed = d.status !== 'published';
+const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
+const quoted = new Set(evidence.map((e) => e.field.split('.')[0]));
+const pageUrl = new URL(`/p/${d.programme_slug}`, Astro.site).href;
+const jsonLd = listingJsonLd(d, pageUrl);
+const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
+const notice = closed ? closedNotice(d) : null;
+const funding = fundingText(d.funding_level);
+const states = statesText(d.eligible_states);
+const destination = host(d.apply_url ?? d.official_url);
+const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
+const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
+---
+<Base title={`${d.programme_name} (${d.label})`} description={d.summary}>
+  <Fragment slot="head">
+    <meta name="gb-version" content={String(d.version_id)} />
+    <meta name="gb-hash" content={row.snapshot_hash} />
+    <script type="application/ld+json" set:html={safeJson(jsonLd)} />
+  </Fragment>
+  <nav aria-label="Breadcrumb" class="crumbs"><a href="/discover">Discover</a> <span aria-hidden="true">›</span> <a href={`/discover?type=${d.type}`}>{TYPE_LABEL[d.type] ?? d.type}</a></nav>
+  {notice && <p class="card closed-banner" role="status"><strong>{notice.title}</strong> {notice.body} <a href="/subscribe">Get the weekly digest</a> to hear about new opportunities like this one.</p>}
+
+  <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
+    <section class="detail-head" data-cycle={d.cycle_id}>
+      <p class="badges"><span class="badge ok">{TYPE_LABEL[d.type] ?? d.type}</span>
+        <span class:list={['badge', closed ? 'danger' : 'outline']}>{statusBadge}</span>
+        {!closed && <span class="badge" data-tone={countdownTone(d.deadline_at, now)} data-countdown={d.deadline_at ?? ''} data-rolling={String(d.rolling)}>{countdownLabel(d.deadline_at, now, d.rolling)}</span>}
+        {d.fee_required && <span class="badge danger">Application fee</span>}</p>
+      <h1>{d.programme_name}</h1>
+      <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
+      <p class="summary">{d.summary}</p>
+      {!closed && (
+        <div class="actions" data-pagefind-ignore>
+          <a class="btn has-icon cta" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply on the official site <Arrow /></a>
+          <a class="btn secondary" href={saveHref} data-save={d.cycle_id}>Save and remind me</a>
+        </div>
+      )}
+      {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
+      <p id="save-msg" class="form-msg" role="status"></p>
+    </section>
+
+    <div class="detail-grid">
+      <section class="card facts" aria-labelledby="facts-h">
+        <h2 id="facts-h">About this opportunity</h2>
+        <dl>
+          <dt>Deadline</dt>
+          <dd>{deadlineText(d)}{d.deadline_at && !quoted.has('deadline') && <span class="badge unsure">No source quote</span>}</dd>
+          {d.benefit && <><dt>What you get</dt><dd>{d.benefit}{!quoted.has('benefit') && <span class="badge unsure">No source quote</span>}</dd></>}
+          {funding && <><dt>Funding</dt><dd>{funding}</dd></>}
+          <dt>Who can apply</dt>
+          <dd>Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
+          <dt>Cost to apply</dt>
+          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : 'Free to apply'}</dd>
+          <dt>Last checked</dt>
+          <dd>{d.last_checked_at ? `${shortDate(d.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</dd>
+        </dl>
+      </section>
+
+      <section class="card fit-card" aria-labelledby="fit-h" data-pagefind-ignore>
+        <h2 id="fit-h">Is this a fit for you?</h2>
+        <p class="muted">Requirements are checked on your device against what the organiser lists, independently of ranking and sponsorship.</p>
+        <details id="fit" open>
+          <summary>Check my fit</summary>
+          <div data-fit={d.cycle_id}>
+            <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>
+          </div>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <section class="evidence" aria-labelledby="ev-h" data-pagefind-ignore>
+    <h2 id="ev-h">Where this information comes from</h2>
+    {evidence.length ? <ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
+        <p class="muted">{host(e.url) && <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul>
+      : <p class="muted">No quotes recorded.</p>}
+    <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
+  </section>
+
+  <section id="report" class="panel report" aria-labelledby="report-h" data-pagefind-ignore>
+    <h2 id="report-h">Report a problem</h2>
+    <form data-report={d.cycle_id} novalidate>
+      <fieldset><legend>What's wrong?</legend>
+        {[['deadline','The deadline is wrong'],['link','The link is broken or goes somewhere else'],['eligibility','Who can apply is wrong'],['scam','This looks like a scam or asks for money'],['other','Something else']].map(([v, l]) =>
+          <label class="check"><input type="radio" name="field" value={v} required /> <span>{l}</span></label>)}
+      </fieldset>
+      <label class="field"><span>Details (optional)</span><textarea name="note" maxlength="1000" rows="3"></textarea></label>
+      <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action="report"></div>
+      <button class="btn" type="submit">Send report</button>
+      <p class="form-msg" role="status" data-report-msg></p>
+    </form>
+  </section>
+
+  <script type="application/json" id="gb-eligibility" set:html={safeJson(fitData)} />
+  <script>
+    import { postForm, loadTurnstile, resetTurnstile, FORM_COPY } from '../../scripts/forms';
+    // Save: a plain link to sign-in without JavaScript; with it, saves directly when a session exists (RLS: own rows only).
+    document.querySelector<HTMLAnchorElement>('[data-save]')?.addEventListener('click', async (e) => {
+      const a = e.currentTarget as HTMLAnchorElement; const msg = document.getElementById('save-msg')!;
+      e.preventDefault(); a.setAttribute('aria-busy', 'true');
+      try {
+        const { supabase } = await import('../../lib/supabase');
+        const { data } = await supabase.auth.getUser();
+        if (!data.user) { location.href = a.href; return; }
+        const { error } = await supabase.from('save').upsert({ member_id: data.user.id, cycle_id: a.dataset.save });
+        msg.textContent = error ? 'Could not save. Please try again.' : 'Saved. We will remind you 7 days and 2 days before the deadline.';
+      } catch { msg.textContent = 'Could not save. Please try again.'; }
+      a.removeAttribute('aria-busy');
+    });
+    // Report form: Turnstile loads only when the form comes into view or is used (keeps it off first load).
+    const report = document.querySelector<HTMLFormElement>('[data-report]');
+    if (report) {
+      const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { loadTurnstile(); io.disconnect(); } }, { rootMargin: '400px' });
+      io.observe(report); report.addEventListener('focusin', () => loadTurnstile(), { once: true });
+      report.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!report.checkValidity()) { report.reportValidity(); return; }
+        const fd = new FormData(report); const out = report.querySelector<HTMLElement>('[data-report-msg]')!; const btn = report.querySelector<HTMLButtonElement>('button[type=submit]')!;
+        btn.disabled = true; btn.setAttribute('aria-busy', 'true'); out.textContent = FORM_COPY.sending;
+        const r = await postForm('/api/report', { cycle_id: report.dataset.report, field: fd.get('field'), note: fd.get('note'), turnstile: fd.get('cf-turnstile-response') });
+        out.textContent = r.ok ? 'Thank you. An editor will check this within 2 working days.'
+          : r.message === FORM_COPY[429] ? 'Too many reports from your connection. Try again in a minute.'
+          : r.message === FORM_COPY.offline || r.message === FORM_COPY[403] ? r.message : 'We could not send that. Please try again.';
+        if (r.ok) report.reset();
+        btn.disabled = false; btn.removeAttribute('aria-busy'); resetTurnstile();
+      });
+    }
+  </script>
+  <script>
+    // Check my fit: the eligibility engine runs in the browser against a profile kept on this device (localStorage
+    // "gb.profile"). Nothing is sent to Grantbase. Verdict copy is owned by packages/eligibility (VERDICT_COPY).
+    import { fitView } from '../../../../../packages/eligibility/src/ui.ts';
+    import { todayWAT } from '../../../../../packages/eligibility/src/engine.ts';
+    const box = document.querySelector<HTMLElement>('[data-fit]')!;
+    const { e, completeness, deadline } = JSON.parse(document.getElementById('gb-eligibility')!.textContent!);
+    let profile = null; try { profile = JSON.parse(localStorage.getItem('gb.profile') ?? 'null'); } catch { /* storage blocked */ }
+    const p = (text: string, cls?: string) => Object.assign(document.createElement('p'), { textContent: text, className: cls ?? '' });
+    const list = (title: string, items: string[]) => {
+      const wrap = document.createElement('div'); wrap.append(p(title, 'fit-list-title'));
+      const ul = document.createElement('ul'); for (const i of items) ul.append(Object.assign(document.createElement('li'), { textContent: i }));
+      wrap.append(ul); return wrap;
+    };
+    box.replaceChildren();
+    if (!profile) {
+      const msg = p('Add your level, course and state on your '); const a = Object.assign(document.createElement('a'), { href: '/account#profile', textContent: 'profile' });
+      msg.append(a, ' to check your fit. It stays on this device.'); box.append(msg);
+    } else {
+      const v = fitView(e, completeness, profile, todayWAT(), deadline);
+      const badge = Object.assign(document.createElement('span'), { className: `badge ${v.tone}`, textContent: v.badge });
+      const head = document.createElement('p'); head.append(badge); box.append(head, p(v.line));
+      if (v.reasons.length) box.append(list("Doesn't match:", v.reasons));
+      if (v.advantages.length) box.append(list('Preferred by the organiser (an advantage, not a requirement):', v.advantages));
+      if (v.ask.length) box.append(list('Add to your profile for a clearer answer:', v.ask));
+      const upd = Object.assign(document.createElement('a'), { href: '/account#profile', className: 'btn secondary small', textContent: 'Update your profile' });
+      box.append(upd);
+    }
+  </script>
+</Base>
+
+<style>
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); }
+  .crumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); }
+  .closed-banner { background: var(--clay); border: 0; margin: var(--space-2) 0 var(--space-4); }
+  .closed-banner a { color: var(--ink); }
+  .detail-head { background: var(--white); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); }
+  @media (min-width: 810px) { .detail-head { padding: var(--space-8); } }
+  .detail-head h1 { font-size: var(--text-h2); margin: var(--space-3) 0 var(--space-2); }
+  .detail-head .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+  .sub { color: var(--muted); margin-bottom: var(--space-3); }
+  .summary { font-size: 1.0625rem; max-width: 44rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-5) 0 var(--space-3); }
+  .leave { margin: 0; }
+  .detail-grid { display: grid; gap: var(--space-4); margin-top: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 900px) { .detail-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+  .facts h2, .fit-card h2, .evidence h2, .report h2 { font-size: var(--text-lg); }
+  dl { margin: 0; display: grid; gap: var(--space-1); }
+  dt { font-weight: 600; font-size: var(--text-sm); margin-top: var(--space-3); }
+  dd { margin: 0; color: var(--ink); }
+  .badge.unsure { background: var(--ivory); border: 1px dashed var(--clay); margin-left: var(--space-2); font-size: var(--text-xs); vertical-align: middle; }
+  .fit-card { background: var(--white); }
+  #fit > summary { font-weight: 600; }
+  :global(.fit-list-title) { font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
+  :global([data-fit] ul) { margin: 0 0 var(--space-3); padding-left: 1.2em; }
+  .evidence { margin-top: var(--space-8); }
+  .quotes { list-style: none; padding: 0; margin: 0 0 var(--space-3); display: grid; gap: var(--space-3); }
+  blockquote { margin: 0 0 var(--space-2); font-size: 1.0625rem; }
+  .quotes .muted { margin: 0; }
+  .quotes a { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+  .report { margin-top: var(--space-8); max-width: 44rem; }
+  .cf-turnstile { min-height: 65px; margin: var(--space-2) 0 var(--space-3); }
+</style>

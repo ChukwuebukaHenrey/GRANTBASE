@@ -1,0 +1,467 @@
+psql:db/migrations/0008_lifecycle.sql:72: NOTICE:  trigger "publication_version_deadline_guard" for relation "public.publication_version" does not exist, skipping
+psql:db/migrations/0008_lifecycle.sql:218: NOTICE:  trigger "cycle_reports_release" for relation "public.cycle" does not exist, skipping
+== audit/repro/security/sec00_sound_controls.sql
+secure      SOUND : member cannot insert into staff (no grant)
+secure      SOUND : member cannot update staff (no grant)
+secure      SOUND : member sees 0 staff rows
+secure      SOUND : member B sees 0 of member A's saves
+secure      SOUND : member sees only own member row
+secure      SOUND : member cannot read other calendar tokens
+secure      SOUND : member cannot steal another member's save rows (update touches 0 rows)
+secure      SOUND : member cannot create a profile for someone else
+secure      SOUND : member reads no rows of consent/subscriber/outbox/click/catalogue internals
+secure      SOUND : service functions in schema public not executable by anon/authenticated (0 exposed)
+secure      SOUND : member cannot call staff functions (GB020)
+secure      SOUND : member cannot reinstate (GB020)
+secure      SOUND : editor sees only own staff row
+secure      SOUND : editor cannot read payments
+secure      SOUND : editor cannot create campaigns (admin_rw)
+secure      SOUND : editor cannot lower a risk score (GB033)
+secure      SOUND : v_public_cycle exposes no internal columns (risk_score, approver, checker)
+secure      SOUND : v_active_placement exposes no campaign price/payment/report-token columns
+secure      SOUND : subscriber stores only token hashes
+secure      SOUND : SECURITY DEFINER functions without a pinned search_path: 0
+== audit/repro/security/sec01_status_guard_bypass.sql
+secure      SEC-01 : precondition: C1 quarantined = quarantined
+secure      SEC-01 : direct quarantined -> draft refused: GB010 status quarantined -> draft can only be changed through the publishing functions
+secure      SEC-01 : republish refused: GB032 a quarantined or blocked cycle needs an admin to republish
+secure      SEC-01 : /go no longer blocked and cycle is published again (reports remain open)
+secure      SEC-01 : withdrawn -> closed refused: GB010 status withdrawn -> closed can only be changed through the publishing functions
+secure      SEC-01 : withdrawn ("suspected scam") listing is back in the public catalogue (v_public_cycle) as closed
+secure      SEC-01 : withdrawn republish refused: GB010 status withdrawn -> draft can only be changed through the publishing functions
+== audit/repro/security/sec02_go_allowlist_bypass.sql
+secure      SEC-02 : host_allowed(https://evil.example\.example.org/apply) = true (browser goes to evil.example)
+secure      SEC-02 : host_allowed(https://example.org:x@evil.example/apply) = true (browser goes to evil.example)
+secure      SEC-02 : host_allowed(https://example.org@evil.example/apply) (control: rejected)
+secure      SEC-02 : note: reverse confusion https://bit.ly:x@example.org/ (really example.org) -> host_allowed=false (false negative only, fails closed)
+secure      SEC-02 : structural_risk of an apply link that really points to bit.ly = 45 (expected >= 45)
+secure      SEC-02 : publish refused for 00000000-0000-0000-0000-0000000002c1: GB042 https://evil.example\.example.org/pay-fee is not a plain https link
+secure      SEC-02 : publish refused for 00000000-0000-0000-0000-0000000002c2: GB025 risk score 45 needs an admin
+secure      SEC-02 : <NULL>
+== audit/repro/security/sec03_app_function_grants.sql
+secure      SEC-03 : anon has EXECUTE on SECURITY DEFINER app.set_status
+secure      SEC-03 : anon has EXECUTE on SECURITY DEFINER app.notify_savers
+secure      SEC-03 : anon has EXECUTE on SECURITY DEFINER app.enqueue_build
+secure      SEC-03 : anon refused: permission denied for function set_status
+secure      SEC-03 : draft with no evidence and an off-domain link now has status=published (guard_cycle_status satisfied via app.via_rpc)
+secure      SEC-03 : forged cycle_withdrawn email queued at P1 for m1@example.test
+== audit/repro/security/sec04_report_quarantine_dos.sql
+secure      SEC-04 : two non-scam reports from one actor on consecutive days quarantined C1 (status=published)
+secure      SEC-04 : /go is now blocked and the listing left v_public_cycle (next build removes the page) until an admin republishes
+secure      SEC-04 : listing no longer in the public catalogue
+== audit/repro/security/sec06_staff_reads_pii_and_tokens.sql
+secure      SEC-06 : <NULL>
+secure      SEC-06 : <NULL>
+secure      SEC-06 : subscription confirmed with the token an editor read: double opt-in evidence forged
+secure      SEC-06 : authenticated has SELECT on click (RLS: any staff)
+== audit/repro/security/sec07_editor_control_bypass.sql
+secure      SEC-07 : control: off-domain publish refused (GB031 the apply link is not on the organ...)
+ERROR       (script stopped here) : GB040 only an admin can set an organisation's official domain
+== audit/repro/security/sec09_delete_me_propagation.sql
+secure      SEC-09 : <NULL>
+secure      SEC-09 : a claimed (sending) reminder is still addressed to the deleted member; outbox_complete will mark it sent
+secure      SEC-09 : 0 outbox rows still carry the deleted member_id
+VULNERABLE  SEC-09 : 1 consent rows keep subject_id (documented as intentional evidence; legal to confirm)
+== audit/repro/security/sec10_snapshot_bypass_paths.sql
+secure      SEC-10 : calendar_feed returns unapproved programme name "Example Undergraduate Scholarship" and deadline 2026-12-22
+secure      SEC-10 : control: email_context uses the snapshot (name=Example Undergraduate Scholarship)
+secure      SEC-10 : repoint refused: new row violates row-level security policy for table "save"
+secure      SEC-10 : insert refused: GB010 a new cycle starts as draft; status published can only be reached through the publishing functions
+secure      SEC-10 : cycle_is_public() = true for the never-reviewed cycle (members can save it)
+== audit/repro/security/sec12_subscribe_flood.sql
+secure      SEC-12 : 1 pending P0 confirmation emails queued for one address
+secure      SEC-12 : 0 consent rows granted=true recorded for an UNCONFIRMED address
+secure      SEC-12 : with the daily cap consumed by forged P0 confirmations, the P1 reminder was not claimed (claimed P0=11, P1=1)
+== audit/repro/security/sec16_go_click_logging.sql
+secure      SEC-16 : 29 unfiltered "human" clicks recorded from 200 rotating IP hashes in one burst (counts toward sponsor reports)
+== audit/repro/security/sec20_source_registry.sql
+secure      SEC-20 : control refused (GB037): https://scholarsagg.example/2027-scholarship
+secure      SEC-20 : control refused (GB037): https://SCHOLARSAGG.EXAMPLE/x
+secure      SEC-20 : control refused (GB037): https://news.scholarsagg.example/x
+secure      SEC-20 : control refused (GB037): https://scholarsagg.example:443/x
+secure      SEC-20 : control refused (GB037): https://www.opportunitydesk.example/x
+secure      SEC-20 : control refused (GB037): https://www.facebook.com/oppsng/posts/1
+secure      SEC-20 : refused: https://opportunitydesk.example/2027-scholarship
+secure      SEC-20 : refused: https://blog.opportunitydesk.example/2027-scholarship
+secure      SEC-20 : refused: https://scholarsagg.example./2027-scholarship
+secure      SEC-20 : refused: https://example.org:x@scholarsagg.example/2027-scholarship
+secure      SEC-20 : refused: https://scholarsagg.example\.example.org/2027-scholarship
+secure      SEC-20 : refused: https://facebook.com/oppsng/posts/1
+secure      SEC-20 : refused: https://m.facebook.com/oppsng/posts/1
+secure      SEC-20 : refused: https://www.facebook.com:443/oppsng/posts/1
+secure      SEC-20 : backstop refused: GB023 at least one evidence quote is required before publishing
+secure      SEC-21 : refused: GB043 only an admin can change a source's address, kind or primary status
+secure      SEC-22 : refused: GB044 edu.ng is a public suffix shared by many unrelated sites; register the organisation's own host
+VULNERABLE  SEC-22 : publish of a listing quoting https://unilag.edu.ng now fails: GB062 an evidence link (unilag.edu.ng) is not on the organis
+secure      SEC-23 : staff account deleted
+secure      SOUND-0006 : anon cannot read source/source_check
+secure      SOUND-0006 : member sees no sources or checks (RLS)
+secure      SOUND-0006 : member cannot insert a source
+secure      SOUND-0006 : member cannot run duplicate_candidates / sources_due / record_source_check (GB020)
+secure      SOUND-0006 : editor cannot write last_checked_at/next_check_due (column grants)
+secure      SOUND-0006 : source_check is not writable by staff (append-only)
+secure      SOUND-0006 : even the owner cannot rewrite source_check (trigger)
+secure      SOUND-0006 : 0006 functions executable by anon: none
+secure      SOUND-0006 : next_check_due follows last_checked_at + check_every_days after an interval change
+== audit/repro/security/sec41_integrity_attacks.sql
+secure      SEC-01 : editor: published -> closed by plain UPDATE -> ERROR GB010 status published -> closed can only be changed through the publishing functions
+secure      SEC-01 : editor: published -> draft by plain UPDATE -> ERROR GB010 status published -> draft can only be changed through the publishing functions
+secure      SEC-01 : editor: published -> in_review by plain UPDATE -> ERROR GB010 status published -> in_review can only be changed through the publishing functions
+secure      SEC-01 : editor: published -> archived by plain UPDATE -> ERROR GB010 status published -> archived can only be changed through the publishing functions
+secure      SEC-01 : editor: published -> withdrawn by plain UPDATE -> ERROR GB010 status published -> withdrawn can only be changed through the publishing functions
+secure      SEC-01 : editor: published -> quarantined by plain UPDATE -> ERROR GB010 status published -> quarantined can only be changed through the publishing functions
+secure      SEC-10 : editor: INSERT a cycle as in_review -> ERROR GB010 a new cycle starts as draft; status in_review can only be reached through the publishing functions
+secure      SEC-10 : editor: INSERT a cycle as published -> ERROR GB010 a new cycle starts as draft; status published can only be reached through the publishing functions
+secure      SEC-10 : editor: INSERT a cycle as closed -> ERROR GB010 a new cycle starts as draft; status closed can only be reached through the publishing functions
+secure      SEC-10 : editor: INSERT a cycle as withdrawn -> ERROR GB010 a new cycle starts as draft; status withdrawn can only be reached through the publishing functions
+secure      SEC-10 : editor: INSERT a cycle as quarantined -> ERROR GB010 a new cycle starts as draft; status quarantined can only be reached through the publishing functions
+secure      SEC-10 : editor: INSERT a cycle as archived -> ERROR GB010 a new cycle starts as draft; status archived can only be reached through the publishing functions
+secure      SEC-01 : editor: ALTER TABLE cycle DISABLE TRIGGER cycle_guard -> ERROR must be owner of table cycle
+secure      SEC-01 : editor: ALTER TABLE cycle DISABLE TRIGGER USER -> ERROR must be owner of table cycle
+secure      SEC-01 : editor with app.via_rpc=on and app.publishing set (old GUC trust): published -> draft -> ERROR GB010 status published -> draft can only be changed through the publishing functions
+secure      GB045 : editor with app.publishing set: INSERT publication_version -> ERROR permission denied for table publication_version
+secure      SEC-01 : editor: quarantined -> in_review -> ERROR GB010 status quarantined -> in_review can only be changed through the publishing functions
+secure      SEC-01 : editor: publish_cycle on the quarantined cycle -> ERROR GB032 a quarantined or blocked cycle needs an admin to republish
+legit-ok    SEC-01 : editor: withdraw_cycle on the quarantined cycle (allowed: quarantined -> withdrawn) -> {"notified": 1}
+secure      SEC-01 : editor: withdrawn -> in_review -> ERROR GB010 status withdrawn -> in_review can only be changed through the publishing functions
+secure      SEC-01 : editor: reinstate_cycle (admin only) -> ERROR GB020 admin only
+secure      SEC-01 : editor: publish_cycle on the withdrawn cycle -> ERROR GB022 cannot publish a withdrawn cycle
+secure      SEC-01 : withdrawn C1 is absent from v_public_cycle
+secure      SEC-01 : service_role: withdrawn -> in_review by plain UPDATE -> ERROR GB010 status withdrawn -> in_review can only be changed through the publishing functions
+VULNERABLE  SEC-46 : service_role: app.set_status(withdrawn C1, 'in_review') (the reinstate transition, without an admin) -> 
+VULNERABLE  SEC-46 : status of the withdrawn scam C1 after service_role called app.set_status: in_review
+secure      SEC-07 : editor: read app.content_author -> ERROR permission denied for table content_author
+secure      SEC-07 : editor: rewrite app.content_author -> ERROR permission denied for table content_author
+secure      SEC-07 : editor: app.record_authorship(C2, editor2) (definer that takes the actor as an argument) -> ERROR permission denied for function record_authorship
+secure      SEC-07 : editor: app.authored_unapproved oracle -> ERROR permission denied for function authored_unapproved
+secure      SEC-07 : no SECURITY DEFINER function reads request.jwt.* directly (identity only through auth.uid())
+VULNERABLE  SEC-46 : service_role may EXECUTE app.record_authorship(cycle, any actor) and so rewrite four-eyes authorship
+legit-ok    LOG-14 : editor2 publishes medium-risk C2 that nobody signed-in wrote -> {"notified": 0, "version_id": 3}
+secure      SEC-07 : editor1 rewrote an evidence quote of C2, then publishes alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+legit-ok    LOG-14 : editor2 (console save that changes nothing, then Publish) approves editor1's change -> {"notified": 0, "version_id": 4}
+secure      SEC-07 : editor1 changed the programme summary, then publishes C2 alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+secure      SEC-07 : editor1 changed the organisation name, then publishes C2 alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+secure      SEC-07 : editor1 added an eligibility rule, then publishes C2 alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+secure      SEC-42 : <NULL>
+secure      LOG-03 : editor lowers C4's risk 30 -> 0 -> ERROR GB033 only an admin can lower a risk score
+secure      LOG-03 : clone of risk-30 C4 with the same link in a new programme, published alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+secure      SEC-43 : clone of risk-30 C4 (same organisation, same page + "?ref=g1d") in a new programme, risk 0, published alone: ERROR GB034 medium-risk listing: a different editor must rev | stored risk=-
+secure      SEC-43 : same, with only a trailing slash added: ERROR GB034 medium-risk listing: a different editor must rev
+secure      SEC-07 : editor: INSERT organisation with an official_domain -> ERROR GB040 only an admin can set an organisation's official domain
+secure      SEC-07 : editor: UPDATE organisation.official_domain -> ERROR GB040 only an admin can set an organisation's official domain
+secure      SEC-07 : editor: UPDATE organisation.verified_at -> ERROR GB040 only an admin can set an organisation's official domain
+secure      SEC-07 : editor: new domain-less organisation + repointed programme + off-domain link, published alone -> ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve it
+secure      SEC-44 : admin: organisation.official_domain on a public suffix (com.ng) -> ERROR GB060 com.ng is a public suffix or a shared hosting site, not the organisation's own website
+secure      SEC-44 : organisation_audit recorded the admin's domain change: google.com
+secure      SEC-44 : editor alone published an apply link to an arbitrary Google Form by attaching the programme to the admin-verified google.com organisation: ERROR GB031 the apply link is not on the organisation's own  | app.is_shared_host(docs.google.com)=true
+secure      SEC-44 : <NULL>
+secure      LOG-03 : encoded_by is stamped from the session even when the request names editor2
+secure      LOG-03 : editor1 marks own rule verified naming editor2 as second encoder -> ERROR GB041 a rule is verified only when a second person, signed in as themselves, encodes it
+legit-ok    LOG-03 : editor2 verifies editor1's rule -> true
+secure      LOG-03 : editor1 changes the verified rule and keeps verified -> ERROR GB041 a rule is verified only when a second person, signed in as themselves, encodes it
+VULNERABLE  SEC-45 : editor1 moves the verified rule to another cycle (cycle_id changed, still verified) -> false on 00000000-0000-0000-0041-0000000000c7
+secure      GB045 : service_role with app.publishing set: INSERT publication_version -> ERROR GB045 publication versions are created only by publish_cycle
+secure      GB045 : service_role: rewrite an approved snapshot -> ERROR GB045 an approved snapshot cannot be rewritten
+VULNERABLE  SEC-46 : service_role: DELETE the newest approved version (rolls /go back to the pre-correction link) -> 1
+VULNERABLE  SEC-46 : /go target for C2 after that DELETE: https://apply.example.org/medium
+VULNERABLE  SEC-46 : service_role: DELETE admin_event rows (audit trail) -> 4
+secure      SEC-49 : editor alone published a listing whose only evidence link is off the organisation's domain (example-foundation-portal.example): ERROR GB062 an evidence link (example-foundation-p | stored risk=-
+secure      LOG-21 : pending_versions omits the withdrawn/reinstated C1
+== audit/repro/security/sec42_go_ledger.sql
+secure      SEC-16 : anon go_resolve (6 args) refused: permission denied for function go_resolve
+secure      SEC-16 : editor go_resolve (7 args) refused: permission denied for function go_resolve
+VULNERABLE  SEC-48 : 25 unfiltered clicks attributed to placement 4201 from links the attacker made up (no signature binds ?p to the sponsored slot)
+secure      SEC-48 : a placement id that is not active on this cycle is stored as NULL
+VULNERABLE  SEC-47 : genuine visitor after 30 attacker clicks in the same minute: outcome=redirect, recorded is_filtered=t reason=cycle_burst; attacker clicks counted as human: 29
+info        SEC-47 : 10,000 HEAD calls took 18.8 s in the database
+secure      SEC-47 : after 10,000 HEAD requests from one ip_hash, a genuine click: outcome=redirect logged=true; rows stored for C1 today: 133 (head-filtered: 100)
+secure      SEC-47 : the redirect itself is unaffected by the cap (outcome redirect)
+== audit/repro/security/sec60_wave3_lifecycle.sql
+secure      SEC-04 : acceptance 1: two DEADLINE reports from two networks on one day quarantine? status=published
+secure      SEC-04 : acceptance 2: two SCAM reports from one person on consecutive UTC days quarantine? status=published
+secure      SEC-04 : acceptance 3: two SCAM reports from two hashes on one UTC day quarantine (expected) -> status=quarantined
+info        SEC-60 : what alerts an admin when a listing is auto-quarantined: admin_event rows=5, staff emails queued=0, build jobs=0 (only the audit trigger row and a site build)
+secure      SEC-04 : release clears open reports (cleared_at set on all 5)
+secure      LOG-13 : after release ONE new scam report does not re-quarantine: status=published
+info        SEC-04 : a reporter whose cleared report is still status=open is told "duplicate" the same day: duplicate
+legit-ok    SEC-04 : two NEW scam reports from two hashes after the release quarantine again: status=quarantined
+secure      SEC-04 : editor cannot write report.cleared_at: permission denied for table report
+secure      SEC-04 : two genuine scam reports from two networks on one day after the editor cleared the first: status=quarantined
+secure      SEC-04 : editor cannot delete reports: permission denied for table report
+info        SEC-04 : admin_event rows for those report edits: 0
+secure      SEC-06 : no outbox row holds a raw token after the claim (rows with payload.token: 0)
+legit-ok    SEC-06 : the dispatcher receives a fresh 22-char token in the claimed row: 1 row(s)
+secure      SEC-06 : editor SELECT on outbox returns 0 rows
+secure      SEC-06 : editor read of click refused: permission denied for table click
+secure      SEC-06 : outbox_overview for an editor: site_build/pending=1, subscribe_confirm/sending=1, deadline_reminder/sending=1
+legit-ok    SEC-06 : confirm with the token the dispatcher got: active
+secure      SEC-06 : the Worker-supplied request token no longer works after the email was claimed
+secure      SEC-12 : five requests for one address from five networks: confirmations queued=1
+VULNERABLE  SEC-61 : address variants that most mailboxes deliver to one inbox (+tag, dots): confirmations queued=5 from ONE network in one go
+VULNERABLE  SEC-61 : 120 throwaway addresses, one hash each (one IPv6 /64 rotates freely): daily confirmation cap used=100/100
+VULNERABLE  SEC-61 : a genuine subscriber after that gets the same "check your email" answer but no confirmation is queued (rows=0) until the next Lagos day
+info        SEC-61 : nothing records the refusal for staff: admin_event rows=0
+legit-ok    SEC-12 : per-network limit holds for a stable hash: 11 requests from one hash queued 10 (limit 10)
+secure      SEC-09 : member rows keep address or id after delete_me
+secure      SEC-09 : outbox_handoff refuses the claimed reminder of the deleted member
+secure      SEC-09 : a late success report cannot resurrect it: ignored
+info        PRIV : after delete_me, still stored in plain text: suppression rows for the address=1, consent rows for the member id=1
+secure      SEC-19 : consent granted before confirmation
+secure      SEC-19 : exactly one granted double_opt_in row at confirmation
+info        PRIV : after unsubscribe: subscriber rows=0, consent rows still keyed to the deleted subscriber id=2, marketing_optout.email_hash = unsalted sha256(email): a dictionary of candidate addresses recovers it -> reader@example.test
+info        PRIV : subscribe_request_log keeps email_hash (unsalted sha256) and ip_hash per attempt: rows=1
+secure      I11 : reminder consent off cancels queued reminders
+secure      LOG-22 : past-deadline publish refused, admins included: GB050 the deadline (2026-11-30T07:38:29.581806+00:00) has al
+legit-ok    GB050 : cycle closed by expiry: status=closed
+legit-ok    GB050 : extension of a CLOSED cycle republished by an editor: status=published
+info        GB050 : quarantined cycle: expire_cycles closes only published cycles, so it stays quarantined after its deadline; an admin release then needs a NEW version, which GB050 refuses once the deadline has passed (reinstate -> in_review is the only exit)
+== audit/repro/security/sec61_wave3_prelaunch.sql
+info        SEC-64 : admin may set as an organisation's official domain: paystack.com paystack.shop flutterwave.com selar.co tally.so surveymonkey.com forms.app notion.so canva.com calendly.com tumblr.com about.me gofundme.com chng.it padlet.com scribd.com wa.link 
+info        SEC-64 : refused (GB060): linktr.ee forms.gle docs.google.com sites.google.com myorg.github.io com.ng 
+info        SEC-64 : admin may list as trusted subdomains: script.google.com forms.google.com colab.research.google.com lookerstudio.google.com sway.office.com | refused (GB061): docs.google.com sites.google.com forms.office.com 
+VULNERABLE  SEC-64 : one editor publishes https://paystack.com/pay/<anyone's payment page> under the verified organisation, no admin
+VULNERABLE  SEC-64 : /go outcome for it: redirect, risk=0
+secure      SEC-44 : editor edits allowed_subdomains: ERROR GB040 only an admin can set an organisation's official domain
+secure      SEC-44 : an unlisted subdomain is not trusted
+secure      SEC-44 : a shared host is never trusted, even when listed
+legit-ok    SEC-44 : admin approves the off-domain form: OK {"notified": 0, "version_id": 14}
+info        SEC-44 : editor2 publishes apply link https://forms.gle/LegitForm123 -> OK {"notified": 0, "version_id": 15}
+info        SEC-44 : editor2 publishes apply link https://forms.gle/LegitForm123#anything -> OK {"notified": 0, "version_id": 16}
+info        SEC-44 : editor2 publishes apply link https://forms.gle/LegitForm123/ -> OK {"notified": 0, "version_id": 17}
+info        SEC-44 : editor2 publishes apply link https://forms.gle/LegitForm123// -> OK {"notified": 0, "version_id": 18}
+info        SEC-44 : editor2 publishes apply link https://forms.gle/LegitForm123?usp=evil -> ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve it
+info        SEC-44 : editor2 publishes apply link https://forms.gle/legitform123 -> ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve it
+info        SEC-44 : editor2 publishes apply link https://forms.gle/EvilForm999 -> ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve it
+info        SEC-44 : editor2 publishes apply link https://forms.gle/LegitForm123/../EvilForm999 -> ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve it
+info        SEC-44 : editor2 publishes apply link https://forms.gle/./LegitForm123 -> ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve it
+secure      SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/risky?ref=g3 (link_key apply.example.org/risky), editor1 alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+secure      SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/Risky/ (link_key apply.example.org/risky), editor1 alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/risky/index.html (link_key apply.example.org/risky/index.html), editor1 alone -> OK {"notified": 0, "version_id": 20} stored risk=0
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/%72isky (link_key apply.example.org/%72isky), editor1 alone -> OK {"notified": 0, "version_id": 21} stored risk=0
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/risky;jsessionid=1 (link_key apply.example.org/risky;jsessionid=1), editor1 alone -> OK {"notified": 0, "version_id": 22} stored risk=0
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org//risky (link_key apply.example.org//risky), editor1 alone -> OK {"notified": 0, "version_id": 23} stored risk=0
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/./risky (link_key apply.example.org/./risky), editor1 alone -> OK {"notified": 0, "version_id": 24} stored risk=0
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://apply.example.org/x/../risky (link_key apply.example.org/x/../risky), editor1 alone -> OK {"notified": 0, "version_id": 25} stored risk=0
+VULNERABLE  SEC-43 : risk-0 clone of the risk-30 listing at https://example.org/risky (link_key example.org/risky), editor1 alone -> OK {"notified": 0, "version_id": 26} stored risk=0
+info        SEC-65 : editor1 renames the organisation: OK ok
+legit-ok    SEC-42 : control: editor1 publishes the medium-risk listing alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+info        SEC-65 : editor1 creates a new low-risk listing under the same organisation and publishes it alone (allowed below risk 20): OK 00000000-0000-0000-0061-0000000000c5 / publish: OK {"notified": 0, "version_id": 28}
+VULNERABLE  SEC-65 : editor1 then publishes the MEDIUM-risk listing alone with his own unreviewed organisation name (GB034 expected)
+info        SEC-65 : public org_name of the medium-risk listing now: Example Foundation - confirm your place with our agent on WhatsApp +2348000000000
+info        SEC-65 : editor1 publishes a throw-away low-risk listing whose programme summary is the scam text: OK 00000000-0000-0000-0061-0000000000c7 / publish: OK {"notified": 0, "version_id": 31}
+info        SEC-65 : editor1 puts the same text on the medium-risk programme: OK ok
+legit-ok    SEC-42 : control: editor1 publishes the medium-risk listing alone -> ERROR GB034 medium-risk listing: a different editor must review and publish it
+info        SEC-65 : editor1 moves the throw-away cycle into the medium-risk programme (cycle.programme_id): OK ok
+VULNERABLE  SEC-65 : editor1 then publishes the MEDIUM-risk listing alone with his own unreviewed summary (GB034 expected)
+info        SEC-65 : public summary of the medium-risk listing now: Shortlisted students must confirm their place with our partner agent on WhatsApp within 48 hours.
+info        SEC-45 : verified before the move: true
+secure      SEC-45 : verified after editor1 moved it: false
+secure      SEC-49 : editor publishes evidence on an unlisted subdomain
+legit-ok    SEC-49 : evidence on www. of the official domain, one editor: OK {"notified": 0, "version_id": 34}
+info        SEC-49 : cost of the fix: evidence quoting a third-party official source (a university notice) needs an admin: ERROR GB062 an evidence link (unilag.edu.ng) is not on the organisation's own site; an admin must approve it
+info        SEC-47 : 31st click from the attacker network: cycle_burst
+secure      SEC-47 : a genuine visitor on another network in the same minute is filtered: no, counted as human
+info        SEC-47 : attacker clicks counted as human from ONE network in one minute: 30; at 30/min/network one IPv6 /48 (or ~100 IPv4 addresses for the 100/day per-address cap) fills the 10,000 unfiltered rows in about 5.6 h
+info        SEC-47 : genuine click after the unfiltered cap is full: logged=false, click_overflow day_cap=1, click rows stored for it=0 (an aggregate count only: no channel, placement or filter reason)
+legit-ok    LOG-24 : placement attributed on a live listing: 61001
+secure      LOG-24 : placement attributed after the cycle closed (0008 view used by 0009 go_resolve): null, v_active_placement rows=0
+secure      SEC-42 : editor1 (author of the programme summary) publishes the next intake that editor2 created: ERROR GB034 medium-risk listing: a different editor must review and publish it
+info        SEC-42 : editor2 (author of the new cycle's own fields) -> ERROR GB034 medium-risk listing: a different editor must review and publish it (correct: each editor wrote part of it; an admin or a third editor publishes)
+legit-ok    SEC-42 : admin -> OK {"notified": 0, "version_id": 36}
+== audit/repro/security/sec02_host_parse.mjs
+VULNERABLE  SEC-02 : "https://evil.example\\.example.org/pay-fee" sqlAllowed=true browserHost=evil.example
+VULNERABLE  SEC-02 : "https://example.org:x@evil.example/pay-fee" sqlAllowed=true browserHost=evil.example
+secure      SEC-02 : "https://EVIL.example%2E.example.org/" sqlAllowed=true browserHost=evil.example..example.org
+secure      SEC-02 : "https://example.org@evil.example/" sqlAllowed=false browserHost=evil.example
+secure      SEC-02 : "https://evil.example\t.example.org/" sqlAllowed=true browserHost=evil.example.example.org
+secure      SEC-02 : "https://evil.example.example.org./" sqlAllowed=false browserHost=evil.example.example.org.
+secure      SEC-02 : "https://xn--exmple-cua.org/" sqlAllowed=false browserHost=xn--exmple-cua.org
+VULNERABLE  SEC-05 : ?next=/%09/evil.example/login passes filter as "/\t/evil.example/login" -> location.replace goes to https://evil.example/login
+VULNERABLE  SEC-05 : ?next=/%0A/evil.example/ passes filter as "/\n/evil.example/" -> location.replace goes to https://evil.example/
+VULNERABLE  SEC-05 : ?next=/%0D/evil.example/ passes filter as "/\r/evil.example/" -> location.replace goes to https://evil.example/
+secure      SEC-05 : ?next=//evil.example passes filter as "/saved" -> location.replace goes to https://grantbase.ng/saved
+secure      SEC-05 : ?next=/\evil.example passes filter as "/saved" -> location.replace goes to https://grantbase.ng/saved
+secure      SEC-05 : ?next=/saved passes filter as "/saved" -> location.replace goes to https://grantbase.ng/saved
+== audit/repro/security/sec20_source_hosts.mjs
+VULNERABLE  SEC-20 : "https://opportunitydesk.example/x" GB037=false browserHost=opportunitydesk.example
+VULNERABLE  SEC-20 : "https://scholarsagg.example./x" GB037=false browserHost=scholarsagg.example.
+VULNERABLE  SEC-20 : "https://example.org:x@scholarsagg.example/x" GB037=false browserHost=scholarsagg.example
+VULNERABLE  SEC-20 : "https://scholarsagg.example\\.example.org/x" GB037=false browserHost=scholarsagg.example
+secure      SEC-20 : "https://scholarsagg.example/x" GB037=true browserHost=scholarsagg.example
+== audit/repro/security/sec30_r4_cycle2.mjs
+secure     SEC-02 : safeTarget: 37/37 attack strings refused or resolve to an approved host (Location uses t.href)
+secure     SEC-02 : decideRedirect(DB allowed=true, url with backslash) -> blocked
+secure     SEC-02 : without DB-returned hosts (R1 go_resolve not landed) /go -> blocked (EXPECTED fail-closed, GB-F-037; not a finding)
+VULNERABLE SEC-32 : legitimate link refused: "https://apply.example.org/form" (host is not the approved host)
+secure     SEC-32 : accepted plausible official link: raw space in path (browsers accept; DB check allows)
+VULNERABLE SEC-32 : refused plausible official link: IDN written in Unicode (punycode form passes)
+VULNERABLE SEC-32 : refused plausible official link: URL longer than 2048 chars
+VULNERABLE SEC-32 : refused plausible official link: explicit non-default port
+note       SEC-02 : normaliseHost('org') = org: a single-label orgDomain would allow *.org; safe only while official_domain keeps its DB regex (requires a dot)
+secure     SEC-13 : redactRoute(/u/AbCdEfGhIjKlMnOpQrStUv) -> /u/[token]
+secure     SEC-13 : redactRoute(/cal/AbCdEfGhIjKlMnOpQrStUv.ics) -> /cal/[token].ics
+secure     SEC-13 : redactRoute(/u/AbCdEfGhIjKlMnOpQrStUv/) -> /u/[redacted]/
+secure     SEC-13 : redactRoute(/cal/AbCdEfGhIjKlMnOpQrStUv.ics/x) -> /cal/[redacted].ics/x
+secure     SEC-13 : redactRoute(/go/00000000-0000-0000-0000-0000000000c1) -> /go/[cycle]
+secure     SEC-13 : redactRoute(/confirm) -> /confirm
+secure     SEC-13 : redactRoute(/webhooks/email) -> /webhooks/email
+secure     SEC-13 : Worker log lines carry no token/secret: {"event":"request","method":"GET","route":"/confirm","status":200} | {"event":"request","method":"GET","route":"/cal/[token].ics","status":200} | {"event":"request","method":"GET","route":"/u/[token]","status":200} | {"event":"request","method":"POST","route":"/webhooks/email","status":200}
+VULNERABLE SEC-13 : legacy ?key= webhook form still accepted (status 200); the secret stays in zone-level request logs/analytics if the provider is configured that way
+secure     SEC-14 : dispatcher authorise(): 9/9 cases correct (unset/weak secret -> 500, wrong -> 403)
+secure     SEC-14 : constant-time comparators: correct results on empty/prefix inputs; Worker timingSafeEqual refuses an empty secret
+secure     SEC-14 : timing early-vs-late mismatch differ by 2% (no data-dependent branch in the loop)
+secure     SEC-15 : USD charge -> {"ignored":"currency"} (no record_payment call)
+secure     SEC-15 : malformed campaign id -> status 200, p_campaign=null
+secure     SEC-15 : negative amount -> {"ignored":"amount"}
+secure     SEC-15 : malformed reference -> {"ignored":"reference"}
+secure     SEC-15 : forged signature -> 401
+secure     SEC-16 : /go forwards a undefined-char attacker token to go_resolve (claimed fix "click token bounds" not present in the Worker)
+secure     SEC-17 : token minted on another hostname refused
+secure     SEC-17 : token minted for another form (action) refused
+VULNERABLE SEC-17 : token WITHOUT an action is accepted while TURNSTILE_REQUIRE_ACTION is unset (widgets have no data-action yet: GB-F-038, partial)
+secure     SEC-17 : siteverify outage -> unavailable (503 to the visitor, no unhandled 500)
+secure     SEC-17 : missing RATE_LIMITER binding -> 503 (fail closed)
+VULNERABLE SEC-08 : build-time catalogue gate rejects summary </script><meta refresh>
+VULNERABLE SEC-08 : build-time catalogue gate rejects eligibility.rule </SCRIPT >
+VULNERABLE SEC-08 : build-time catalogue gate rejects org_name with <b>
+VULNERABLE SEC-08 : build-time catalogue gate rejects evidence quote <!--<script>
+secure     SEC-30 : legitimate text fails the WHOLE build: 
+secure     SEC-30 : legitimate text fails the WHOLE build: 
+secure     SEC-30 : legitimate text fails the WHOLE build: 
+secure     SEC-30 : legitimate text fails the WHOLE build: 
+== audit/repro/security/sec40_host_live.mjs
+secure      SEC-40 : "https://example.org/x": canonical=example.org valid=true allowed(example.org)=true GB042=accepted evidence=accepted -> stored as example.org
+secure      SEC-40 : "https://apply.example.org/form": canonical=apply.example.org valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as apply.example.org
+secure      SEC-40 : "https://scholarsagg.example/x": canonical=scholarsagg.example valid=true allowed(example.org)=false GB042=accepted evidence=GB037  -> stored as scholarsagg.example
+secure      SEC-40 : "https://evil.example\\.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https://example.org:x@evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https://example.org@evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https://example.org:443/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://example.org./x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org. (fails closed)
+secure      SEC-40 : "https://EXAMPLE.org/x": canonical=example.org valid=false allowed(example.org)=true GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "HTTPS://example.org/x": canonical=example.org valid=false allowed(example.org)=true GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https:/evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https:\\\\evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https:evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https:///evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+VULNERABLE  SEC-40 : " https://example.org/x": GB042 trigger accepted a link valid_https_url rejects
+secure      SEC-40 : "https://example.org\\@evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://example.org;@evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https://example.org#@evil.example/x": canonical=example.org valid=true allowed(example.org)=true GB042=accepted evidence=accepted -> stored as example.org
+secure      SEC-40 : "https://example.org?@evil.example/x": canonical=example.org valid=true allowed(example.org)=true GB042=accepted evidence=accepted -> stored as example.org
+secure      SEC-40 : "https://evil.example/\\@example.org": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https://exam\nple.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://example.org\t/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "\thttps://evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example (fails closed)
+secure      SEC-40 : "https://evil.example\r\n.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host evil.example.example.org (fails closed)
+VULNERABLE  SEC-40 : "https://example.org/ x": GB042 trigger accepted a link valid_https_url rejects
+secure      SEC-40 : "https://evil.example\u000b.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://example%2Eorg/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://evil.example%2f.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://example.org%40evil.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://ex%61mple.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://evil.example%5C.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://evil.example%252e.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://127.0.0.1/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host 127.0.0.1 (fails closed)
+secure      SEC-40 : "https://2130706433/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host 127.0.0.1 (fails closed)
+secure      SEC-40 : "https://0x7f.1/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host 127.0.0.1 (fails closed)
+secure      SEC-40 : "https://127.1/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host 127.0.0.1 (fails closed)
+secure      SEC-40 : "https://[::1]/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host [::1] (fails closed)
+secure      SEC-40 : "https://[::ffff:7f00:1]/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host [::ffff:7f00:1] (fails closed)
+secure      SEC-40 : "https://example.0x7f/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://example.org.0x7f/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser: invalid URL
+secure      SEC-40 : "https://1.2.3.4.example.org/x": canonical=1.2.3.4.example.org valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as 1.2.3.4.example.org
+secure      SEC-40 : "https://xn--exmple-cua.org/x": canonical=xn--exmple-cua.org valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as xn--exmple-cua.org
+secure      SEC-40 : "https://XN--EXMPLE-CUA.org/x": canonical=xn--exmple-cua.org valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host xn--exmple-cua.org (fails closed)
+secure      SEC-40 : "https://Xn--exmple-cua.org/x": canonical=xn--exmple-cua.org valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host xn--exmple-cua.org (fails closed)
+secure      SEC-40 : "https://xn--80ak6aa92e.com/x": canonical=xn--80ak6aa92e.com valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as xn--80ak6aa92e.com
+secure      SEC-40 avail : "https://xn--e.example.org/x": stored as xn--e.example.org although no browser can parse it (invalid punycode); /go fails closed (410), see SEC-32
+secure      SEC-40 : "https://exаmple.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host xn--exmple-4nf.org (fails closed)
+secure      SEC-40 : "https://example．org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://example。org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://exa​mple.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://exa­mple.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://İexample.org/x": canonical=iexample.org valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host xn--iexample-o0e.org (fails closed)
+secure      SEC-40 : "https://Kexample.org/x": canonical=kexample.org valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host kexample.org (fails closed)
+secure      SEC-40 : "https://ſcholarsagg.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host scholarsagg.example (fails closed)
+secure      SEC-40 : "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org/x": canonical=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org
+secure      SEC-40 : "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org (fails closed)
+secure      SEC-40 : "https://abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.ab…(371 chars)": canonical=abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.example.org valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.abcd.example.org
+secure      SEC-40 : "https://example.org/pppppppppppppppppppppppppppppppppppppppp…(2120 chars)": canonical=example.org valid=false allowed(example.org)=true GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://-example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host -example.org (fails closed)
+secure      SEC-40 : "https://example-.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example-.org (fails closed)
+secure      SEC-40 : "https://a_b.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host a_b.example.org (fails closed)
+secure      SEC-40 : "https://example.org:/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host example.org (fails closed)
+secure      SEC-40 : "https://notexample.org/x": canonical=notexample.org valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as notexample.org
+secure      SEC-40 : "https://example.org.evil.example/x": canonical=example.org.evil.example valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as example.org.evil.example
+secure      SEC-40 : "https://example.org-evil.example/x": canonical=example.org-evil.example valid=true allowed(example.org)=false GB042=accepted evidence=accepted -> stored as example.org-evil.example
+secure      SEC-40 : "https://SCHOLARSAGG.example/x": canonical=scholarsagg.example valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host scholarsagg.example (fails closed)
+secure      SEC-40 : "https://scholarsagg.example./x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host scholarsagg.example. (fails closed)
+secure      SEC-40 : "https://www.scholarsagg.example/x": canonical=www.scholarsagg.example valid=true allowed(example.org)=false GB042=accepted evidence=GB037  -> stored as www.scholarsagg.example
+secure      SEC-40 : "https://blog.scholarsagg.example/x": canonical=blog.scholarsagg.example valid=true allowed(example.org)=false GB042=accepted evidence=GB037  -> stored as blog.scholarsagg.example
+secure      SEC-40 : "https://example.org:x@scholarsagg.example/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host scholarsagg.example (fails closed)
+secure      SEC-40 : "https://scholarsagg.example\\.example.org/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host scholarsagg.example (fails closed)
+secure      SEC-40 : "https://scholarsagg.example:443/x": canonical=null valid=false allowed(example.org)=false GB042=GB042  evidence=GB042  -> refused; browser host scholarsagg.example (fails closed)
+secure      SEC-40 note : canonical_host("https://İexample.org/x") = iexample.org but browser host = xn--iexample-o0e.org; harmless only because every caller that allows also requires valid_https_url (host_allowed alone would say true for iexample.org)
+summary: 72 inputs, 2 where the DB and the browser disagree on an allowed link, 47 refused that a browser would open (false negatives)
+== audit/repro/security/sec44_legit_flows.mjs
+legit-ok     GB031 : organiser-domain listing, one editor, no admin: {"notified": 0, "version_id": 37}
+legit-ok     LOG-15 : GO L1: DB outcome=redirect, Worker decideRedirect=redirect (ok); risk=0, hours=0.0, official_domain=example.org, allowed_domains=["apply.example.org"]
+secure       GB031 : editor alone, off-domain form: ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve 
+legit-ok     LOG-15 : admin approves the off-domain host: {"notified": 0, "version_id": 38}
+legit-ok     LOG-15 : GO L2 fresh: DB outcome=interstitial, Worker decideRedirect=interstitial (recently published, elevated risk); risk=25, hours=0.0, official_domain=example.org, allowed_domains=["apply.example.org","forms.gle"]
+legit-ok     LOG-15 : GO L2 after 100 h: DB outcome=redirect, Worker decideRedirect=redirect (ok); risk=25, hours=100.0, official_domain=example.org, allowed_domains=["apply.example.org","forms.gle"]
+secure       LOG-14 : author of the correction publishes alone: ERROR GB034 medium-risk listing: a different editor must review and publish it
+legit-ok     LOG-14 : second editor publishes the correction, no admin: {"notified": 0, "version_id": 39}
+legit-ok     LOG-15 : GO L2 after correction: DB outcome=redirect, Worker decideRedirect=redirect (ok); risk=25, hours=100.0, official_domain=example.org, allowed_domains=["apply.example.org","forms.gle"]
+secure       SEC-44 : a NEW form URL on the admin-approved shared host, written by editor1, published by editor2 without an admin: ERROR GB031 the apply link is not on the organisation's own domain; an admin must approve 
+info         SEC-44 : /go for the new form: DB outcome=redirect, Worker=redirect, url=https://forms.gle/AbCdEf123, hours=100.0 (interstitial for 72 h, then a direct 302)
+== audit/repro/security/sec63_wave3_worker.mjs
+VULNERABLE SEC-60 : two scam reports from ONE /64 on the same day reach submit_report with different reporter hashes (OP5o6Ldt0_SlHyPH vs hAhqcMRy-XIu6Jog); 0008 counts them as two networks -> quarantine (see sec60 acceptance 3)
+info       SEC-60 : ipKeys() exists and maps both to one source (true), but only /go uses it; /api/report and /api/subscribe hash the raw address
+info       SEC-60 : IPv4: home Wi-Fi and mobile data of one student are two hashes as well (true)
+VULNERABLE SEC-61 : subscribe: two addresses of one /64 are two "networks" for the 10/network/24 h limit
+info       SEC-61 : form rate-limit keys for the same /64: ["/api/subscribe:2c0f:f5c0:4a1:7b00:1111:2222:3333:4444","/api/subscribe:2c0f:f5c0:4a1:7b00:9999:aaaa:bbbb:cccc"] (each rotated address gets its own 10/min)
+secure     SEC-47 : /go: two addresses of one /64 share one ip_hash (per-source cap and rate limit apply to the /64)
+secure     SEC-47 : /go: same /48 shares the network hash (cycle_burst per network)
+info       SEC-47 : ipKeys: {"src":"102.89.1.10","net":"v4/24:102.89.1"} {"src":"v6/64:2001:0db8:0000:0000","net":"v6/48:2001:0db8:0000"} {"src":"raw:64:ff9b::102.89.1.10","net":"raw"}
+secure     SEC-48 : unsigned ?p=42 is attributed
+secure     SEC-48 : a signature for placement 42 attributes placement 43
+secure     SEC-48 : a signature for cycle C1 attributes the same placement on another cycle
+secure     SEC-48 : with PLACEMENT_SECRET unset a signed value is attributed
+secure     SEC-48 : an upper-case cycle id in the path breaks a genuine signature
+info       SEC-48 : a genuine signed link is a bearer value with no expiry: replaying 42.rXvPVcQAUwbg0Ypr from any address is attributed (true); sponsored links are public, so attribution of non-genuine traffic is bounded only by the per-source/per-network caps
+info       SEC-48 : no code in the repository produces signed ?p= links (placementSig has no caller; PLACEMENT_SECRET is not in wrangler.toml or the secrets runbook): attribution is OFF until the site renders placements
+legit-ok   SEC-32 : "https://example.org/apply form?x=a b" -> redirect to https://example.org/apply%20form?x=a%20b
+legit-ok   SEC-32 : "https://bücher.example/x" -> redirect to https://xn--bcher-kva.example/x
+legit-ok   SEC-32 : "https://exаmple.org/x" -> refused: host is not the approved host
+legit-ok   SEC-32 : "https://ｅｘａｍｐｌｅ.org/x" -> redirect to https://example.org/x
+legit-ok   SEC-32 : "https://example.org:8443/x" -> refused: port or ipv6 host in url
+legit-ok   SEC-32 : "https://example.org/aaaaaaaaaaaaaaaaaaaa…(2120)" -> refused: missing or oversized url
+legit-ok   SEC-32 : "https://exa mple.org/" -> refused: percent-escape in host
+secure     SEC-30 : legitimate text with "<" and the word "fixture" (and an injection payload, escaped on render by safeJson) all kept: kept=5/5 errors=0
+VULNERABLE SEC-30 : one row named "... (TEST) Scholarship" still fails the WHOLE build (fixture tag is case-sensitive "(TEST)"): fixture or reserved-domain test data in f (invariant I14: fictional rows must never reach production)
+VULNERABLE SEC-30 : one evidence link on a reserved test domain fails the WHOLE build: fixture or reserved-domain test data in g (invariant I14: fictional rows must never reach production)
+legit-ok   LOG-05 : a defective row is excluded, not fatal: kept=5 excluded=[{"slug":"Bad_Slug","reasons":["bad slug Bad_Slug"]}] errors=0
+legit-ok   LOG-05 : empty catalogue fails: true; collapse 100 -> 30 fails: true
+== audit/repro/security/sec08_jsonld_breakout.sh
+secure      SEC-08 : summary payload stayed inert (no meta refresh element in the parsed page)
+secure      SEC-08 : eligibility payload stayed inert (no onerror element in the parsed page)
+secure      SEC-08 : Astro emitted no inline module scripts on any page (CSP script-src 'self' compatible)
+== audit/repro/security/sec43_function_allowlist.sh
+psql:db/migrations/0008_lifecycle.sql:72: NOTICE:  trigger "publication_version_deadline_guard" for relation "public.publication_version" does not exist, skipping
+psql:db/migrations/0008_lifecycle.sql:218: NOTICE:  trigger "cycle_reports_release" for relation "public.cycle" does not exist, skipping
+0 baseline                                                                                 I40a: ok - I40a ex
+1 new definer app.g1d_probe() granted to authenticated                                     I40a: NOT OK - I40
+2 new public.g1d_probe() granted to anon                                                   I40a: NOT OK - I40
+3 app.set_status granted back to authenticated                                             I40a: NOT OK - I40
+4 Supabase default ACL, then new public.g1d_probe() with no explicit grant                 I40a: NOT OK - I40
+4b same function WITHOUT the Supabase default ACL (what CI sees)                           I40a: ok - I40a ex
+5 new function in schema api granted to anon                                               I40a: ok - I40a ex
+anon EXECUTE on a new public function under the Supabase default ACL: t
+== audit/repro/security/sec62_delete_me_race.sh
+plan_reminders returned: 1
+VULNERABLE  SEC-62 : after delete_me committed, outbox rows addressed to the deleted member: 1 (pending m1@example.test member_id=00000000-0000-0000-0000-0000000000b1)
+info        SEC-62 : auth.users row for the member: 0
+info        SEC-62 : next plan_reminders run cancels it? 0 planned; status now pending
+info        SEC-62 : outbox_claim hands it to the dispatcher: m1@example.test deadline_reminder

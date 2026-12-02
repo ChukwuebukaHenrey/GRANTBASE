@@ -1,0 +1,32 @@
+{
+  "name": "grantbase",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "workspaces": [
+    "apps/site",
+    "apps/worker"
+  ],
+  "scripts": {
+    "test": "node --test packages/*/test/*.test.ts apps/worker/test/*.test.ts scripts/test/*.test.ts",
+    "test:db": "bash scripts/db-test.sh",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "emails:preview": "node scripts/render-email-previews.ts",
+    "test:e2e:build": "node tests/e2e/scripts/build-site.mjs",
+    "test:e2e": "node tests/e2e/scripts/build-site.mjs && playwright test --trace off",
+    "test:e2e:strict": "E2E_STRICT=1 playwright test --trace off",
+    "test:e2e:run": "playwright test --trace off",
+    "verify:all": "npm run typecheck && npm test && npm run test:db"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.0.0",
+    "axe-core": "4.11.0",
+    "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}

@@ -1,0 +1,57 @@
+name: ci
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read }
+# Actions are pinned to full commit SHAs (docs/09-operations.md, supply chain); Dependabot bumps them weekly.
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env: { PGHOST: localhost, PGUSER: postgres, PGPASSWORD: postgres, TEST_DB: grantbase_test }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }   # single source of truth for the Node version (Astro 7 needs >=22.23.4)
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: pip install pyyaml && python3 scripts/check-openapi.py
+      - run: npm test
+      - run: sudo apt-get install -y postgresql-client
+      - run: npm run test:db
+      - name: Astro check (site + admin) against an empty catalogue
+        run: mkdir -p apps/site/src/data && echo '[]' > apps/site/src/data/catalogue.json && npm run check --workspace @grantbase/site
+      - name: Build the site against an empty catalogue
+        run: npm run build --workspace @grantbase/site
+
+  # Browser tests slot (owned by QA, task H1). Runs `npm run test:e2e` only once that script exists in the root
+  # package.json; until then the job is a no-op that passes, so merging this workflow never blocks on the tests.
+  e2e:
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Detect test:e2e script
+        id: detect
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.["test:e2e"] ? 0 : 1)'; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=e2e skipped::No test:e2e script in package.json yet."
+          fi
+      - if: steps.detect.outputs.present == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: .nvmrc }
+      - if: steps.detect.outputs.present == 'true'
+        run: npm ci
+      # QA: if the suite needs a browser, add its install step here (e.g. `npx playwright install --with-deps chromium`).
+      - if: steps.detect.outputs.present == 'true'
+        run: npm run test:e2e

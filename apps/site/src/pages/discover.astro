@@ -1,0 +1,244 @@
+---
+// S2 Discover (ADR-40: canonical discovery route; /browse redirects here with its query string). Static cards plus a
+// small filter script. Filter rules and URL state come from packages/catalogue (matchesFilters, parseDiscover), so the
+// client cannot drift from browse(). Without JavaScript every open card is listed and the filters are inert.
+import Base from '../layouts/Base.astro';
+import Card from '../components/OpportunityCard.astro';
+import Arrow from '../components/Arrow.astro';
+import { browse } from '../../../../packages/catalogue/src/index.ts';
+import { filterOptions, placementsFor, disciplineLabel, levelLabel, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
+import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
+const now = new Date().toISOString();
+const all = browse(DOCS, {}, now);
+const sponsored = placementsFor('browse_inline', PLACEMENTS, DOCS, now).slice(0, 1);
+const opts = filterOptions(all);
+// Type chips: the home-page categories always (so a category link never lands on a missing chip), then any other live type.
+const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types])];
+---
+<Base title="Discover opportunities" description="Search and filter verified scholarships, internships, fellowships and grants for Nigerian students." current="discover">
+  <form id="filters" action="/discover" method="get" novalidate>
+    <div class="page-head">
+      <p class="eyebrow">Explore what’s possible</p>
+      <h1>Find your next opportunity.</h1>
+      <p class="lead">Scholarships, grants, internships, fellowships and more. Start with your goals, not a crowded inbox.</p>
+      <div class="searchbar" role="search">
+        <label for="q">Search opportunities, topics or organisations</label>
+        <div class="search-row">
+          <input id="q" name="q" type="search" placeholder="e.g. law scholarship" autocomplete="off" />
+          <button class="btn accent" type="submit">Search</button>
+        </div>
+      </div>
+      <fieldset class="chips">
+        <legend class="visually-hidden">Opportunity type</legend>
+        <label class="chip"><input type="radio" name="type" value="" checked /><span>All opportunities</span></label>
+        {types.map((t) => <label class="chip"><input type="radio" name="type" value={t} /><span>{TYPE_LABEL[t] ?? t}</span></label>)}
+      </fieldset>
+    </div>
+
+    <div class="layout">
+      <button type="button" class="btn secondary filters-toggle" id="filters-open" aria-controls="filter-panel" aria-expanded="false" hidden>
+        Filters <span id="applied" class="applied" hidden></span></button>
+      <div id="filter-panel" class="filter-panel" aria-labelledby="filters-h">
+        <div class="filter-head">
+          <h2 id="filters-h">Refine results</h2>
+          <button type="button" class="btn secondary small close-filters" id="filters-close">Close</button>
+        </div>
+        <label class="field"><span>Field of study</span>
+          <select name="discipline"><option value="">Any field</option>{opts.disciplines.map((d) => <option value={d}>{disciplineLabel(d)}</option>)}</select></label>
+        <label class="field"><span>Level</span>
+          <select name="level"><option value="">Any level</option>{opts.levels.map((l) => <option value={l}>{levelLabel(l)}</option>)}</select></label>
+        <label class="field"><span>Closing</span>
+          <select name="closing"><option value="">Any time</option><option value="week">This week</option><option value="month">This month</option></select></label>
+        <label class="check"><input type="checkbox" name="nofee" value="1" /> <span>No application fee</span></label>
+        <div class="filter-actions">
+          <button type="button" class="btn secondary small" id="clear-all">Clear all</button>
+          <button type="button" class="btn small show-results" id="filters-done">Show results</button>
+        </div>
+      </div>
+
+      <div class="results-col">
+        <div class="results-head">
+          <h2 id="results-h">Explore opportunities</h2>
+          <p id="count" class="muted" role="status" aria-live="polite">{all.length} open</p>
+          <label class="sort"><span>Sort</span>
+            <select name="sort"><option value="deadline">Deadline (soonest first)</option><option value="recent">Recently added</option></select></label>
+        </div>
+
+        {sponsored.length > 0 && (
+          <section class="sponsored-slot" aria-label="Sponsored">
+            {sponsored.map((d) => <Card doc={d} now={now} sponsored />)}
+          </section>
+        )}
+
+        <div id="empty" role="status" aria-live="polite">
+          <div id="empty-body" class="card empty" hidden>
+            <h3 id="empty-title">No open opportunities match these filters.</h3>
+            <p id="empty-text"><a href="/discover" id="empty-clear">Clear filters</a> or <a href="/subscribe">get the weekly digest</a> so you hear about new ones.</p>
+          </div>
+        </div>
+        {all.length === 0 && (
+          <div class="card empty"><h3>There are no open listings right now.</h3>
+            <p>We only list opportunities an editor has checked against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear about new ones.</p></div>
+        )}
+        <div id="results" class="opp-grid" role="region" aria-labelledby="results-h">{all.map((d) => <Card doc={d} now={now} />)}</div>
+      </div>
+    </div>
+  </form>
+  <script>
+    import { matchesFilters, compareListings } from '../../../../packages/catalogue/src/index.ts';
+    import { parseDiscover, discoverQuery, appliedFilterCount, matchesQuery, type DiscoverState } from '../../../../packages/catalogue/src/display.ts';
+
+    const form = document.getElementById('filters') as HTMLFormElement;
+    const list = document.getElementById('results')!;
+    const cards = [...list.querySelectorAll<HTMLElement>('article[data-cycle]')];
+    const panel = document.getElementById('filter-panel')!;
+    const openBtn = document.getElementById('filters-open') as HTMLButtonElement;
+    const el = <T extends Element>(name: string) => form.elements.namedItem(name) as T | null;
+
+    function write(s: DiscoverState) {
+      (el<HTMLInputElement>('q')!).value = s.q;
+      for (const r of form.querySelectorAll<HTMLInputElement>('input[name=type]')) r.checked = r.value === s.type;
+      if (!form.querySelector<HTMLInputElement>('input[name=type]:checked')) {
+        // a type with no chip (no live listings and not a home category): add it so the selection stays visible
+        const chip = document.createElement('label'); chip.className = 'chip';
+        const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'type', value: s.type, checked: true });
+        const span = document.createElement('span'); span.textContent = s.type.replaceAll('_', ' ');
+        chip.append(input, span); form.querySelector('.chips')!.append(chip);
+      }
+      for (const k of ['discipline', 'level', 'closing', 'sort'] as const) {
+        const sel = el<HTMLSelectElement>(k)!; const v = String(s[k]);
+        if (v && ![...sel.options].some((o) => o.value === v)) sel.add(new Option(v.replaceAll('_', ' '), v));   // keep a shared value visible
+        sel.value = v || sel.options[0].value;
+      }
+      (el<HTMLInputElement>('nofee')!).checked = s.nofee;
+    }
+    function read(): DiscoverState { return parseDiscover(new URLSearchParams(new FormData(form) as unknown as Record<string, string>)); }
+
+    let searchHits: Set<string> | null = null;   // slugs Pagefind found for the current query (null = not available)
+    async function pagefindSlugs(q: string): Promise<Set<string> | null> {
+      try {
+        const url = '/pagefind/pagefind.js';
+        const pf = await import(/* @vite-ignore */ url) as { search(q: string): Promise<{ results: Array<{ data(): Promise<{ url: string }> }> }> };
+        const r = await pf.search(q);
+        const data = await Promise.all(r.results.slice(0, 40).map((x) => x.data()));
+        return new Set(data.map((d) => d.url.replace(/\.html$/, '').replace(/^.*\/p\//, '').replace(/[?#].*$/, '')));
+      } catch { return null; }
+    }
+
+    function apply(s: DiscoverState) {
+      const now = new Date().toISOString();
+      const query = { type: s.type || undefined, discipline: s.discipline || undefined, level: s.level || undefined, closing: s.closing || undefined, noFee: s.nofee };
+      let shown = 0;
+      for (const c of cards) {
+        const d = c.dataset;
+        const facts = { type: d.type ?? '', disciplines: (d.disciplines ?? '').split(' ').filter(Boolean), levels: (d.levels ?? '').split(' ').filter(Boolean),
+          states: (d.states ?? '').split(' ').filter(Boolean), deadline: d.deadline || null, fee: d.fee === 'true' };
+        const open = !(d.deadline && Date.parse(d.deadline) <= Date.parse(now));
+        const textHit = !s.q || matchesQuery(d.search ?? '', s.q) || (searchHits?.has(d.slug ?? '') ?? false);
+        const ok = open && textHit && matchesFilters(facts, query, now);
+        c.hidden = !ok; if (ok) shown++;
+      }
+      const key = (c: HTMLElement) => ({ deadline: c.dataset.deadline || null, version: Number(c.dataset.version), name: c.querySelector('h3')?.textContent ?? '' });
+      cards.sort((a, b) => compareListings(s.sort, key(a), key(b))).forEach((c) => list.append(c));
+      document.getElementById('count')!.textContent = `${shown} open`;
+      const body = document.getElementById('empty-body')!;
+      body.hidden = shown > 0 || cards.length === 0;
+      const onlySearch = !!s.q && appliedFilterCount(s) === 0;
+      document.getElementById('empty-title')!.textContent = onlySearch ? `No matches for “${s.q}”.` : 'No open opportunities match these filters.';
+      document.getElementById('empty-text')!.firstElementChild!.textContent = onlySearch ? 'Clear the search' : 'Clear filters';
+      if (onlySearch) document.getElementById('empty-text')!.dataset.search = '1'; else delete document.getElementById('empty-text')!.dataset.search;
+      const n = appliedFilterCount(s); const badge = document.getElementById('applied')!;
+      badge.hidden = n === 0; badge.textContent = `(${n} applied)`;
+      history.replaceState(null, '', location.pathname + discoverQuery(s));
+    }
+
+    async function update() {
+      const s = read();
+      searchHits = null;
+      apply(s);
+      if (s.q) { const hits = await pagefindSlugs(s.q); if (hits && read().q === s.q) { searchHits = hits; apply(s); } }
+    }
+
+    function restore() { write(parseDiscover(new URLSearchParams(location.search))); update(); }
+    form.addEventListener('change', update);
+    form.addEventListener('submit', (e) => { e.preventDefault(); update(); });
+    document.getElementById('clear-all')!.addEventListener('click', () => { const q = read().q; write({ ...parseDiscover(new URLSearchParams()), q }); update(); });
+    document.getElementById('empty-clear')!.addEventListener('click', (e) => { e.preventDefault(); write(parseDiscover(new URLSearchParams())); update(); (el<HTMLInputElement>('q')!).focus(); });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) restore(); });
+    window.addEventListener('popstate', restore);
+    restore();
+
+    // Mobile filters: the panel becomes a modal dialog with focus kept inside; closing returns focus to the button.
+    const mq = window.matchMedia('(min-width: 900px)');
+    openBtn.hidden = false;
+    let lastFocus: HTMLElement | null = null;
+    const focusables = () => [...panel.querySelectorAll<HTMLElement>('button, select, input, a[href]')].filter((x) => !x.hidden && x.offsetParent !== null);
+    function openPanel() {
+      lastFocus = document.activeElement as HTMLElement;
+      panel.classList.add('is-open'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+      openBtn.setAttribute('aria-expanded', 'true'); document.body.classList.add('no-scroll');
+      focusables()[0]?.focus();
+    }
+    function closePanel() {
+      if (!panel.classList.contains('is-open')) return;
+      panel.classList.remove('is-open'); panel.removeAttribute('role'); panel.removeAttribute('aria-modal');
+      openBtn.setAttribute('aria-expanded', 'false'); document.body.classList.remove('no-scroll');
+      (lastFocus ?? openBtn).focus();
+    }
+    openBtn.addEventListener('click', openPanel);
+    document.getElementById('filters-close')!.addEventListener('click', closePanel);
+    document.getElementById('filters-done')!.addEventListener('click', closePanel);
+    panel.addEventListener('keydown', (e) => {
+      if (!panel.classList.contains('is-open')) return;
+      if (e.key === 'Escape') { e.preventDefault(); closePanel(); return; }
+      if (e.key !== 'Tab') return;
+      const f = focusables(); if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    mq.addEventListener('change', () => { if (mq.matches) closePanel(); });
+  </script>
+</Base>
+
+<style>
+  .searchbar { margin-top: var(--space-6); background: var(--ivory); border-radius: var(--radius); padding: var(--space-3); }
+  .searchbar label { font-weight: 600; font-size: var(--text-sm); padding: 0 var(--space-2) var(--space-2); }
+  .search-row { display: flex; gap: var(--space-2); }
+  .search-row input { flex: 1 1 auto; min-width: 0; max-width: none; border-radius: var(--radius-pill); border-color: var(--color-input-border); min-height: 48px; }
+  .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0 0; }
+  .chip { position: relative; flex: none; }
+  @media (max-width: 899px) { .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: var(--space-2); margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scrollbar-width: thin; } }
+  .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .chip span { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 16px; border-radius: var(--radius-pill); background: var(--ivory);
+    font-size: var(--text-sm); cursor: pointer; border: 1px solid transparent; }
+  .chip input:checked + span { background: var(--citron); font-weight: 600; }
+  .chip input:checked + span::before { content: '✓'; margin-right: 6px; }
+  .chip input:focus-visible + span { outline: 3px solid var(--forest); outline-offset: 2px; }
+  .chip span:hover { border-color: var(--ink); }
+  .layout { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  .filters-toggle { justify-self: start; }
+  .applied { font-weight: 600; }
+  .filter-panel { display: none; }
+  .filter-panel.is-open { display: block; position: fixed; inset: 0; z-index: 30; overflow-y: auto; background: var(--white); padding: var(--space-4) var(--gutter) var(--space-8); }
+  .filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
+  .filter-head h2 { font-size: var(--text-lg); margin: 0; }
+  .filter-panel select { max-width: none; }
+  .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+  :global(body.no-scroll) { overflow: hidden; }
+  @media (min-width: 900px) {
+    .layout { grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+    .filters-toggle { display: none; }
+    .filter-panel { display: block; position: static; background: var(--ivory); border-radius: var(--radius); padding: var(--space-5); }
+    .close-filters, .show-results { display: none; }
+  }
+  .results-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-3); }
+  .results-head h2 { font-size: var(--text-lg); margin: 0; margin-right: auto; }
+  .results-head #count { margin: 0; }
+  .sort { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+  .sort select { width: auto; }
+  .sponsored-slot { margin-bottom: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px dashed var(--clay); }
+  .empty { margin-bottom: var(--space-4); background: var(--ivory); border: 0; }
+  .empty h3 { font-size: var(--text-lg); }
+  :global(#results article[hidden]) { display: none; }
+</style>
