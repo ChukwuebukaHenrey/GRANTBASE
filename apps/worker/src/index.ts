@@ -1,7 +1,7 @@
 // Grantbase edge Worker (Cloudflare Workers). The only server-side code on the request path.
 // Holds the Supabase service key; the browser never calls service functions directly (SQL test T16a).
 // Routes and contracts: docs/03-api.md and openapi.yaml. Topology: docs/01-runtime.md.
-import { decideRedirect, classifyRequest, safeTarget, ipHash, randomToken, sha256Hex, unsubscribeToken } from '../../../packages/platform/src/index.ts';
+import { decideRedirect, classifyRequest, safeTarget, ipHash, ipKeys, verifyPlacement, randomToken, sha256Hex, unsubscribeToken } from '../../../packages/platform/src/index.ts';
 import { pages } from './pages.ts';
 import { buildIcs } from './ics.ts';
 
@@ -16,6 +16,8 @@ export interface Env {
   SITE_ORIGIN: string;              // e.g. https://grantbase.ng
   CONSENT_TEXT_VERSION: string;     // e.g. 2026-12-v1
   RATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };   // Workers rate-limit binding (approximate)
+  GO_RATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };   // per-IP limit on /go CLICK LOGGING only (SEC-47); never blocks a redirect
+  PLACEMENT_SECRET?: string;        // signs sponsor placement ids in ?p=<id>.<sig> (SEC-48); unset: every ?p= is ignored for attribution
   ALLOW_NO_RATE_LIMITER?: string;   // "1" only in local/dev: without the binding public form POSTs are refused (fail closed)
   TURNSTILE_HOSTNAMES?: string;     // extra comma-separated hostnames a Turnstile token may be minted on (default: the SITE_ORIGIN host)
   TURNSTILE_REQUIRE_ACTION?: string; // "1" once the site widgets set data-action: tokens without the expected action are then refused
@@ -136,17 +138,22 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
     const rawToken = url.searchParams.get('t');
     const token = rawToken !== null && /^[A-Za-z0-9_-]{1,64}$/.test(rawToken) ? rawToken : null;
     const channel = (url.searchParams.get('s') ?? 'web').slice(0, 20);
-    // optional sponsor placement id (?p=): sent to go_resolve only when present, so the RPC call shape is unchanged for ordinary links
-    const placement = /^[0-9]{1,12}$/.test(url.searchParams.get('p') ?? '') ? Number(url.searchParams.get('p')) : null;
+    // optional sponsor placement (?p=<id>.<sig>): attributed only when the signature verifies (SEC-48); otherwise treated as absent
+    const placement = await verifyPlacement(env.PLACEMENT_SECRET, cycleId, url.searchParams.get('p'));
     type GoRow = { found: boolean; slug?: string; status?: string; url?: string; blocklisted?: boolean; allowed?: boolean; risk_score?: number; published_hours_ago?: number;
                    official_domain?: string | null; allowed_domains?: string[] | null };
     let state: Partial<GoRow> & { dbReachable: boolean };
     try {
+      // SEC-47: the click ledger is keyed on the visitor's address (IPv6: its /64) and network (IPv4 /24, IPv6 /48). A per-address Workers
+      // rate limit decides only whether this request may be LOGGED ('limited' = resolve and redirect, store nothing). The redirect is never blocked.
+      const keys = ipKeys(ip);
+      let uaClass: string = ua;
+      if (env.GO_RATE_LIMITER) { try { if (!(await env.GO_RATE_LIMITER.limit({ key: `go:${keys.src}` })).success) uaClass = 'limited'; } catch { /* limiter down: the database caps still apply */ } }
       const args: Record<string, unknown> = {
-        p_cycle: cycleId, p_token: token, p_ip_hash: await ipHash(ip, env.IP_HASH_SECRET, today()),
-        p_ua_class: ua, p_is_head: req.method === 'HEAD', p_channel: channel,
+        p_cycle: cycleId, p_token: token, p_ip_hash: await ipHash(keys.src, env.IP_HASH_SECRET, today()),
+        p_ua_class: uaClass, p_is_head: req.method === 'HEAD', p_channel: channel,
+        p_placement: placement, p_net: await ipHash(keys.net, env.IP_HASH_SECRET, today()),
       };
-      if (placement !== null) args.p_placement = placement;
       const r = await db.rpc<GoRow>('go_resolve', args);
       state = { dbReachable: true, ...r };
     } catch {
