@@ -359,7 +359,8 @@ create temp table pl7 as
   select (select id from a) as active_here, (select id from b) as other_cycle, (select id from c) as ended;
 grant select on pl7 to service_role;
 select t.as_user('service_role', null);
-select public.go_resolve(t.c7(12), null, 'ip-p1', 'browser', false, 'web', (select active_here from pl7));
+select public.go_resolve(p_cycle => t.c7(12), p_token => null, p_ip_hash => 'ip-p1', p_ua_class => 'browser', p_is_head => false, p_channel => 'web',
+                          p_placement => (select active_here from pl7));   -- the Worker's named-argument shape with ?p=
 select t.ok((select placement_id from t.last_click(t.c7(12))) = (select active_here from pl7), 'I34a an active placement of this cycle is attributed');
 select public.go_resolve(t.c7(12), null, 'ip-p2', 'browser', false, 'web', (select other_cycle from pl7));
 select t.ok((select placement_id from t.last_click(t.c7(12))) is null, 'I34b a placement of another cycle is not attributed');
@@ -368,7 +369,7 @@ select t.ok((select placement_id from t.last_click(t.c7(12))) is null, 'I34c a p
 select public.go_resolve(t.c7(12), null, 'ip-p4', 'browser', false, 'web', 999999999);
 select t.ok((select placement_id from t.last_click(t.c7(12))) is null, 'I34d an unknown placement id is not attributed');
 select public.go_resolve(p_cycle => t.c7(12), p_token => null, p_ip_hash => 'ip-p5', p_ua_class => 'browser', p_is_head => false, p_channel => 'web');
-select t.ok((select placement_id is null and ip_hash = 'ip-p5' from t.last_click(t.c7(12))), 'I34e calls without p_placement (the Worker''s usual shape) still work');
+select t.ok((select placement_id is null and ip_hash = 'ip-p5' from t.last_click(t.c7(12))), 'I34e named calls without p_placement (the Worker''s usual shape) still work');
 -- click hygiene
 select public.go_resolve(t.c7(12), repeat('A', 8000), 'ip-h1', 'browser', false, 'WhatsApp!!');
 select t.ok((select token is null and channel = 'other' from t.last_click(t.c7(12))), 'I35a an oversized token is dropped and an unknown channel stored as "other" (SEC-16)');
@@ -457,8 +458,10 @@ select t.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p
             'I40b every SECURITY DEFINER function pins its search_path');
 select t.ok(not has_function_privilege('anon', 'app.set_status(uuid,text)', 'execute') and not has_function_privilege('authenticated', 'app.notify_savers(uuid,text,text)', 'execute')
             and not has_function_privilege('authenticated', 'public.go_resolve(uuid,text,text,text,boolean,text,bigint)', 'execute')
-            and has_function_privilege('service_role', 'public.go_resolve(uuid,text,text,text,boolean,text,bigint)', 'execute'),
-            'I40c set_status and notify_savers are not callable by API roles; go_resolve is service-only');
+            and not has_function_privilege('anon', 'public.go_resolve(uuid,text,text,text,boolean,text)', 'execute')
+            and has_function_privilege('service_role', 'public.go_resolve(uuid,text,text,text,boolean,text,bigint)', 'execute')
+            and has_function_privilege('service_role', 'public.go_resolve(uuid,text,text,text,boolean,text)', 'execute'),
+            'I40c set_status and notify_savers are not callable by API roles; both go_resolve forms are service-only');
 
 -- ================================================================== VI. GB-F-033..036 source registry (SEC-20..23)
 select t.as_user('authenticated', '00000000-0000-0007-0000-0000000000e1');

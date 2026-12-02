@@ -13,7 +13,7 @@
 -- not a canonical https address · GB043 source reclassification is admin-only · GB044 source host is a public suffix ·
 -- GB045 publication versions are written only by publish_cycle. Status changes keep GB010. GB046-GB049 are reserved.
 -- Also: saves may point only at public cycles on UPDATE (SEC-10b); /go click ledger is capped per cycle per Lagos day and
--- flags rotating-hash bursts (SEC-16); go_resolve has one signature with an optional p_placement bigint.
+-- flags rotating-hash bursts (SEC-16); go_resolve gains a seven-argument form with p_placement bigint.
 
 -- ================================================================ 1. one shared host canonicaliser (SEC-02, SEC-20)
 -- Canonical host of an https URL as written, or NULL when the URL is not plainly unambiguous: backslash, whitespace or
@@ -449,8 +449,10 @@ alter table public.click alter column wat_day set default ((now() at time zone '
 comment on column public.click.wat_day is 'Lagos (WAT) calendar day of the click; daily reports group by this, not by UTC';
 comment on column public.click.outcome is 'what /go did; only redirect clicks are unfiltered (delivered)';
 
--- One /go function. p_placement (optional, default NULL) is the sponsor placement id from ?p= (placement.id is a bigint;
--- the Worker sends it only when present). It is stored only for an ACTIVE placement of THIS cycle, otherwise NULL.
+-- /go. p_placement is the optional sponsor placement id from ?p= (placement.id is a bigint; the Worker sends it only when
+-- present). It is stored only for an ACTIVE placement of THIS cycle, otherwise NULL. Calls without it use the original
+-- six-argument signature below, which is this function with p_placement NULL (a DEFAULT here would make six-argument calls
+-- ambiguous, and existing callers and privilege checks name the six-argument signature).
 -- Returns, from the latest approved snapshot: url, official_domain and allowed_domains (canonical hosts; admin-approved
 -- off-domain hosts included) for the Worker's independent re-check, plus status, risk_score (max of the editor score, the
 -- risk at approval and the snapshot's structural risk), published_hours_ago (since the current target was first approved),
@@ -467,10 +469,8 @@ comment on column public.click.outcome is 'what /go did; only redirect clicks ar
 -- False-positive risk: a genuine spike (a big WhatsApp broadcast, a newsletter send) of more than 30 people a minute on
 -- one listing is counted as cycle_burst, and real clicks beyond 10,000 a day go unrecorded. Both make reports
 -- UNDER-count, never over-claim, which is the safe direction for sponsor reports. Undetectable scanners remain.
-drop function if exists public.go_resolve(uuid, text, text, text, boolean, text);
-drop function if exists public.go_resolve(uuid, text, text, text, boolean, text, bigint);
-create function public.go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text,
-                                  p_is_head boolean, p_channel text, p_placement bigint default null) returns jsonb
+create or replace function public.go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text,
+                                             p_is_head boolean, p_channel text, p_placement bigint) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare c record; v record; snap jsonb; blocked boolean; target text; h text; org text; allowed_hosts text[]; allowed boolean;
         risk int; since timestamptz; hours numeric; outcome text; filtered boolean := false; why text; pl bigint; logged boolean;
@@ -524,6 +524,11 @@ begin
     'published_hours_ago', hours, 'blocklisted', blocked, 'allowed', allowed,
     'official_domain', org, 'allowed_domains', to_jsonb(allowed_hosts), 'outcome', outcome, 'logged', logged);
 end $$;
+
+create or replace function public.go_resolve(p_cycle uuid, p_token text, p_ip_hash text, p_ua_class text,
+                                             p_is_head boolean, p_channel text) returns jsonb
+language sql security definer set search_path = public, pg_temp as $$
+  select public.go_resolve(p_cycle, p_token, p_ip_hash, p_ua_class, p_is_head, p_channel, null::bigint) $$;
 
 -- SEC-10b: a member's save may point only at a public cycle on UPDATE as on INSERT (the site's upsert re-save takes this
 -- path). Without it a member could repoint a save at a draft, and the foreign key answered "does this uuid exist?".
@@ -647,7 +652,9 @@ grant execute on function app.all_iso2(text[]), app.url_host(text), app.canonica
   app.title_tokens(text), app.trusted_writer() to authenticated;
 grant execute on all functions in schema app to service_role;
 
-revoke execute on function public.go_resolve(uuid, text, text, text, boolean, text, bigint) from public, anon, authenticated;
-grant execute on function public.go_resolve(uuid, text, text, text, boolean, text, bigint) to service_role;
+revoke execute on function public.go_resolve(uuid, text, text, text, boolean, text, bigint),
+  public.go_resolve(uuid, text, text, text, boolean, text) from public, anon, authenticated;
+grant execute on function public.go_resolve(uuid, text, text, text, boolean, text, bigint),
+  public.go_resolve(uuid, text, text, text, boolean, text) to service_role;
 revoke execute on function public.consume_quota(text, int, date) from public, anon, authenticated;   -- already so since 0003; explicit
 grant select on app.content_author to service_role;   -- authorship is written only by the definer triggers
