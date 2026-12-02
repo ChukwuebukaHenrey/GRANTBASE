@@ -1,6 +1,6 @@
 // Builds apps/site against the TEST fixture into tests/e2e/.site-dist (isolated), then restores
 // apps/site/src/data/catalogue.json exactly as it was (or removes it if it did not exist).
-// The fixture therefore never stays in apps/site/src/data. Usage: node tests/e2e/scripts/build-site.mjs
+// If there was no catalogue.json, it is left as `[]` (never the fixture). The fixture therefore never stays in apps/site/src/data. Usage: node tests/e2e/scripts/build-site.mjs
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ const env = { ...process.env, PUBLIC_SUPABASE_URL: 'https://fixture-test.supabas
 let hadOriginal = false;
 function restore() {
   if (existsSync(backup)) { renameSync(backup, target); }
-  else if (!hadOriginal) rmSync(target, { force: true });
+  else if (!hadOriginal) writeFileSync(target, '[]'); // never leave the fixture behind; an empty catalogue is the safe default
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { restore(); process.exit(130); });
 
