@@ -13,7 +13,7 @@ Source of truth: `db/migrations/0001…0007`. This page explains them; if the tw
 ## Core ideas
 
 1. **Programme vs cycle.** A programme (`/p/{slug}`) is stable across years; a cycle is one intake with its own deadline and rules. Reminders and saves attach to cycles.
-2. **Approved snapshots.** Editors edit rows freely. Nothing reaches the public until `publish_cycle` writes a `publication_version` with a frozen JSON snapshot and its SHA-256. The public view, the `/go` redirect target and the emails all read the snapshot, so an unpublished edit cannot leak or redirect anyone (T04d, T19).
+2. **Approved snapshots.** Editors edit rows freely. Nothing reaches the public until `publish_cycle` writes a `publication_version` with a frozen JSON snapshot and its SHA-256. The public view, the `/go` redirect target and the emails all read the snapshot, so an unpublished edit cannot leak or redirect anyone (T04d, T19). Since 0008 the time-driven jobs do too: `expire_cycles` closes on the approved deadline (rolling cycles with a final date included), and `plan_reminders` and `calendar_feed` read `v_public_cycle` (L01a–d, L22a). A version whose deadline has already passed is refused (GB050).
 3. **Status changes only through functions.** A transition table (`app.cycle_transition_ok`, enforced by the `cycle_guard` trigger on INSERT and UPDATE) is the only way status moves; see [Cycle status machine](#cycle-status-machine) (T03, I01–I08).
 4. **Transactional state lives only in Postgres** (ADR-13). Quotas, outbox, dedupe and blocklists are rows with constraints, never Workers KV.
 5. **Paid placements are a separate model** (ADR-15). No `sponsored` column on cycles; organic queries never join placements.
@@ -35,8 +35,9 @@ Source of truth: `db/migrations/0001…0007`. This page explains them; if the tw
 | | `edge_blocklist` | Cycles `/go` must refuse right now |
 | | `report`, `submission` | Public reports and suggested listings |
 | Workspace | `save`, `calendar_token` | Member saves (reminder days ⊆ {30,14,7,3,2,1}) and hashed calendar tokens |
-| Distribution | `subscriber`, `consent`, `suppression` | Digest list (double opt-in), append-only consent ledger, never-email list |
-| | `outbox`, `quota_counter` | Message queue with priority P0–P4 and unique dedupe keys; atomic counters |
+| Distribution | `subscriber`, `consent`, `suppression` | Digest list (double opt-in; consent is written at confirmation), append-only consent ledger, never-email list (bounces, complaints) |
+| | `marketing_optout`, `subscribe_request_log` | Hash of each unsubscribed address (the subscriber row is deleted); hashed subscribe attempts for the per-address and per-network limits (7 days) |
+| | `outbox`, `quota_counter` | Message queue with priority P0–P4, unique dedupe keys and a hand-off stamp (`handed_at`); atomic counters |
 | Measurement | `click`, `event` | Outbound clicks (with filter reason) and product events, pseudonymous |
 | Commercial | `enquiry`, `campaign`, `placement`, `payment` | Sales pipeline, paid slots (always labelled "Sponsored"), Paystack records |
 | Audit | `admin_event` | Every real change (no-op saves skipped) to `cycle`, `organisation`, `programme`, `cycle_evidence`, `eligibility_spec` and `source`, with actor and changed fields |
@@ -57,18 +58,20 @@ Source of truth: `db/migrations/0001…0007`. This page explains them; if the tw
 | organisation, programme, cycle, eligibility_spec | on | – | SELECT, INSERT, UPDATE (cycle: content columns only; `organisation.official_domain`/`verified_*` admin-only, GB040) | staff_rw |
 | cycle_evidence | on | – | + DELETE | staff_rw |
 | report, submission, enquiry | on | – | SELECT | staff_rw |
-| publication_version, edge_blocklist, outbox, click, admin_event | on | – | SELECT | staff_read |
+| publication_version, edge_blocklist, admin_event | on | – | SELECT | staff_read |
+| outbox | on | – | SELECT | none: staff see no rows (no addresses, payloads or tokens, SEC-06); counts via `outbox_overview()` |
+| click | on | – | – | none: service only (SEC-06) |
 | campaign, placement | on | – | SELECT, INSERT, UPDATE | admin_rw |
 | payment | on | – | SELECT | admin_read |
-| consent, subscriber, suppression, quota_counter, event | on | – | – | none: service only |
+| consent, subscriber, suppression, quota_counter, event, marketing_optout, subscribe_request_log | on | – | – | none: service only |
 
 The two views run with their owner's rights by design (they are the public read model). Supabase's advisor will flag them as "security definer views"; that is expected. Their `where` clauses are tested (T04).
 
 ## Functions
 
-**Staff (callable by `authenticated`, role checked inside):** `publish_cycle`, `withdraw_cycle`, `reinstate_cycle` (admin), `resolve_report`.
+**Staff (callable by `authenticated`, role checked inside):** `publish_cycle`, `withdraw_cycle`, `reinstate_cycle` (admin), `resolve_report`, `outbox_overview` and `outbox_dead_letters` (redacted: counts, template, status, error; never addresses, member ids or payloads).
 **Member:** `set_reminder_consent`, `my_settings`, `create_calendar_token`, `delete_me`.
-**Service only:** `go_resolve` (6- and 7-argument forms), `submit_report`, `submit_listing`, `submit_enquiry`, `subscribe_request`, `subscribe_confirm`, `unsubscribe`, `record_bounce`, `outbox_claim`, `outbox_complete`, `outbox_skip`, `outbox_recover_stuck`, `plan_reminders`, `expire_cycles`, `build_weekly_digest`, `retention_purge`, `consume_quota`, `record_payment`, `track_event`, `calendar_feed`, `email_context`, `pending_versions`, `mark_build`, `mark_version_live`.
+**Service only:** `go_resolve` (6- and 7-argument forms), `submit_report`, `submit_listing`, `submit_enquiry`, `subscribe_request`, `subscribe_confirm`, `unsubscribe`, `record_bounce`, `outbox_claim`, `outbox_handoff`, `outbox_complete`, `outbox_skip`, `outbox_recover_stuck`, `plan_reminders`, `expire_cycles`, `build_weekly_digest`, `retention_purge`, `consume_quota`, `record_payment`, `track_event`, `calendar_feed`, `email_context`, `pending_versions`, `mark_build`, `mark_version_live`.
 **Internal (`app` schema):** `is_staff`, `is_admin`, `cycle_is_public`, `host_allowed`, `url_host`, `canonical_host`, `browser_host`, `valid_https_url`, `valid_host`, `is_public_suffix`, `cycle_snapshot`, `structural_risk`, `snapshot_risk`, `risk_floor`, `authored_unapproved`, `enqueue_build`, `notify_savers`, `set_status`, `site_origin`, `sha256_hex`, plus the trigger functions.
 
 All `security definer` functions pin `search_path = public, pg_temp`, and so do the 0007 invoker trigger functions. Since 0007, EXECUTE is revoked from PUBLIC/anon/authenticated on every `app` function, and from PUBLIC on functions the owner creates later (default privileges). Only these are granted: `is_staff`, `is_admin`, `cycle_is_public` (anon + authenticated, used by policies) and the pure link helpers `all_iso2`, `url_host`, `canonical_host`, `browser_host`, `host_allowed`, `valid_https_url`, `valid_host`, `is_public_suffix`, `site_host`, `title_tokens`, `trusted_writer` (authenticated: used by checks, index expressions and invoker triggers). Test I40a fails if any other function in `public` or `app` becomes executable by anon or authenticated.
@@ -86,7 +89,7 @@ Enforced by `cycle_guard` (BEFORE INSERT OR UPDATE OF status). Anything not list
 | `draft`/`in_review`/`closed`/`quarantined` → `published` | `publish_cycle` (quarantined: admin only, GB032); `published` needs a `publication_version` |
 | `published` → `closed` | `expire_cycles` |
 | `draft`/`in_review`/`published`/`closed`/`quarantined` → `withdrawn` | `withdraw_cycle` |
-| `published` → `quarantined` | `submit_report` (2 distinct open reporters) |
+| `published` → `quarantined` | `submit_report`: two open, uncleared **scam** reports from different reporter hashes on the same UTC day (the hash rotates daily, so one person on two days never counts twice). Releasing a quarantine marks its open reports cleared. |
 | `withdrawn`/`quarantined` → `in_review` | `reinstate_cycle` (admin) |
 | `closed`/`withdrawn` → `archived` | `expire_cycles` |
 | `archived` → anything; `withdrawn` → `closed`/`draft`/`published` | never |
@@ -174,20 +177,27 @@ False-positive risk: a genuine spike of more than 30 people a minute on one list
 | GB044 | `source` trigger and check | Source registered on a public suffix (`edu.ng`, `github.io` …) |
 | GB045 | `publication_version` trigger | Version written outside `publish_cycle`, or an approved snapshot rewritten |
 | GB046–GB049 | – | Reserved for the publishing-integrity area |
+| GB050 | `publication_version` trigger (0008) | The approved deadline has already passed: a past deadline is never published as open, rolling or not |
+| GB051–GB059 | – | Reserved for the lifecycle and notifications area |
 
 User-facing copy for each code: `packages/platform/src/errors.ts`. Test P-ERR fails if a code is raised without copy.
 
 ## Retention (run daily by `retention_purge`)
+
+Policy text: docs/legal/privacy.md "How long we keep it". Tests: db/test/60_lifecycle.sql (S09, S19, R01–R03).
 
 | Data | Kept | Then |
 |---|---|---|
 | Click member link + token | 90 days | set to null (pseudonymised) |
 | Click rows beyond the daily cap | – | not stored (10,000 per cycle per Lagos day) |
 | Click rows | 13 months | deleted |
-| Sent / skipped / dead outbox rows | 30 days | deleted |
-| Confirmation tokens in outbox payload | until sent | purged on success |
-| Account data | until the member deletes it | `delete_me` removes it immediately |
-| Consent ledger | life of the service + limitation period (legal to confirm) | kept as evidence |
+| Sent / skipped / dead outbox rows | 30 days after sending (creation, if never sent) | deleted |
+| Confirmation tokens | never stored in the outbox: issued by `outbox_claim` at send time, only its hash is kept on the subscriber | – |
+| Account data | until the member deletes it | `delete_me` removes it immediately, including the address, payload and member id of **every** outbox row (sent logs too); queued and claimed messages are cancelled, and the dispatcher's `outbox_handoff` check refuses a claimed one |
+| Digest subscription | until unsubscribed | the subscriber row is deleted at once; only `sha256(address)` stays in `marketing_optout` (an old link still answers "unsubscribed"); bounced/complained addresses stay in `suppression` |
+| Unconfirmed subscription requests | 30 days after the confirmation email | deleted |
+| Subscribe attempt log (hashed address and network) | 7 days | deleted |
+| Consent ledger | life of the service + limitation period (legal to confirm) | kept as evidence (subject id only, also after deletion) |
 
 ## Indexes
 

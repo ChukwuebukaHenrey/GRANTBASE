@@ -433,3 +433,7 @@ select t.ok(not exists (select 1 from public.subscriber where email in ('lc-neve
 select t.ok(not exists (select 1 from public.subscribe_request_log), 'R02 subscribe attempt logs (hashes) are removed after 7 days');
 select t.ok(not exists (select 1 from public.outbox where status in ('sent','skipped','dead')), 'R03 send logs are removed 30 days after sending');
 select t.as_owner();
+-- the SEC-04 change only narrows WHEN quarantine happens; a quarantined listing still needs an admin (GB032, 0007)
+select t.as_user('authenticated', t.u8('e2'));
+select t.refused($q$select public.publish_cycle(t.c8(22))$q$, 'GB032', 'S04d an editor still cannot republish a report-quarantined listing');
+select t.as_owner();
