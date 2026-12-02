@@ -20,5 +20,10 @@ export default defineConfig({
     { name: 'small-320', use: { browserName: 'chromium', viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true } },
     { name: 'desktop-1280', use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: { command: `node tests/e2e/scripts/serve.mjs ${PORT}`, url: `http://127.0.0.1:${PORT}/index.html`, reuseExistingServer: !process.env.CI, timeout: 30_000 },
+  // 4321: fixture catalogue; 4322: empty catalogue; 4323: fixture catalogue + two paid placements (see build-site.mjs)
+  webServer: [
+    { command: `node tests/e2e/scripts/serve.mjs ${PORT}`, url: `http://127.0.0.1:${PORT}/index.html`, reuseExistingServer: !process.env.CI, timeout: 30_000 },
+    { command: `node tests/e2e/scripts/serve.mjs ${PORT + 1} tests/e2e/.site-dist-empty`, url: `http://127.0.0.1:${PORT + 1}/index.html`, reuseExistingServer: !process.env.CI, timeout: 30_000 },
+    { command: `node tests/e2e/scripts/serve.mjs ${PORT + 2} tests/e2e/.site-dist-sponsored`, url: `http://127.0.0.1:${PORT + 2}/index.html`, reuseExistingServer: !process.env.CI, timeout: 30_000 },
+  ],
 });

@@ -74,7 +74,7 @@ export const test = base.extend<{ csp: string[] }>({
 export { expect };
 
 export const PAGES: Array<{ path: string; name: string }> = [
-  { path: '/', name: 'home' }, { path: '/browse', name: 'browse' }, { path: '/p/fixture-open-scholarship', name: 'detail-open' },
+  { path: '/', name: 'home' }, { path: '/discover', name: 'discover' }, { path: '/p/fixture-open-scholarship', name: 'detail-open' },
   { path: '/p/fixture-closed-grant', name: 'detail-closed' }, { path: '/p/fixture-fee-competition', name: 'detail-fee' },
   { path: '/subscribe', name: 'subscribe' }, { path: '/submit', name: 'submit' }, { path: '/advertise', name: 'advertise' },
   { path: '/saved', name: 'saved' }, { path: '/account', name: 'account' }, { path: '/privacy', name: 'privacy' }, { path: '/terms', name: 'terms' },

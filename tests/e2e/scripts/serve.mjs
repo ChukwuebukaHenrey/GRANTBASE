@@ -1,6 +1,6 @@
 // Tiny static server for the isolated fixture build (mimics Cloudflare Pages: extensionless URLs map to .html,
 // unknown paths return 404.html with status 404, headers come from the site's own public/_headers).
-// Usage: node tests/e2e/scripts/serve.mjs [port]
+// Usage: node tests/e2e/scripts/serve.mjs [port] [dist dir relative to the repo root]
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const root = path.resolve(fileURLToPath(import.meta.url), '../../../..');
-const dist = path.join(root, 'tests/e2e/.site-dist');
+const dist = path.resolve(root, process.argv[3] ?? 'tests/e2e/.site-dist');
 const port = Number(process.argv[2] ?? process.env.E2E_PORT ?? 4321);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.pf_index': 'application/octet-stream', '.pf_meta': 'application/octet-stream', '.pf_fragment': 'application/octet-stream', '.pf_filter': 'application/octet-stream', '.pagefind': 'application/octet-stream', '.wasm': 'application/wasm', '.txt': 'text/plain' };
 
