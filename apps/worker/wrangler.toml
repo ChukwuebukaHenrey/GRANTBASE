@@ -17,6 +17,8 @@ routes = [
 [vars]
 SITE_ORIGIN = "https://grantbase.ng"
 CONSENT_TEXT_VERSION = "2026-12-v1"
+# every site form now sends data-action (GB-F-038), so refuse Turnstile tokens without the expected action (SEC-17)
+TURNSTILE_REQUIRE_ACTION = "1"
 
 # Approximate per-IP abuse limit for public forms (ADR-13: never used for billing or security decisions).
 # Check the binding syntax against the current Workers Rate Limiting docs before first deploy.
@@ -43,7 +45,7 @@ routes = [ { pattern = "staging.grantbase.ng/go/*", zone_name = "grantbase.ng" }
            { pattern = "staging.grantbase.ng/u/*", zone_name = "grantbase.ng" },
            { pattern = "staging.grantbase.ng/cal/*", zone_name = "grantbase.ng" },
            { pattern = "staging.grantbase.ng/webhooks/*", zone_name = "grantbase.ng" } ]
-vars = { SITE_ORIGIN = "https://staging.grantbase.ng", CONSENT_TEXT_VERSION = "2026-12-v1" }
+vars = { SITE_ORIGIN = "https://staging.grantbase.ng", CONSENT_TEXT_VERSION = "2026-12-v1", TURNSTILE_REQUIRE_ACTION = "1" }
 # observability is not inherited by environments: repeat it so staging also never records full request URLs (tokens).
 [env.staging.observability]
 enabled = true

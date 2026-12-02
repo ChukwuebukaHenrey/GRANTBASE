@@ -64,3 +64,16 @@ Re-run by the orchestrator on the integration branch:
 | known() markers remaining | none (QA-21 fixed in apps/site/src/pages/discover.astro: role=region) |
 | `npm test` / `npm run typecheck` | 159 pass / exit 0 |
 QA-01..18, 20 verified FIXED by H2 with genuinely passing strict tests (docs/audit/QA-H2.md); QA-21 found by H2 and fixed by the orchestrator.
+
+## §5 Integration checkpoint 5 — migration 0007 merged (R1b + G1d), 2 Dec 2026
+Re-run by the orchestrator on the integration branch after merging fix/R1b-integrity and audit/G1d-0007:
+| Command | Result |
+|---|---|
+| `npm ci` / `npm audit` | 0 vulnerabilities |
+| `npm test` / `npm run typecheck` | 160 pass, 0 fail / exit 0 |
+| `python3 scripts/check-openapi.py` | ok: 8 RPCs, 20 paths, 24 operations |
+| `npm run check -w @grantbase/site` | 0 errors |
+| `wrangler deploy --dry-run` | 26.51 KiB; TURNSTILE_REQUIRE_ACTION="1" bound |
+| `TEST_DB=gb_integ4 npm run test:db` | exit 0, 300 `ok -` assertions (154 + 146 in 50_integrity.sql) |
+| e2e build + `E2E_STRICT=1 playwright test` | 823 passed, 0 failed, 158 skipped |
+| `bash audit/repro/security/run.sh` (updated harness) | secure: SEC-01 (23), 02 (16 live), 03, 05 (live), 07 (14), 08, 10 (10), 13 (8), 14, 15, 16, 17, 20 (16), 21, 22, 23, 40 (73 hostile URLs), legit flows; still VULNERABLE: R2 scope SEC-04, 06, 09, 10 calendar, 12; follow-ups SEC-30, 32, 42..49, SEC-13 legacy ?key=, SEC-17 (closed now by config); stale scripts sec02_host_parse.mjs/sec20_source_hosts.mjs (copy the pre-0007 regex and pre-C2 filter; superseded by sec40_host_live.mjs and the H2 e2e SEC-05 tests) |
