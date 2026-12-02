@@ -15,7 +15,9 @@ for f in db/migrations/*.sql; do $PSQL -d "$DB" -f "$f" >/dev/null; done
 $PSQL -d "$DB" -f audit/repro/security/00_fixtures.sql >/dev/null
 for f in audit/repro/security/sec*.sql; do
   echo "== $f"
-  $PSQL -d "$DB" -f "$f" 2>&1 | sed -n 's/^.*NOTICE:  //p'
+  # no ON_ERROR_STOP here: a script whose attack is now refused by a raised error (e.g. sec07 at GB040) must not end the run;
+  # the first ERROR line is printed so the refusal is visible (G1d, cycle 2)
+  psql -X -q -d "$DB" -f "$f" 2>&1 | sed -n 's/^.*NOTICE:  //p; /ERROR:  current transaction is aborted/d; s/^psql:[^ ]* ERROR:  /ERROR       (script stopped here) : /p' || true
 done
 for f in audit/repro/security/sec*.mjs; do echo "== $f"; node "$f"; done
 if [ "${SKIP_SITE_BUILD:-0}" != 1 ]; then for f in audit/repro/security/sec*.sh; do echo "== $f"; bash "$f"; done; fi

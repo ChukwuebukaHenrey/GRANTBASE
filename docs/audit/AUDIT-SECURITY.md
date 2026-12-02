@@ -552,3 +552,197 @@ Shown in `sec20` (all lines `secure`) and by reading the code.
 - **Not verified:** SEC-16 Worker side (the claimed fix is not in the code).
 - **New:** SEC-30 (Medium), SEC-32 (Low).
 - **Still open, not R4's:** SEC-01, the SQL side of SEC-02, SEC-03, SEC-04, SEC-05, SEC-06, SEC-07, SEC-09, SEC-10, SEC-12, SEC-19 and SEC-20 to SEC-23. Their repro lines still print `VULNERABLE`.
+
+---
+
+## Cycle 2 — R1b / migration 0007 (re-verification of publishing integrity, G1d)
+
+- **Scope:** `db/migrations/0007_integrity.sql` and the claims attached to it, on branch `audit/G1d-0007`, created from `fix/R1b-integrity` at `f0b09da` (which already merges the integration branch). Read alongside `db/test/50_integrity.sql` (146 assertions), `docs/02-database.md`, `docs/CANONICAL_SPEC.md` §6.1 and register rows GB-F-010, 011, 012, 021, 022, 026, 033–037. I did not write this code and did not rely on the remediator's tests as evidence.
+- **Reproduction** (Postgres 16; every database is named `gb_g1d*`):
+
+  ```bash
+  export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres
+  REPRO_DB=gb_g1d_repro SKIP_SITE_BUILD=1 bash audit/repro/security/run.sh       # all sec*.sql and sec*.mjs, including the new ones
+  REPRO_DB=gb_g1d_repro node audit/repro/security/sec40_host_live.mjs            # hostile URLs against the LIVE DB functions vs the WHATWG parser
+  psql -X -q -d gb_g1d_repro -f audit/repro/security/sec41_integrity_attacks.sql 2>&1 | sed -n 's/^.*NOTICE:  //p'
+  psql -X -q -d gb_g1d_repro -f audit/repro/security/sec42_go_ledger.sql 2>&1 | sed -n 's/^.*NOTICE:  //p'   # about 15 s (10,000 calls)
+  DB=gb_g1d_allow bash audit/repro/security/sec43_function_allowlist.sh          # mutation test of I40a in a scratch DB
+  REPRO_DB=gb_g1d_repro node audit/repro/security/sec44_legit_flows.mjs          # legitimate flows through go_resolve and the real Worker decision
+  AUDIT_DB=gb_g1d_logic bash audit/repro/logic/sql/run-sql.sh                    # logic repros (LOG-02, 03, 14, 15, 16)
+  ```
+
+- **Harness changes (audit code only):**
+  - `run.sh` no longer stops when a script's attack is refused by a raised error. `sec07` now stops at its first statement because GB040 refuses it; the run prints `ERROR (script stopped here) : GB040 …` and continues.
+  - `sec02_host_parse.mjs` and `sec20_source_hosts.mjs` re-implement the **pre-0007** regex in JavaScript and never query the database. Their SEC-02 and SEC-20 `VULNERABLE` lines describe 0002/0006, not the live code, and the files now say so in a header. `sec40_host_live.mjs` replaces them.
+- **Regression baseline on this branch:** `TEST_DB=gb_g1d bash scripts/db-test.sh` gives 300 `ok` lines and no failures (146 of them in 50_integrity). `npm test` passes 160 of 160. Every legitimate flow in `sec44` works (see below).
+
+### Verification of the original findings in scope
+
+| Finding | Verdict | Evidence |
+|---|---|---|
+| SEC-01 / LOG-02 (editor lifts quarantine or withdrawal) | **VERIFIED** | `sec01`: every line `secure`. `20_status_bypass.sql`: LOG-02a/b SPEC-HOLDS. `sec41` §A: as an editor, published→{closed, draft, in_review, archived, withdrawn, quarantined} all give GB010. quarantined→in_review gives GB010; republish gives GB032; withdrawn→in_review gives GB010; reinstate gives GB020; republish of withdrawn gives GB022. `ALTER TABLE … DISABLE TRIGGER` fails ("must be owner"). Setting the old `app.via_rpc` / `app.publishing` GUCs no longer helps. Residual for the **service role**: SEC-46. |
+| SEC-10b (save repointed to a draft) | **VERIFIED** | `sec10`: the repoint is refused by RLS. |
+| SEC-10c (INSERT as published) | **VERIFIED** | `sec10` and `sec41` §A: INSERT with any of in_review, published, closed, withdrawn, quarantined or archived gives GB010. |
+| SEC-10a (calendar feed) | not in R1 scope (R2, GB-F-013) | Still `VULNERABLE` in `sec10`. |
+| SEC-02, SQL side (`\`, userinfo; GB031; structural risk) | **VERIFIED** | `sec02_go_allowlist_bypass.sql`: all `secure` (GB042 at publish; structural risk 45 for a disguised bit.ly). `sec40_host_live.mjs`: 72 hostile inputs (backslash, userinfo, port, trailing dot, `https:/`, `https:\\`, `https:evil`, tab, CR/LF, VT, percent-encoded dots, `@` and `\`, IPv4 in dotted, decimal, hex and short forms, IPv6 and IPv4-mapped, mixed-case punycode, Cyrillic, fullwidth and ideographic dots, zero-width space, soft hyphen, dotted I, Kelvin sign, long s, 63- and 64-character labels, 370-character hosts, 2,100-character URLs, underscore, leading or trailing hyphen, look-alike suffixes). **0** cases where the database stores or allows a link that the browser would open on a different host; 49 cases fail closed. Notes N1 and N2 below. |
+| SEC-03 / GB-F-026 (function grants) | **VERIFIED, with residuals** | `sec03`: all `secure`. `sec43`: I40a **fails**, as it should, when a new definer function in `app` is granted to authenticated, when a new `public` function is granted to anon, and when `app.set_status` is re-granted. Residuals: (1) the shim does not install Supabase's default ACL (`alter default privileges for role postgres in schema public grant all on functions to anon, authenticated`). Under that ACL a new public function with no grant **is** executable by anon, and I40a catches it only when the ACL is present (case 4 versus 4b), so CI cannot see what production would expose (cycle-1 fix 3 is still not done). (2) I40a looks at `public` and `app` only (case 5). (3) `service_role` keeps EXECUTE on every `app` function (SEC-46). |
+| SEC-07a / LOG-03a/d (org domain is the trust anchor) | **VERIFIED** | `sec41` §E: editor INSERT or UPDATE of `official_domain`, and UPDATE of `verified_at`, give GB040. A new domain-less organisation plus a repointed programme plus an off-domain link gives GB031. The admin's change is audited with old and new domain. (The original LOG-03a repro now passes **vacuously**: its organisation INSERT fails, so the later statements error with "cycle not found". Use `sec41` §E as the evidence.) Gap: SEC-44. |
+| SEC-07b / LOG-14 (four-eyes; legitimate second editor) | **VERIFIED for edits to an existing cycle**, gap in SEC-42 | `sec41` §C: an editor who rewrites an evidence quote, the programme summary, the organisation name, or adds an eligibility rule, then publishes alone, gets GB034 each time. A second editor whose console save changes nothing (delete and re-insert evidence, no-op UPDATE) publishes successfully. `26_four_eyes.sql`: LOG-14 SPEC-HOLDS. `sec44` L3: the author of a deadline correction gets GB034, and a second editor publishes it with no admin. |
+| LOG-03b (risk-0 clone) | **NOT VERIFIED** (narrow fix) | A clone in a new programme with the *same* link inherits risk 30 (GB034). The same clone with `?ref=x` or a trailing slash added publishes alone at risk 0: SEC-43. |
+| LOG-03c (self-verified eligibility rule) | **VERIFIED**, residual SEC-45 | `encoded_by` is stamped from the session even when the request names someone else. Self-verification, verification "on behalf of" editor2, and changing a verified rule all give GB041. editor2 verifying works. |
+| LOG-15a/b/c (/go agrees with publishing) | **VERIFIED** | `40_go.sql`: all SPEC-HOLDS. `sec44` runs the go_resolve output through the real `decideRedirect`. An admin-approved forms.gle link gets interstitial while fresh, then redirect after 100 h, with `allowed_domains=["forms.gle"]`. An own-domain listing redirects. The DB `outcome` and the Worker's decision agree in every case. |
+| LOG-16 / GB-F-021 (click ledger) | **VERIFIED for the stated rules**; new SEC-47, SEC-48 | `40_go.sql`: LOG-16d/e hold. `pipeline.repro.test.ts`: LOG-16a/b/c pass (CUBOT, Lagos day, placement written). |
+| SEC-16, DB side | **VERIFIED** (token and channel bounds, per-day row cap) | `sec16`: a long token is not stored. 200 rotating hashes give 29 unfiltered rows (cycle_burst). New abuse of these same rules: SEC-47. |
+| SEC-20 / SEC-21 / SEC-22 / SEC-23 | **VERIFIED** | `sec20`: all `secure`. `sec40`: `www.`, `blog.`, uppercase, trailing dot, `:443`, userinfo and backslash forms of the aggregator are each refused by GB037 or GB042. |
+| GB045 (versions only through publish_cycle) | **VERIFIED for INSERT/UPDATE** | An editor has no grant. service_role with `app.publishing` set gets GB045 on INSERT, and on UPDATE of the snapshot. DELETE is not covered: SEC-46. |
+| GB-F-037 (go_resolve contract; 6- and 7-argument overloads service-only) | **VERIFIED** | `sec42`: anon (6 arguments) and authenticated (7 arguments) are refused. `sec44`: `official_domain`, `allowed_domains`, `outcome` and `logged` are returned and accepted by the Worker. |
+| pending_versions excludes withdrawn/quarantined/archived | **VERIFIED** | I38, and `sec41` §H. |
+| GB040–GB045 user copy | **VERIFIED** | `packages/platform/src/errors.ts:26-31`; P-ERR test green. |
+| Every new SECURITY DEFINER pins `search_path`; role check first | **VERIFIED** | I40b and `sec00` both report 0 unpinned. `publish_cycle` checks `is_staff()` first. `go_resolve` has no role check and relies on its grant (service-only, verified). Internal definer helpers are not executable by API roles, except by service_role (SEC-46). No definer function reads `request.jwt.*` directly (`sec41` §B). |
+
+### New findings (cycle 2, 0007)
+
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SEC-42 | Medium | CONFIRMED | Four-eyes credits programme- and organisation-level text to whoever creates the next cycle, so its real author can publish it alone |
+| SEC-43 | Medium | CONFIRMED | Risk inheritance matches the exact link string, so `?ref=x` or a trailing slash drops a reviewer's risk score |
+| SEC-44 | Medium | CONFIRMED | The organisation-domain anchor trusts shared user-content hosts and public suffixes, so one editor can send `/go` to any Google Form |
+| SEC-47 | Medium | CONFIRMED | Anyone can silence a listing's click ledger for a Lagos day with 10,000 HEAD requests, or choose which clicks count with `cycle_burst` |
+| SEC-49 | Medium | CONFIRMED (pre-existing, not a regression) | Evidence links may point to any domain; one editor can publish them, and the page renders them as direct links |
+| SEC-45 | Low | CONFIRMED | A verified eligibility rule can be moved to another cycle and stays verified |
+| SEC-46 | Low | CONFIRMED | The service role, which 0007 treats as a "checked" API role, can reinstate, rewrite authorship, delete approved versions and delete audit rows |
+| SEC-48 | Low | CONFIRMED | Sponsor placement attribution (`?p=`) needs no proof |
+
+(SEC-40 and SEC-41 are the names of the verification repros, not findings.)
+
+#### SEC-42 · Four-eyes credits programme-level text to whoever creates the next cycle
+- **Severity:** Medium. This is a single-editor bypass of a stated control (GB034). It needs another editor's routine action but no collusion.
+- **Evidence:** `0007:309-354`.
+  - `app.content_author` is keyed by `(cycle_id, item)`.
+  - `track_content` on `programme` and `organisation` runs only on UPDATE, and only for the cycles that exist at that moment.
+  - On a cycle INSERT, `record_authorship(new.id, auth.uid())` makes the inserting user the author of **every** snapshot item, including `f:summary`, `f:programme_name` and `f:org_name`, which come from the programme and organisation rows.
+- **Reproduction:** `sec41` §C6.
+  1. editor1 rewrites programme f1's summary ("…confirm their place with our partner agent on WhatsApp…") and the organisation name. This is correctly blocked on the existing cycles.
+  2. editor2 adds the next intake (C3, risk 25) under the same programme and does not touch the summary.
+  3. editor1 runs `publish_cycle(C3)`. It **succeeds**, and `v_public_cycle` now shows editor1's unreviewed summary and organisation name.
+- **Root cause:** authorship of programme- and organisation-level content is recorded per cycle rather than per entity, and a new cycle does not inherit it.
+- **Impact:** for any medium-risk listing, one editor's unreviewed programme or organisation text reaches students without a second person reading it. Fee wording is still caught by the risk floor (GB025), but "contact our agent" scams are not. It also affects every future intake of a recurring programme.
+- **Fixes:**
+  1. **(Recommended)** Record authorship for programme and organisation fields against the programme or organisation row (for example `app.content_author_entity(entity, id, item, author)`), and have `authored_unapproved` look up programme and organisation items there. A cycle INSERT should author only the cycle's own fields.
+  2. Alternatively, on a cycle INSERT, copy the existing authorship of programme- and organisation-level items from any sibling cycle, or from the programme's last UPDATE, instead of crediting the inserter.
+- **Acceptance test:** the `sec41` §C6 sequence gives GB034 for editor1, and editor2 can still publish C3.
+
+#### SEC-43 · Risk inheritance matches the exact link string
+- **Severity:** Medium. A reviewer's risk judgement is dropped, with no four-eyes and no interstitial (a direct 302).
+- **Evidence:** `0007:106-111`. `risk_floor` takes the maximum risk over cycles of the same programme, or with `lower(coalesce(apply_url, official_url))` equal. Editors may create programmes, and may INSERT cycles with any `risk_score`, because GB033 guards UPDATE only.
+- **Reproduction:** `sec41` §D. C4 has risk 30.
+  - A clone in a new programme with the same link gives GB034 (the claim holds).
+  - The same clone with `…/risky?ref=g1d` publishes alone with stored risk 0.
+  - So does the clone with `…/risky/`.
+- **Root cause:** the inheritance key is a raw string, not the destination.
+- **Impact:** LOG-03b is still open in practice. A listing a reviewer scored 30, for example after reports, can be re-created at risk 0 by the editor the score was meant to check.
+- **Fixes:**
+  1. **(Recommended)** Inherit from any cycle with the same canonical host plus path (query, fragment and trailing slash ignored), and from any cycle of the same organisation in the last N days.
+  2. Make the score a property of the organisation and programme, so a new programme under the same organisation starts at the organisation's maximum.
+  3. Apply GB033 on INSERT: a non-admin INSERT may not set a score below the inherited floor.
+- **Acceptance test:** the two `SEC-43` lines in `sec41` give GB034.
+- **Note:** the same mechanism can be used to grief. An editor who raises one cycle's score raises the floor of every sibling cycle and every cycle with the same link, so the whole programme then needs an admin. An admin can reverse it.
+
+#### SEC-44 · The organisation-domain anchor trusts shared hosts and public suffixes
+- **Severity:** Medium. An editor alone produces a direct 302 to an attacker-controlled page. It needs an organisation whose official domain also hosts user content, which is common in this market (Google, Meta and Microsoft scholarship programmes).
+- **Evidence:**
+  - `0007:67-72`: `host_allowed` accepts any subdomain of `official_domain`.
+  - `0007:413-419`: GB031 consults only that anchor. It approves a *host*, so later links on an approved shared host need no admin.
+  - `0007:216-217`: `valid_host` does not reject public suffixes for organisation domains.
+  - Editors may attach any programme to any organisation (`programme.org_id`) and may create programmes.
+  - `app.is_shared_host` (0006) already lists `docs.google.com`, `forms.gle`, `sites.google.com` and others, but the publishing rules never call it.
+- **Reproduction:**
+  - `sec41` §E: an admin legitimately creates "Google Africa" with `google.com`. editor1 attaches a new programme to it, sets `https://docs.google.com/forms/d/e/<attacker>/viewform` and publishes **alone**, at risk 0. `go_resolve` returns `outcome=redirect`.
+  - In the same block, an admin can set `official_domain='com.ng'`.
+  - `sec44` L4: after an admin approved one `forms.gle` form, editor1 switches to a different form and editor2 publishes it. No admin sees the new form.
+- **Root cause:** a domain is treated as a single trust unit, but some domains host user content.
+- **Impact:** a credential- or fee-harvesting form, presented under a trusted organisation, receives a direct redirect from a `grantbase.ng/go/…` link.
+- **Fixes:**
+  1. **(Recommended)** In GB031, the risk floor and `go_resolve`, treat any target whose host passes `app.is_shared_host` (extend the list with `*.google.com` user-content hosts, `github.io` and similar) as off-domain. Bind admin approval of a shared host to the exact URL (store `offdomain_url`), not the host.
+  2. Refuse `organisation.official_domain` values where `app.is_public_suffix` or `app.is_shared_host` is true.
+  3. Make `programme.org_id` admin-only once the organisation has a verified domain, or require an admin to publish the first listing after a repoint.
+- **Acceptance test:** both `SEC-44` lines in `sec41` give GB031 or GB040, and `sec44` L4 needs an admin.
+- **Interim mitigation:** until this is fixed, do not set an official domain that hosts user content.
+
+#### SEC-47 · Anyone can silence or steer a listing's click ledger
+- **Severity:** Medium (commercial integrity of sponsor reports; students are not affected and the redirect never changes).
+- **Evidence:**
+  - `0007:504`: `consume_quota('go_click:'||cycle, 10000)` is spent by **every** request, filtered or not (HEAD, bot, blocked).
+  - `0007:511-513`: `cycle_burst` filters every click after 30 unfiltered clicks per cycle in 60 s, whoever sent them.
+  - `/go` has no rate limit (`apps/worker/src/index.ts`, GET|HEAD `/go`).
+  - `ip_hash` is an HMAC of the full IP for the day, so each IPv6 address in a /64 is a separate "person".
+- **Reproduction:** `sec42`.
+  - 10,000 HEAD requests from **one** `ip_hash` (about 14 s of database time) fill the day. A genuine click then returns `logged=false`, and nothing more is recorded for that listing until Lagos midnight.
+  - 30 clicks from rotating hashes in a minute make the next genuine visitor `cycle_burst` (filtered), while 29 attacker clicks are counted as human.
+- **Root cause:** the caps are global per cycle, not per source, and the storage cap counts traffic that is plainly not human.
+- **Impact:**
+  - A competitor or troll can zero a paid placement's reported performance for each day of a campaign, or substitute their own clicks for real ones.
+  - The documented "reports only under-count" property does not hold: attacker clicks are counted while real ones are not.
+- **Fixes:**
+  1. **(Recommended)** Consume the row cap only for requests that would be unfiltered. Keep HEAD, bot and burst traffic in per-day aggregate counters (one row per cycle, day and reason) rather than rows.
+  2. Add the Workers rate-limit binding to `/go` per IP (for IPv6, per /64). Hash the /64 for IPv6 in `ipHash`.
+  3. Make `cycle_burst` per network prefix rather than per cycle, and flag the window for review instead of filtering every click in it.
+  4. When the cap is reached, keep counting in an aggregate so totals stay right.
+- **Acceptance test:** after 10,000 HEAD requests from one address, a genuine click is `logged=true`. 30 clicks from one /64 do not filter a click from another network.
+
+#### SEC-49 · Off-domain evidence links, published by one editor and rendered as direct links
+- **Severity:** Medium. A secondary path around GB031's intent. This predates 0007 and is not a regression, but it is part of GB-F-011's link scope.
+- **Evidence:**
+  - `0007:198-199`: evidence URLs need only be canonical.
+  - `0006` GB037 blocks only registered secondary sources.
+  - `snapshot_risk` ignores evidence hosts.
+  - `apps/site/src/pages/p/[slug].astro:86-87` renders `<a href={e.url}>` under "Where this information comes from". This is not through `/go`, so there is no interstitial and no blocklist.
+- **Reproduction:** `sec41` §I. In a new programme of example.org, editor1 publishes alone, at risk 0, a listing whose only evidence link is `https://example-foundation-portal.example/apply-now`.
+- **Impact:** a compromised or careless editor puts a phishing link on a published page that looks like the organiser's source. It stays live after a withdrawal until the next build.
+- **Fixes:**
+  1. **(Recommended)** Add +25 to the structural risk when any evidence host is off the organisation's domain and not admin-approved (four-eyes, plus the interstitial path).
+  2. Alternatively, render evidence links through a `/go`-style checked redirect, or as plain text showing the host.
+  3. Require an admin to approve evidence hosts on `app.is_shared_host`.
+- **Acceptance test:** `sec41` §I gives GB034, or an admin is needed.
+
+#### SEC-45 · A verified eligibility rule can be moved to another cycle
+- **Severity:** Low.
+- **Evidence:** `0007:279-294`. `guard_eligibility_spec` treats a change of `cycle_id` as neither a rule change nor a re-verification.
+- **Reproduction:** `sec41` §F. After editor2 verified editor1's rule on C4, editor1 runs `update eligibility_spec set cycle_id = C7`. The rule stays `verified=true` on a cycle nobody reviewed.
+- **Fix:** treat `cycle_id` as part of the rule (drop `verified` when it changes, or refuse UPDATE of `cycle_id`; the console never needs it).
+- **Acceptance test:** that UPDATE gives GB041 or leaves `verified=false`.
+
+#### SEC-46 · The service role bypasses status and version integrity
+- **Severity:** Low. It needs the service key, which sits in the Worker and dispatcher environment. 0007's header nevertheless claims API roles, service_role included, "are checked".
+- **Evidence:**
+  - `0007:653`: `grant execute on all functions in schema app to service_role`, so service_role can call `app.set_status` (a trusted path) and `app.record_authorship(cycle, any actor)`.
+  - `0002:150`: `grant all on all tables … to service_role`, so service_role can DELETE `publication_version` and `admin_event`.
+  - `guard_publication_version` fires on INSERT and UPDATE only.
+- **Reproduction:** `sec41` §A, §B and §G.
+  - `app.set_status(<withdrawn scam>, 'in_review')` succeeds; this is the reinstate transition without an admin.
+  - Deleting the newest version of C2 rolls `/go` back to the pre-correction link.
+  - `delete from admin_event` removes 5 audit rows.
+- **Fixes:**
+  1. **(Recommended)** Revoke EXECUTE on `app.*` from service_role except what the Worker and dispatcher actually call (none found in the code).
+  2. Revoke DELETE and TRUNCATE on `publication_version`, `admin_event` and `edge_blocklist` from service_role.
+  3. Extend GB045 to DELETE.
+- **Acceptance test:** the three `SEC-46` actions are refused.
+
+#### SEC-48 · Placement attribution needs no proof
+- **Severity:** Low (sponsor reports may over-claim).
+- **Evidence:** `0007:515-517` stores `p_placement` for any active placement of the cycle. The Worker accepts any `?p=` of up to 12 digits, and placement ids are sequential.
+- **Reproduction:** `sec42`. 25 unfiltered clicks are attributed to placement 4201 from links an outsider made up. A placement of another cycle is correctly stored as NULL.
+- **Fix:** sign the placement in sponsored links (`p=<id>.<HMAC(id, cycle)>`), have the Worker verify it before passing `p_placement`, and show organic and attributed clicks separately in reports.
+- **Acceptance test:** an unsigned or forged `p` is stored as NULL.
+
+### Notes (not findings)
+- **N1:** `app.canonical_host` lower-cases **before** checking the character set. Because the database collation is C.UTF-8, `https://İexample.org` gives `iexample.org`, while the browser goes to `xn--iexample-o0e.org`. This is harmless today, because every caller that allows a link also requires `valid_https_url` (the host as written must equal the canonical one). A future caller that uses `host_allowed` alone would be fooled. Reject non-ASCII before `lower()`.
+- **N2:** an invalid punycode label (`xn--e.example.org`) is accepted, but no browser can parse it, so the Worker's `safeTarget` blocks it at `/go` (fails closed; SEC-32 class).
+- **N3:** two-editor collusion is not prevented, as stated by the design.
+- **N4:** `risk_floor` scans every cycle (no index on the link expression). This is cheap now and needs an index as the catalogue grows.
+- **N5:** besides the new findings, `run.sh` prints `VULNERABLE` lines for findings outside R1's scope (SEC-04, 06, 09, 10a, 12; the Worker-side SEC-05, 13, 17, 30 and 32) and the stale regex lines of `sec02_host_parse.mjs` and `sec20_source_hosts.mjs` (see harness changes).
+
+### Recommendation: **MERGE WITH FOLLOW-UPS**
+- **Closed:** every High finding in scope: SEC-01, LOG-02, the SQL side of SEC-02, SEC-07a, and LOG-03a/c. SEC-03, SEC-10b/c and SEC-20 to SEC-23 are closed too. LOG-14, LOG-15 and LOG-16 hold.
+- **No regressions:** 300 database `ok` lines, `npm test` 160/160, and every legitimate flow works: own-domain listing by one editor, admin approves an off-domain host once, legitimate second editor, deadline correction without an admin.
+- **Follow-ups before launch:** SEC-44 (with the interim rule of no user-content organisation domains), SEC-43, SEC-42, SEC-49 and SEC-47. SEC-45, SEC-46 and SEC-48 can go in the next hardening pass. None of them re-opens the cycle-1 High paths, and none is made worse by merging.
