@@ -17,6 +17,13 @@ async function offenders(page: any) {
       let box = el.getBoundingClientRect();
       if (el.matches('input[type=checkbox],input[type=radio]')) { const l = (el as HTMLInputElement).labels?.[0]; if (l) box = l.getBoundingClientRect(); }
       if (box.width === 0 || box.height === 0) continue;
+      // Card title links are stretched over the whole card by an absolutely positioned ::after (docs/05: "the whole card is the
+      // click target"): the real tap target is that pseudo-element's box.
+      if (el.matches('a') && el.closest('article.card, article.opp')) {
+        const pc = getComputedStyle(el, '::after');
+        const pw = parseFloat(pc.width), ph = parseFloat(pc.height);
+        if (pc.position === 'absolute' && pc.content !== 'none' && pw > 0 && ph > 0) box = { width: pw, height: ph } as DOMRect;
+      }
       if (el.matches('a') && el.closest('main')) {
         const block = el.closest('p,li,dd,dt,q,td');
         if (block && (block.textContent ?? '').trim().length > (el.textContent ?? '').trim().length + 3) continue;
@@ -28,7 +35,8 @@ async function offenders(page: any) {
 }
 const record = (project: string, name: string, list: string[]) => { mkdirSync(path.join(ART, 'touch'), { recursive: true }); writeFileSync(path.join(ART, 'touch', `${project}-${name}.json`), JSON.stringify(list, null, 2)); };
 
-const CONTROL_PAGES = new Set(['browse', 'detail-open', 'detail-closed', 'detail-fee', 'detail-fit', 'submit', 'advertise', 'account', 'account-signed-in']);
+/** group:page combinations still failing on the new site (filled in after a run; QA-17 / QA-18 / QA-22 in docs/audit/QA-H2.md). */
+const STILL_OPEN = new Set<string>([]);
 type Group = 'nav' | 'control' | 'other';
 const KNOWN: Record<Group, [string, string]> = {
   nav: ['QA-17', 'header nav and footer links are ~24px (header) / ~17px (footer) tall; spec needs >= 44x44'],
@@ -38,7 +46,7 @@ const KNOWN: Record<Group, [string, string]> = {
 function check(name: string, group: Group, open: (page: any) => Promise<void>) {
   test(`touch targets (${group}): ${name}`, async ({ page }, info) => {
     test.skip(info.project.name === 'desktop-1280', 'touch rule applies to mobile widths');
-    if (group === 'nav' || (group === 'control' && CONTROL_PAGES.has(name))) known(...KNOWN[group]);
+    if (KNOWN[group][0] && STILL_OPEN.has(`${group}:${name}`)) known(...KNOWN[group]);
     await open(page);
     const all = await offenders(page);
     record(info.project.name, name, all);
@@ -49,7 +57,9 @@ function check(name: string, group: Group, open: (page: any) => Promise<void>) {
 const VARIANTS: Array<[string, (page: any) => Promise<void>]> = [
   ...PAGES.map((P) => [P.name, async (page: any) => { await page.goto(P.path); await page.waitForLoadState('load'); await page.waitForTimeout(300); }] as [string, (page: any) => Promise<void>]),
   ['account-signed-in', async (page: any) => { await isolate(page, true); await seedSession(page); await page.goto('/account'); await page.locator('#who').waitFor(); }],
-  ['detail-fit', async (page: any) => { await page.goto('/p/fixture-open-scholarship'); await page.locator('#fit summary').click(); }],
+  ['discover-filters-open', async (page: any) => { await page.goto('/discover'); await page.locator('#filters-open').click(); }],
+  ['menu-open', async (page: any) => { await page.goto('/'); await page.locator('header details summary').click(); }],
+  ['detail-fit', async (page: any) => { await page.goto('/p/fixture-open-scholarship'); if ((await page.locator('#fit').getAttribute('open')) === null) await page.locator('#fit summary').click(); }],
 ];
 for (const [name, open] of VARIANTS) for (const g of ['nav', 'control', 'other'] as Group[]) check(name, g, open);
 void expect;
