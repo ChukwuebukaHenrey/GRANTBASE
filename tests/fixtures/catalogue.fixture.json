@@ -492,7 +492,7 @@
       "disciplines": [
         "sciences"
       ],
-      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "summary": "[TEST FIXTURE] Compare <b>fees</b> & dates </script><script>window.__xss=1</script><img src=x onerror=\"window.__xss=2\"> before travelling.",
       "org_name": "Fixture Foundation (TEST)",
       "label": "2027 intake",
       "deadline_at": null,
@@ -523,5 +523,47 @@
       }
     },
     "snapshot_hash": "45ed20563c437d07a7c293cf5f7e3884ede5cbe6a570776333cde6b09f84d040"
+  },
+  {
+    "doc": {
+      "cycle_id": "00000000-0000-4000-8000-000000000013",
+      "programme_slug": "fixture-closed-annual",
+      "programme_name": "Fixture Closed Annual Prize (TEST)",
+      "type": "award",
+      "disciplines": [
+        "arts"
+      ],
+      "summary": "[TEST FIXTURE] Fictional opportunity used only by the automated browser tests.",
+      "org_name": "Fixture Foundation (TEST)",
+      "label": "2027 intake",
+      "deadline_at": null,
+      "rolling": false,
+      "opens_at": null,
+      "benefit": null,
+      "funding_level": null,
+      "fee_required": false,
+      "fee_note": null,
+      "levels": [
+        "any"
+      ],
+      "eligible_states": [],
+      "eligible_nationalities": [],
+      "participation_mode": null,
+      "official_url": "https://fixture-closed-annual.example.org/programme",
+      "apply_url": null,
+      "last_checked_at": null,
+      "status": "closed",
+      "version_id": 113,
+      "eligibility": null,
+      "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
+      "evidence": [],
+      "recurring": "annual",
+      "_fixture": {
+        "deadline_days": -40,
+        "deadline_time": "23:59",
+        "checked_days_ago": 2
+      }
+    },
+    "snapshot_hash": "0f6ce4fe75b3695a206552f559666cbf7c8abd32cfab5a7503b71cb6f5b6d094"
   }
 ]

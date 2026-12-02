@@ -1,5 +1,5 @@
 // S3 Listing detail /p/{slug} (docs/05-screens.md).
-import { test, expect, doc, watDays, known, BUILT_AT } from './lib/base.ts';
+import { test, expect, doc, watDays, known, BUILT_AT, DANGER_TEXT, CLAY_BG, FORBIDDEN_TEXT, specCountdown } from './lib/base.ts';
 
 /** "Fri 12 Feb 2027, 23:59 WAT": written independently of packages/catalogue. */
 function wat(iso: string): string {
@@ -8,6 +8,11 @@ function wat(iso: string): string {
 }
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 const deadlineDd = (page: any) => page.locator('dt', { hasText: 'Deadline' }).locator('xpath=following-sibling::dd[1]');
+/** Header card badges: type pill · Open/Closed · countdown · fee (docs/05 S3 "Layout"). */
+const headBadge = (page: any) => page.locator('.detail-head [data-countdown]');
+/** "{d Mon yyyy}" as used in the closed banner, in WAT. */
+const dMonYyyy = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+async function openFit(page: any) { const d = page.locator('#fit'); if ((await d.getAttribute('open')) === null) await d.locator('summary').click(); }
 
 test.describe('S3 open listing', () => {
   const d = doc('fixture-open-scholarship');
@@ -15,7 +20,8 @@ test.describe('S3 open listing', () => {
 
   test('head, breadcrumb, heading, subtitle', async ({ page }) => {
     await expect(page).toHaveTitle(`${d.programme_name} (${d.label}) · Grantbase`);
-    await expect(page.locator('main > p.muted').first()).toHaveText('Browse › Scholarship');
+    await expect(page.locator('nav[aria-label=Breadcrumb]')).toHaveText('Discover › Scholarship');
+    await expect(page.locator('nav[aria-label=Breadcrumb] a').first()).toHaveAttribute('href', '/discover');
     await expect(page.locator('h1')).toHaveText(d.programme_name);
     await expect(page.locator('h1 + p')).toHaveText(`${d.label} · ${d.org_name}`);
   });
@@ -33,12 +39,12 @@ test.describe('S3 open listing', () => {
     const dd = deadlineDd(page);
     expect(norm(await dd.innerText())).toContain(wat(d.deadline_at));
     expect(norm(await dd.innerText())).toMatch(/\d{2}:\d{2} WAT/);
-    await expect(dd.locator('.badge')).toHaveCount(1);
   });
 
-  test('countdown badge reads "Closes in N days"', async ({ page }) => {
-    known('QA-02', 'detail badge says "N days left", spec says "Closes in N days"');
-    await expect(deadlineDd(page).locator('.badge')).toHaveText(`Closes in ${watDays(d.deadline_at)} days`);
+  test('header card carries type pill, "Open" status and the countdown "Closes in N days" (QA-02)', async ({ page }) => {
+    await expect(headBadge(page)).toHaveText(`Closes in ${watDays(d.deadline_at)} days`);
+    await expect(page.locator('.detail-head .badges')).toContainText('Scholarship');
+    await expect(page.locator('.detail-head .badges')).toContainText('Open');
   });
 
   test('facts: what you get, who can apply, cost, last checked', async ({ page }) => {
@@ -49,22 +55,37 @@ test.describe('S3 open listing', () => {
     await expect(page.locator('dl dt', { hasText: 'Last checked' })).toHaveCount(1);
   });
 
-  test('"Who can apply" uses plain language, not raw codes', async ({ page }) => {
-    known('QA-09', 'levels/states are printed as raw codes ("200L, 300L · residents of LA, OG"; "any")');
+  test('"Who can apply" uses labels, never raw codes (QA-09)', async ({ page }) => {
     const txt = norm(await page.locator('dt', { hasText: 'Who can apply' }).locator('xpath=following-sibling::dd[1]').innerText());
-    expect(txt).not.toMatch(/\bLA\b|\bOG\b/); // state codes should be names
+    expect(txt).toMatch(/^Level: /);
+    expect(txt).toContain('State of origin: ');
+    expect(txt).toContain('Lagos');
+    expect(txt).toContain('Ogun');
+    expect(txt).not.toMatch(/\bLA\b|\bOG\b|200L|300L|residents of/); // codes and the old "residents of" wording
   });
 
-  test('"Last checked" date has no weekday/zero-padding noise ("3 Jan 2027")', async ({ page }) => {
-    known('QA-09', 'Last checked prints "Sun 29 Nov 2026" / padded day; spec example is "3 Jan 2027"');
+  test('"Who can apply" says "Not specified by the organiser" for an empty level list, never "Any level"', async ({ page }) => {
+    await page.goto('/p/fixture-no-deadline');
+    const txt = norm(await page.locator('dt', { hasText: 'Who can apply' }).locator('xpath=following-sibling::dd[1]').innerText());
+    expect(txt).toBe('Level: Not specified by the organiser');
+  });
+
+  test('"Last checked" reads "3 Jan 2027 against the official page" (QA-09)', async ({ page }) => {
     const txt = norm(await page.locator('dt', { hasText: 'Last checked' }).locator('xpath=following-sibling::dd[1]').innerText());
-    expect(txt).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}/);
+    expect(txt).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4} against the official page$/);
+  });
+
+  test('uncertainty label: a fact with no matching evidence quote carries "No source quote"', async ({ page }) => {
+    // fixture-open-scholarship quotes only the deadline: the benefit and eligibility facts have no quote
+    await expect(deadlineDd(page)).not.toContainText('No source quote');
+    await expect(page.locator('dt', { hasText: 'What you get' }).locator('xpath=following-sibling::dd[1]')).toContainText('No source quote');
+    await expect(page.locator('dt', { hasText: 'Who can apply' }).locator('xpath=following-sibling::dd[1]')).toContainText('No source quote');
   });
 
   test('apply link goes to /go/{cycleId}?s=web and discloses the destination', async ({ page }) => {
     const a = page.getByRole('link', { name: 'Apply on the official site' });
     await expect(a).toHaveAttribute('href', `/go/${d.cycle_id}?s=web`);
-    await expect(page.locator('aside')).toContainText('You will leave Grantbase for fixture-open-scholarship.example.org. Grantbase never charges you.');
+    await expect(page.locator('.detail-head')).toContainText('You will leave Grantbase for fixture-open-scholarship.example.org. Grantbase never charges you.');
     await a.click();
     await page.waitForURL(/\/go\//);
     expect(new URL(page.url()).pathname).toBe(`/go/${d.cycle_id}`);
@@ -73,12 +94,12 @@ test.describe('S3 open listing', () => {
   test('destination host shown is the apply_url host when one exists', async ({ page }) => {
     const o = doc('fixture-organic-listing');
     await page.goto(`/p/${o.programme_slug}`);
-    await expect(page.locator('aside')).toContainText('You will leave Grantbase for apply.fixture-organic-listing.example.org.');
-    await expect(page.locator('aside a.btn')).toHaveAttribute('href', `/go/${o.cycle_id}?s=web`);
+    await expect(page.locator('.detail-head')).toContainText('You will leave Grantbase for apply.fixture-organic-listing.example.org.');
+    await expect(page.getByRole('link', { name: 'Apply on the official site' })).toHaveAttribute('href', `/go/${o.cycle_id}?s=web`);
   });
 
   test('Save while signed out goes to /account?next=/p/{slug}&save={id}', async ({ page }) => {
-    await page.getByRole('button', { name: 'Save and remind me' }).click();
+    await page.getByRole('link', { name: 'Save and remind me' }).click();
     await page.waitForURL(/\/account\?/);
     const u = new URL(page.url());
     expect(u.pathname).toBe('/account');
@@ -105,23 +126,23 @@ test.describe('S3 open listing', () => {
 test.describe('S3 deadline variants', () => {
   test('closing today / tomorrow countdown', async ({ page }) => {
     await page.goto('/p/fixture-closing-today');
-    await expect(deadlineDd(page).locator('.badge')).toHaveText('Closes today');
+    await expect(headBadge(page)).toHaveText('Closes today');
     await page.goto('/p/fixture-closing-tomorrow');
-    await expect(deadlineDd(page).locator('.badge')).toHaveText('Closes tomorrow');
+    await expect(headBadge(page)).toHaveText('Closes tomorrow');
+    expect(await headBadge(page).evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(CLAY_BG);
   });
 
   test('rolling: spec copy and "Rolling" badge', async ({ page }) => {
     await page.goto('/p/fixture-rolling-training');
     await expect(deadlineDd(page)).toContainText('Rolling: applications reviewed as they arrive');
-    known('QA-02', 'detail badge for rolling says "Rolling deadline", spec says "Rolling"');
-    await expect(deadlineDd(page).locator('.badge')).toHaveText('Rolling');
+    await expect(headBadge(page)).toHaveText('Rolling'); // QA-02
   });
 
   test('not announced: copy and no false "Rolling" badge', async ({ page }) => {
     await page.goto('/p/fixture-no-deadline');
     await expect(deadlineDd(page)).toContainText('Not announced');
-    known('QA-03', 'no-deadline listing shows a "Rolling deadline" badge next to "Not announced"');
-    await expect(deadlineDd(page)).not.toContainText('Rolling');
+    await expect(headBadge(page)).toHaveText('Deadline not announced'); // QA-03
+    await expect(page.locator('.detail-head')).not.toContainText('Rolling');
   });
 });
 
@@ -129,15 +150,24 @@ test.describe('S3 closed listing', () => {
   const d = doc('fixture-closed-grant');
   test.beforeEach(async ({ page }) => { await page.goto(`/p/${d.programme_slug}`); });
 
-  test('banner copy, role=status, digest link', async ({ page }) => {
-    const b = page.locator('p.card[role=status]');
+  test('banner copy, role=status, digest link (no "usually runs every year" unless recurring = annual)', async ({ page }) => {
+    const b = page.locator('[role=status]', { hasText: 'Applications have closed.' });
     await expect(b).toBeVisible();
-    await expect(b).toHaveText(`Applications have closed. ${d.programme_name} usually runs every year. Get the weekly digest to hear when it reopens.`);
+    expect(norm(await b.innerText())).toBe(`Applications have closed. This page shows a past cycle (${d.label}). Its deadline was ${dMonYyyy(d.deadline_at)}. Get the weekly digest to hear about new opportunities like this one.`);
     await expect(b.getByRole('link', { name: 'Get the weekly digest' })).toHaveAttribute('href', '/subscribe');
   });
 
-  test('Apply and Save are hidden; deadline still dated', async ({ page }) => {
+  test('closed annual programme adds "{Programme} usually runs every year."', async ({ page }) => {
+    const a = doc('fixture-closed-annual');
+    await page.goto(`/p/${a.programme_slug}`);
+    expect(norm(await page.locator('[role=status]', { hasText: 'Applications have closed.' }).innerText())).toContain(`${a.programme_name} usually runs every year.`);
+  });
+
+  test('header shows "Closed" and no countdown; Apply and Save are hidden; deadline still dated', async ({ page }) => {
+    await expect(page.locator('.detail-head .badges')).toContainText('Closed');
+    await expect(headBadge(page)).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Apply on the official site/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Save and remind me/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Save and remind me/ })).toHaveCount(0);
     expect(norm(await deadlineDd(page).innerText())).toContain(wat(d.deadline_at));
   });
@@ -149,7 +179,8 @@ test.describe('S3 fee warning', () => {
     await page.goto(`/p/${d.programme_slug}`);
     const dd = page.locator('dt', { hasText: 'Cost to apply' }).locator('xpath=following-sibling::dd[1]');
     await expect(dd.locator('.badge.danger')).toHaveText(`Fee: ${d.fee_note}`);
-    expect(await dd.locator('.badge').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(161, 38, 13)');
+    expect(await dd.locator('.badge').evaluate((e) => getComputedStyle(e).color)).toBe(DANGER_TEXT);
+    await expect(page.locator('.detail-head .badges')).toContainText('Application fee');
     await expect(dd).not.toContainText('Free to apply');
   });
 });
@@ -186,7 +217,6 @@ test.describe('S3 report a problem', () => {
   });
 
   test('offline: message says answers are kept; sending state disables button', async ({ page, context }) => {
-    known('QA-10', 'report form has no "Sending…" state and no offline handling (fetch rejection is unhandled, no message shown)');
     await page.getByLabel('The deadline is wrong').check();
     await page.locator('[data-report] textarea').fill('keep me');
     await context.setOffline(true);
@@ -194,13 +224,29 @@ test.describe('S3 report a problem', () => {
     await expect(page.locator('[data-report-msg]')).toHaveText('You seem to be offline. Your answers are still here; try again when you are connected.');
     await expect(page.locator('[data-report] textarea')).toHaveValue('keep me');
   });
+
+  test('sending state: "Sending…" while posting (QA-10)', async ({ page }) => {
+    await page.route('**/api/report', async (r) => { await new Promise((x) => setTimeout(x, 1000)); await r.fulfill({ status: 202, json: {} }); });
+    await page.getByLabel('The deadline is wrong').check();
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.locator('[data-report-msg]')).toHaveText('Sending…');
+    await expect(page.getByRole('button', { name: 'Send report' })).toBeDisabled();
+  });
+
+  test('403 shows "Please complete the verification check."; Turnstile widget declares data-action="report"', async ({ page }) => {
+    await expect(page.locator('[data-report] .cf-turnstile')).toHaveAttribute('data-action', 'report');
+    await page.route('**/api/report', (r) => r.fulfill({ status: 403, json: {} }));
+    await page.getByLabel('The deadline is wrong').check();
+    await page.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.locator('[data-report-msg]')).toHaveText('Please complete the verification check.');
+  });
 });
 
 test.describe('S3 islands: check my fit', () => {
   const d = doc('fixture-open-scholarship');
   test('no profile: prompt copy and profile link', async ({ page }) => {
     await page.goto(`/p/${d.programme_slug}`);
-    await page.locator('#fit summary').click();
+    await openFit(page);
     const box = page.locator('[data-fit]');
     await expect(box).toContainText('Add your level, course and state on your profile to check your fit. It stays on this device.');
     await expect(box.getByRole('link', { name: 'profile' })).toHaveAttribute('href', '/account#profile');
@@ -209,7 +255,7 @@ test.describe('S3 islands: check my fit', () => {
   test('with a stored profile a verdict badge appears and never promises eligibility', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('gb.profile', JSON.stringify({ level: '200L', state_of_origin: 'LA', citizenship: ['NG'] })));
     await page.goto(`/p/${d.programme_slug}`);
-    await page.locator('#fit summary').click();
+    await openFit(page);
     const txt = norm(await page.locator('[data-fit]').innerText());
     expect(txt).toMatch(/You meet the listed criteria|Nothing rules you out|Check the official page|Doesn't match your profile/);
     expect(txt).not.toMatch(/you are eligible|you will (be accepted|win|get)|guarantee/i);
@@ -223,17 +269,51 @@ test.describe('S3 islands: check my fit', () => {
       await expect(page.locator('h1')).toHaveText(d.programme_name);
       await expect(page.getByRole('link', { name: 'Apply on the official site' })).toHaveAttribute('href', `/go/${d.cycle_id}?s=web`);
       await expect(page.locator('footer')).toContainText('Grantbase never charges you');
-      known('QA-11', 'with JS off "Save and remind me" is a dead <button> and "Check my fit" opens an empty panel; spec: islands degrade to a sign-in prompt or a link');
-      const save = page.locator('aside').getByText('Save and remind me');
+      // QA-11: Save is a real link to sign-in and the fit panel explains itself
+      const save = page.getByText('Save and remind me');
       expect(await save.evaluate((e) => e.tagName)).toBe('A');
-      await page.locator('#fit summary').click();
-      await expect(page.locator('[data-fit]')).not.toBeEmpty();
+      await expect(save).toHaveAttribute('href', `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`);
+      await openFit(page);
+      await expect(page.locator('[data-fit]')).toHaveText('Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.');
     });
+  });
+});
+
+test.describe('SEC-08: embedded JSON cannot break out of its script block', () => {
+  const slug = 'fixture-usd-conference'; // its summary contains "<b>", "&", "</script><script>" and an onerror payload on purpose
+  test('JSON-LD and JSON data blocks contain no raw "<" and the payload never executes', async ({ page }) => {
+    await page.goto(`/p/${slug}`);
+    const blocks = await page.locator('script[type="application/ld+json"], script[type="application/json"]').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    expect(blocks.length).toBeGreaterThanOrEqual(1);
+    for (const b of blocks) expect(b, 'raw "<" inside a JSON script block').not.toContain('<');
+    const ld = JSON.parse(blocks[0]);
+    expect(ld.description, 'the data itself survives the escaping').toContain('</script>');
+    expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
+    await expect(page.locator('img[src="x"]')).toHaveCount(0); // the payload is text, not markup
+  });
+  test('the hostile summary renders as text on the card', async ({ page }) => {
+    await page.goto('/discover');
+    await expect(page.locator('article', { hasText: 'USD Conference' })).toContainText('<b>fees</b>');
+    expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
+  });
+  test('no static page of the build has a raw "<" in a JSON script block', async ({ page }) => {
+    for (const p of ['/', '/discover', '/p/fixture-open-scholarship', '/p/fixture-closed-grant', '/p/fixture-fee-competition', '/saved']) {
+      await page.goto(p);
+      const blocks = await page.locator('script[type="application/ld+json"], script[type="application/json"]').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+      for (const b of blocks) expect(b, `${p}: raw "<" in a JSON script block`).not.toContain('<');
+    }
+  });
+});
+
+test.describe('S3 template-free', () => {
+  test('no template filler or credit text on a detail page', async ({ page }) => {
+    await page.goto('/p/fixture-open-scholarship');
+    expect(await page.locator('body').innerText()).not.toMatch(FORBIDDEN_TEXT);
   });
 });
 
 test('unknown slug is a 404', async ({ page }) => {
   const r = await page.goto('/p/does-not-exist');
   expect(r?.status()).toBe(404);
-  void BUILT_AT;
+  void BUILT_AT; void specCountdown;
 });

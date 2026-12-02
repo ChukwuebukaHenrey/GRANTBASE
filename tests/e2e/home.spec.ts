@@ -83,7 +83,7 @@ test.describe('S1 home', () => {
     expect(rows.every(Boolean), `featured titles must all be fixture open rows: ${titles}`).toBe(true);
     expect(titles).not.toContain(spot.programme_name);
     expect(new Set(rows.map((r) => r!.type)).size, 'mix of types').toBe(rows.length);
-    expect(titles).not.toContain('Closed Research Grant (TEST)');
+    expect(titles.join('|')).not.toMatch(/Closed (Research Grant|Annual Prize)/);
     await expect(sec.getByRole('link', { name: 'View all opportunities' })).toHaveAttribute('href', '/discover');
     expect(await page.locator('article.card').count(), 'listing previews never exceed 6').toBeLessThanOrEqual(6);
   });
