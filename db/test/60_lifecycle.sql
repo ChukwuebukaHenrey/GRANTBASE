@@ -61,7 +61,8 @@ insert into auth.users(id, email, raw_user_meta_data) values
 insert into public.staff(user_id, role) values (t.u8('e1'), 'editor'), (t.u8('e2'), 'editor'), (t.u8('a1'), 'admin');
 insert into public.consent(subject_type, subject_id, purpose, granted, text_version, source)
 select 'member', t.u8(m), 'reminder_email', true, 'v1', 'fixture' from unnest(array['b1','b2','b3','b4']) m;
-insert into public.organisation(id, name, official_domain) values ('00000000-0000-0008-0000-00000000000a', 'Lifecycle Foundation', 'lifecycle.example.org');
+-- 0009: subdomains are trusted only when an admin lists them (SEC-44); list the one these fixtures apply through
+insert into public.organisation(id, name, official_domain, allowed_subdomains) values ('00000000-0000-0008-0000-00000000000a', 'Lifecycle Foundation', 'lifecycle.example.org', '{apply.lifecycle.example.org}');
 
 -- ================================================================== I. GB-F-013 snapshot drives time (LOG-01, LOG-22, SEC-10a)
 select t.mk8(1, now() + interval '20 days'); select t.mk8(2, now() + interval '1 day'); select t.mk8(3, now() + interval '20 days');
