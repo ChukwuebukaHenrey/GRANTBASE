@@ -16,7 +16,10 @@ test('days left and countdown use Lagos calendar days', () => {
   assert.equal(countdownLabel('2027-02-12T22:59:00Z', '2027-02-12T08:00:00Z'), 'Closes today');
   assert.equal(countdownLabel('2027-02-13T22:59:00Z', '2027-02-12T08:00:00Z'), 'Closes tomorrow');
   assert.equal(countdownLabel('2027-02-01T00:00:00Z', '2027-02-12T08:00:00Z'), 'Closed');
-  assert.equal(countdownLabel(null, '2027-02-12T08:00:00Z'), 'Rolling deadline');
+  assert.equal(countdownLabel(null, '2027-02-12T08:00:00Z', true), 'Rolling');
+  assert.equal(countdownLabel(null, '2027-02-12T08:00:00Z'), 'Deadline not announced');   // QA-03
+  assert.equal(countdownLabel('2027-02-17T22:59:00Z', '2027-02-12T08:00:00Z'), 'Closes in 5 days');   // QA-02
+  assert.equal(countdownLabel('2027-02-17T22:59:00Z', '2027-02-12T08:00:00Z', true), 'Closes in 5 days');
 });
 test('risk: fee request quarantines', () => {
   const r = riskScore({ text: 'Successful applicants must pay a processing fee of N5,000', official_url: 'https://example.org/x', org_domain: 'example.org' });

@@ -26,13 +26,23 @@ export function daysLeft(deadlineIso: string, nowIso: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
+/** Badge beside a deadline (docs/05 Dates): "Closes in N days" · "Closes today" · "Closes tomorrow" · "Closed" ·
+ *  "Rolling" (no fixed deadline) · "Deadline not announced" (no date and not rolling; QA-03). A recorded date wins over
+ *  the rolling flag, because the date is the stronger fact. Recomputed in the browser from data attributes (GB-F-024). */
 export function countdownLabel(deadlineIso: string | null, nowIso: string, rolling = false): string {
-  if (rolling || !deadlineIso) return 'Rolling deadline';
+  if (!deadlineIso) return rolling ? 'Rolling' : 'Deadline not announced';
   if (Date.parse(deadlineIso) <= Date.parse(nowIso)) return 'Closed';
   const d = daysLeft(deadlineIso, nowIso);
   if (d === 0) return 'Closes today';
   if (d === 1) return 'Closes tomorrow';
-  return `${d} days left`;
+  return `Closes in ${d} days`;
+}
+
+/** Tone for the countdown badge: urgent when it closes within 7 days, closed once past. Text always carries the meaning. */
+export function countdownTone(deadlineIso: string | null, nowIso: string): 'urgent' | 'closed' | 'neutral' {
+  if (!deadlineIso) return 'neutral';
+  if (Date.parse(deadlineIso) <= Date.parse(nowIso)) return 'closed';
+  return daysLeft(deadlineIso, nowIso) <= 7 ? 'urgent' : 'neutral';
 }
 
 // ---------------------------------------------------------------- fraud risk score (rules, not ML)
@@ -93,32 +103,45 @@ export interface PublicDoc {
   org_name: string | null; label: string; deadline_at: string | null; rolling: boolean; opens_at: string | null;
   benefit: string | null; funding_level: string | null; fee_required: boolean; fee_note: string | null;
   levels: string[]; eligible_states: string[]; eligible_nationalities: string[]; participation_mode: string | null;
-  official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed';
+  official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed' | 'archived'; recurring?: string | null;
   version_id: number; eligibility?: { rule: unknown; verified: boolean; source_conflict: boolean; version: number } | null;
 }
 export interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
   closing?: 'week' | 'month'; noFee?: boolean; includeClosed?: boolean; sort?: 'deadline' | 'recent' }
 
-/** Filter + sort used by /browse. Closed items are hidden unless asked for; rolling items sort after dated ones. */
-export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
-  const now = Date.parse(nowIso);
+/** The facts a filter looks at. Shared by browse() (build time) and the Discover page script (data attributes on each card),
+ *  so the client filter cannot drift from the tested rule (docs/CANONICAL_SPEC "browse page must mirror browse"). */
+export interface FilterFacts { type: string; disciplines: string[]; levels: string[]; states: string[]; deadline: string | null; fee: boolean }
+
+/** One listing against the filters. Empty levels/states never exclude (docs/08); "closing" needs a dated deadline. */
+export function matchesFilters(f: FilterFacts, q: BrowseQuery, nowIso: string): boolean {
+  if (q.type && f.type !== q.type) return false;
+  if (q.discipline && !f.disciplines.includes(q.discipline) && !f.disciplines.includes('general')) return false;
+  if (q.level && f.levels.length > 0 && !f.levels.includes(q.level) && !f.levels.includes('any')) return false;
+  if (q.state && f.states.length > 0 && !f.states.includes(q.state)) return false;
+  if (q.noFee && f.fee) return false;
   const horizon = q.closing === 'week' ? 7 : q.closing === 'month' ? 31 : Infinity;
-  const out = docs.filter((d) => {
-    if (!q.includeClosed && d.status !== 'published') return false;
-    if (q.type && d.type !== q.type) return false;
-    if (q.discipline && !d.disciplines.includes(q.discipline) && !d.disciplines.includes('general')) return false;
-    if (q.level && d.levels.length > 0 && !d.levels.includes(q.level) && !d.levels.includes('any')) return false;
-    if (q.state && d.eligible_states.length > 0 && !d.eligible_states.includes(q.state)) return false;
-    if (q.noFee && d.fee_required) return false;
-    if (horizon !== Infinity) {
-      if (!d.deadline_at) return false;
-      const days = (Date.parse(d.deadline_at) - now) / 86_400_000;
-      if (days < 0 || days > horizon) return false;
-    }
-    return true;
-  });
-  const dl = (d: PublicDoc) => (d.deadline_at ? Date.parse(d.deadline_at) : Number.MAX_SAFE_INTEGER);
-  return out.sort(q.sort === 'recent' ? (a, b) => b.version_id - a.version_id : (a, b) => dl(a) - dl(b) || a.programme_name.localeCompare(b.programme_name));
+  if (horizon !== Infinity) {
+    if (!f.deadline) return false;
+    const days = (Date.parse(f.deadline) - Date.parse(nowIso)) / 86_400_000;
+    if (days < 0 || days > horizon) return false;
+  }
+  return true;
+}
+
+/** Sort used by Discover: deadline soonest first with undated last, or newest version first for `recent`. */
+export function compareListings(sort: BrowseQuery['sort'], a: { deadline: string | null; version: number; name: string }, b: { deadline: string | null; version: number; name: string }): number {
+  if (sort === 'recent') return b.version - a.version;
+  const dl = (x: { deadline: string | null }) => (x.deadline ? Date.parse(x.deadline) : Number.MAX_SAFE_INTEGER);
+  return dl(a) - dl(b) || a.name.localeCompare(b.name);
+}
+
+/** Filter + sort used by /discover. Closed items are hidden unless asked for; rolling items sort after dated ones. */
+export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
+  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: d.deadline_at, fee: d.fee_required });
+  const key = (d: PublicDoc) => ({ deadline: d.deadline_at, version: d.version_id, name: d.programme_name });
+  return docs.filter((d) => (q.includeClosed || d.status === 'published') && matchesFilters(facts(d), q, nowIso))
+    .sort((a, b) => compareListings(q.sort, key(a), key(b)));
 }
 
 /** Display labels for opportunity types. Keys must equal opp_type codes in the seed migration (test C-TAX). */

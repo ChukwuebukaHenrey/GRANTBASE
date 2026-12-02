@@ -3,4 +3,5 @@
 import Base from '../layouts/Base.astro';
 import { Content } from '../../../../docs/legal/terms.md';
 ---
-<Base title="Terms of use"><article style="max-width:44rem"><Content /></article></Base>
+<Base title="Terms of use" current="terms"><article class="prose legal"><Content /></article></Base>
+<style>.legal { padding-top: var(--space-6); }</style>
