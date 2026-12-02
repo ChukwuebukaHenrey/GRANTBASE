@@ -1,5 +1,5 @@
 // S9 /subscribe, S10 /submit, S11 /advertise and the shared form states table (docs/05-screens.md).
-import { test, expect, known } from './lib/base.ts';
+import { test, expect, known, FORBIDDEN_TEXT } from './lib/base.ts';
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 interface FormDef { path: string; id: string; endpoint: string; h1: string; button: string; fill: (p: any) => Promise<Record<string, unknown>>; success: string; ref?: string }
@@ -70,8 +70,7 @@ for (const F of FORMS) {
     });
 
     for (const [status, copy] of [[403, 'Please complete the verification check.'], [429, 'Too many requests. Try again in a minute.'], [503, 'We could not save that right now. Please try again shortly.']] as const) {
-      test(`${status} shows the shared-state copy (error body without a message)`, async ({ page }) => {
-        known('QA-13', 'shared form states: 403/429/503 copy is not implemented; unknown errors fall back to "Something went wrong. Please try again."');
+      test(`${status} shows the shared-state copy (error body without a message) (QA-13)`, async ({ page }) => {
         await page.route(F.endpoint, (r) => r.fulfill({ status, json: {} }));
         await F.fill(page);
         await page.locator(`${F.id} button[type=submit]`).click();
@@ -141,7 +140,7 @@ test.describe('/advertise copy (S11)', () => {
     await expect(no).toContainText("haven't verified");
     await expect(no).toContainText('Student contact details');
     await expect(page.locator('main')).toContainText("We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them.");
-    await expect(page.getByRole('link', { name: 'Advertising policy' })).toHaveAttribute('href', '/about/advertising-policy');
+    await expect(page.locator('main').getByRole('link', { name: 'Advertising policy' })).toHaveAttribute('href', '/about/advertising-policy');
   });
 });
 
@@ -153,3 +152,16 @@ test.describe('forms without JavaScript', () => {
     await expect(page.locator(`${F.id} button[type=submit]`)).toBeVisible();
   });
 });
+
+test.describe('forms: Turnstile data-action per Worker route (GB-F-038)', () => {
+  for (const [path, action] of [['/subscribe', 'subscribe'], ['/submit', 'submit'], ['/advertise', 'enquiry']] as const) {
+    test(`${path} widget declares data-action="${action}"`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.locator('.cf-turnstile')).toHaveAttribute('data-action', action);
+    });
+  }
+  test('forms are template-free', async ({ page }) => {
+    for (const p of ['/subscribe', '/submit', '/advertise']) { await page.goto(p); expect(await page.locator('body').innerText()).not.toMatch(FORBIDDEN_TEXT); }
+  });
+});
+void known;
