@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkCatalogue, readVersionMeta, verifyDeploy, verifyExitCode, selectAll, liveFacts, approvedFacts, type CatalogueRow } from '../lib.ts';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { safeJson } from '../../packages/catalogue/src/web.ts';
+import { checkCatalogue, screenCatalogue, readVersionMeta, verifyDeploy, verifyExitCode, selectAll, liveFacts, approvedFacts, type CatalogueRow } from '../lib.ts';
 
 const H = 'a'.repeat(64);
 const mk = (slug: string, over: Record<string, unknown> = {}, status: 'published' | 'closed' = 'published'): CatalogueRow =>
@@ -34,22 +37,42 @@ test('LOG-05c an empty catalogue fails unless explicitly allowed', () => {
   assert.match(checkCatalogue([], 19).join(), /empty/);
   assert.deepEqual(checkCatalogue([], null, { allowEmpty: true }), []);
 });
-test('GB-F-015 build side: "<" in script-embedded fields and script-closing sequences are rejected', () => {
-  assert.match(checkCatalogue([mk('a', { summary: 'x</script><script>alert(1)</script>' })], null).join(), /"<" in summary/);
-  assert.match(checkCatalogue([mk('a', { programme_name: 'A <b>' })], null).join(), /"<" in programme_name/);
-  assert.match(checkCatalogue([mk('a', { evidence: [{ quote: 'ok </SCRIPT>' }] })], null).join(), /script-closing sequence in doc\.evidence/);
-  assert.match(checkCatalogue([mk('a', { summary: 'a <!-- b' })], null).join(), /script-closing/);
-  assert.deepEqual(checkCatalogue([mk('a', { evidence: [{ quote: 'under 18 or a < b is fine in a quote' }] })], null), []);
+test('GB-F-053 / SEC-30: ordinary listing text never fails the build (auditor false-positive cases)', () => {
+  for (const over of [{ summary: 'Open to applicants aged < 25 at the closing date' }, { summary: 'Winners are announced before the fixture list is drawn up' },
+    { fee_note: 'N2,000 for <18s' }, { programme_name: 'Top 30 <30 Young Innovators Award' }, { summary: 'x</script><script>alert(1)</script>' }, { summary: 'a <!-- b' },
+    { org_name: 'A <b>B</b> Ltd' }, { evidence: [{ quote: 'under 18 or a < b is fine in a quote' }] }, { summary: 'see www.example.com for the format' }, { summary: 'Do-not-publish rules apply to winners' }])
+    assert.deepEqual(checkCatalogue([mk('a', over)], null), [], JSON.stringify(over));
+  assert.deepEqual(checkCatalogue([mk('fixture-list-draw')], null), []);   // a real sports programme may have this slug
+});
+test('GB-F-053: every raw script context on the site goes through safeJson (why "<" needs no build gate)', () => {
+  const dir = new URL('../../apps/site/src/', import.meta.url);
+  const out = execFileSync('grep', ['-rn', 'set:html', fileURLToPath(dir)], { encoding: 'utf8' }).trim().split('\n');
+  assert.ok(out.length > 0);
+  for (const l of out) assert.match(l, /set:html=\{safeJson\(/, l);
+  assert.equal(safeJson({ a: '</script><!--' }).includes('<'), false);
+});
+test('GB-F-053: one bad row is excluded and reported, the other listings still build; fixture rows still fail the build', () => {
+  const s = screenCatalogue([mk('good-1'), mk('Bad_Slug'), mk('good-2', { official_url: 'http://x.org' }), { ...mk('good-3'), snapshot_hash: 'zz' }], null);
+  assert.deepEqual(s.errors, []);
+  assert.deepEqual(s.rows.map((r) => r.doc.programme_slug), ['good-1']);
+  assert.equal(s.excluded.length, 3);
+  const dup = mk('x'); const d2 = screenCatalogue([dup, dup, mk('y')], null);
+  assert.deepEqual(d2.errors, []); assert.equal(d2.rows.length, 2); assert.match(d2.excluded[0].reasons.join(), /appears twice/);
+  assert.match(screenCatalogue([mk('good'), mk('f', { fixture_marker: 'GRANTBASE-FIXTURE-DO-NOT-PUBLISH' })], null).errors.join(), /fixture or reserved-domain/);
+  assert.match(screenCatalogue([mk('a', { org_name: 'Acme (TEST)' })], null).errors.join(), /fixture/);
+  // shrink guard counts what will actually be published
+  assert.match(screenCatalogue([...many(3), ...Array.from({ length: 20 }, (_, i) => mk('Bad_' + i))], 40).errors.join(), /shrank from 40 to 3/);
 });
 test('QA-01 / invariant I14: fixture rows and reserved test domains can never enter the catalogue', () => {
   const fixture = JSON.parse(readFileSync(new URL('../../tests/fixtures/catalogue.fixture.json', import.meta.url), 'utf8')) as CatalogueRow[];
   assert.ok(fixture.length > 0);
   const errs = checkCatalogue(fixture, null);
   assert.ok(errs.length > 0 && errs.some((e) => /fixture/.test(e)), errs.join());
-  for (const bad of [{ programme_name: 'Thing (TEST)' }, { summary: '[TEST FIXTURE] x' }, { official_url: 'https://foo.example.org/x' }, { official_url: 'https://example.com' },
-    { official_url: 'https://a.example.net/' }, { official_url: 'https://site.test/' }, { official_url: 'https://x.invalid/' }, { official_url: 'https://app.localhost/' },
-    { fixture_marker: 'GRANTBASE-FIXTURE-DO-NOT-PUBLISH' }, { evidence: [{ url: 'https://deep.example.com/p', quote: 'q' }] }, { programme_slug: 'fixture-thing' }])
-    assert.match(checkCatalogue([mk('ok-slug', bad)], null).join(), /fixture or reserved-domain/, JSON.stringify(bad));
+  assert.ok(screenCatalogue(fixture, null).errors.some((e) => /fixture/.test(e)));
+  for (const bad of [{ programme_name: 'Thing (TEST)' }, { org_name: 'Acme (TEST)' }, { summary: '[TEST FIXTURE] x' }, { official_url: 'https://foo.example.org/x' }, { official_url: 'https://example.com' },
+    { official_url: 'https://a.example.net/' }, { official_url: 'https://site.test/' }, { official_url: 'https://x.invalid/' }, { official_url: 'https://app.localhost/' }, { apply_url: 'https://apply.example.com/x' },
+    { fixture_marker: 'GRANTBASE-FIXTURE-DO-NOT-PUBLISH' }, { evidence: [{ url: 'https://deep.example.com/p', quote: 'q' }] }])
+    assert.match(screenCatalogue([mk('ok-slug', bad)], null).errors.join(), /fixture or reserved-domain/, JSON.stringify(bad));
   assert.deepEqual(checkCatalogue([mk('a', { official_url: 'https://notexample.org/' })], null), []);   // only real reserved names match
 });
 test('S-02 version markers are read from the page head', () => {
