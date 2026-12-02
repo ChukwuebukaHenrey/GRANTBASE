@@ -1,0 +1,51 @@
+not ok 1 - C2-01 (LOG-08) the shipped "Check my fit" call must not flip with the visit date
+  error: `OBSERVED site call is fitView(e, completeness, profile, new Date().toISOString().slice(0, 10)); "You meet the listed criteria" on 1 Dec vs "Doesn't match your profile" on 12 Feb`
+not ok 2 - C2-02 (LOG-08 design) when the source states no reference date, a verdict that differs between today and the deadline must be U
+  error: 'OBSERVED not_eligible: the engine chose the deadline as the reference date the organiser never stated'
+not ok 3 - C2-03 citizenship typed as a country NAME on /account ("Nigeria" -> "NIGERIA") must not give "Doesn't match"
+  error: 'OBSERVED not_eligible: unrecognised profile value treated as a definite non-match (no vocab for citizenship)'
+not ok 4 - C2-04a a rule country code in the wrong form ("ng", "NGA") must give U, not F (docs/06 principle 6)
+  error: 'OBSERVED not_eligible'
+not ok 5 - C2-04b enrolment_status has no vocabulary: "Undergraduate" vs "undergraduate" must not be a definite F
+  error: 'OBSERVED not_eligible; validateRule says []'
+not ok 6 - C2-06 (LOG-06j residual) overlapping study levels: an NYSC corps member against a "graduate" rule is not a definite non-match
+  error: 'OBSERVED not_eligible: only final_year was special-cased'
+not ok 7 - C2-05 a REQUIRED criterion is never removed because a preferred one sits beside it under IF
+  error: 'OBSERVED meets_listed_criteria: stripPreferred removed the whole IF incl. required "exp2"; validateRule -> [preferred_in_negation:warning] (no error)'
+not ok 8 - C2-07 validateRule (docs/06 contract: "refuse to publish or verify a rule with any error") is called by a publisher
+  error: 'OBSERVED no caller in apps/, scripts/ or db/: admin console, catalogue check and publish_cycle all accept malformed rules'
+ok 9 - SOUND unverified evidence: never "not eligible" and never "meets" when the result depends on an unverified leaf (NOT, IF, ANY)
+ok 10 - SOUND valid rules from AT-03/05/06/10/13 keep their spec verdicts after R3
+ok 11 - SOUND "Doesn't match" reasons are polarity-correct and only shown for not_eligible
+# tests 11
+# pass 3
+# fail 8
+--- cycle-1 eligibility repro re-run on R3 ---
+ok 1 - LOG-07a NOT over a preferred criterion must not block anyone
+ok 2 - LOG-07b a preferred criterion inside ANY must not satisfy a required alternative
+ok 3 - LOG-06a education_level using the taxonomy code "masters" (docs/08 study_level) -> must not be not_eligible
+ok 4 - LOG-06b an unmapped credential (e.g. MBBS, LLB, B.Eng) must not be not_eligible for a bachelor requirement
+ok 5 - LOG-06c PGD holder meets a "PGD required" rule
+ok 6 - LOG-06d grade class written as "2:1" (common Nigerian notation) must not fail a first-class holder
+ok 7 - LOG-06e unsupported comparison operator must give U, not F
+ok 8 - LOG-06f "between" with a single bound must give U, not F
+ok 9 - LOG-06g an unsupported predicate field must give "check the official page", not crash the panel
+ok 10 - LOG-06h an unknown node kind must give "check the official page", not "Nothing rules you out"
+ok 11 - LOG-06i an empty ALL (no requirements encoded) must not claim "You meet the listed criteria"
+ok 12 - LOG-06j profile level options offered on /account ("final_year") vs a 400L rule -> must not be a definite "doesn't match"
+ok 13 - LOG-06k several licence records of one type: any valid record satisfies the rule
+not ok 14 - LOG-08 an age rule without as_of gives different verdicts depending on the day the page is opened
+    OBSERVED meets_listed_criteria on 1 Dec vs not_eligible on 12 Feb for the same listing and profile
+ok 15 - LOG-09 an unverified leaf that happens to be true must not produce the strongest positive verdict
+ok 16 - LOG-10a a met alternative pathway must not be listed as "Doesn't match" under "You meet the listed criteria"
+ok 17 - LOG-10b a NOT requirement that fails must be named in "Doesn't match"
+ok 18 - LOG-10c a satisfied NOT requirement must not be listed as a mismatch
+ok 19 - SOUND Kleene AND/OR/NOT/IF over unknowns (hand-written truth table)
+ok 20 - SOUND missing profile information alone never yields not_eligible (invariant 3), for every supported field
+ok 21 - SOUND unverified leaf that is false cannot exclude, including through NOT and IF
+ok 22 - SOUND birth year only: decides only when every birthday in that year agrees
+ok 23 - SOUND HND vs bachelor is "check source" unless the organiser accepts HND; partial completeness never says "meets"
+ok 24 - SOUND a rule that is not two-person verified, or a source conflict, always shows "Check the official page"
+# tests 24
+# pass 23
+# fail 1

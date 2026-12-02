@@ -4,17 +4,23 @@
 // Screen spec: docs/05-screens.md §A1–A4.
 import Base from '../../layouts/Base.astro';
 ---
-<Base title="Editor console" noindex>
+<Base title="Editor console" noindex workspace>
+  <noscript><p>The editor console needs JavaScript.</p></noscript>
   <div id="gate" role="status"><p>Checking your staff access…</p></div>
-  <div id="app" hidden>
-    <nav aria-label="Queues" style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin:var(--space-4) 0">
+  <div id="app" class="workspace" hidden>
+    <aside class="workspace-side">
+      <p class="kicker">Staff workspace</p>
+      <nav aria-label="Queues" class="queues">
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
       <button class="btn secondary" data-q="stale">Needs re-check (30+ days)</button>
       <button class="btn secondary" data-q="reports">Open reports</button>
       <button class="btn secondary" data-q="submissions">Submissions</button>
       <button class="btn" data-q="new">+ New listing</button>
-    </nav>
+      </nav>
+    </aside>
+    <div class="workspace-main">
+    <h1 class="ws-title">Editor console</h1>
     <section id="queue"></section>
     <section id="editor" hidden class="card">
       <h2 id="ed-title" style="margin-top:0">New listing</h2>
@@ -57,13 +63,16 @@ import Base from '../../layouts/Base.astro';
           <button class="btn secondary" type="button" id="withdraw" style="color:var(--color-danger);border-color:var(--color-danger)">Withdraw…</button>
         </p>
         <p id="ed-msg" role="status"></p>
+        <div id="rule-problems" role="alert" hidden></div>
       </form>
     </section>
+    </div>
   </div>
   <script>
     import { supabase } from '../../lib/supabase';
     import { riskScore, slugify, host } from '../../../../../packages/catalogue/src/index.ts';
     import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
+    import { validateRule, type RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
     const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
     const { data: u } = await supabase.auth.getUser();
     const { data: me } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null };
@@ -134,8 +143,25 @@ import Base from '../../layouts/Base.astro';
       msg('Saved as draft. Not public until you publish.'); return true;
     }
     f.onsubmit = async (e) => { e.preventDefault(); await save(); };
+    // GB-F-041 / LOG-29: an eligibility rule with validation errors must never be published. Each problem is listed
+    // with its path so the editor can find it; warnings are shown but do not block. The database remains the final check.
+    async function ruleProblems(cycleId: string): Promise<RuleProblem[]> {
+      const { data: spec } = await supabase.from('eligibility_spec').select('rule').eq('cycle_id', cycleId).maybeSingle();
+      return spec ? validateRule(spec.rule) : [];
+    }
+    function showProblems(problems: RuleProblem[]) {
+      const box = $('#rule-problems'); box.replaceChildren(); box.hidden = problems.length === 0;
+      if (!problems.length) return;
+      const h = Object.assign(document.createElement('p'), { textContent: 'Eligibility rule problems' }); h.style.fontWeight = '600';
+      const ul = document.createElement('ul');
+      for (const p of problems) ul.append(Object.assign(document.createElement('li'), { textContent: `${p.severity === 'error' ? 'Error' : 'Warning'} at ${p.path}: ${p.message}` }));
+      box.append(h, ul);
+    }
     $('#publish').onclick = async () => {
       if (!(await save())) return;
+      const problems = await ruleProblems(current.cycle_id!);
+      showProblems(problems);
+      if (problems.some((p) => p.severity === 'error')) return msg('Not published: fix the eligibility rule errors listed below first.', true);
       const r = await supabase.rpc('publish_cycle', { p_cycle: current.cycle_id });
       if (r.error) return msg(friendlyDbError(r.error.message), true);
       msg(`Published (version ${r.data.version_id}). The site rebuilds within about 5 minutes${r.data.notified ? `; ${r.data.notified} saver(s) will be emailed about the change` : ''}.`);
@@ -194,9 +220,33 @@ import Base from '../../layouts/Base.astro';
       $('#evidence').innerHTML = ''; (ev ?? []).forEach(addEvidence); if (!ev?.length) addEvidence();
       $<HTMLButtonElement>('#withdraw').hidden = !['published', 'closed', 'quarantined'].includes(c.status);
       risk();
+      showProblems(await ruleProblems(c.id));
     }
     document.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => show(b.dataset.q!));
     show('in_review');
     if (!isAdmin) document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach((el) => (el.hidden = true));
   </script>
 </Base>
+<style>
+  /* Light restyle only (forest sidebar, design tokens); console logic unchanged. */
+  .workspace { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-4); }
+  .workspace-side { background: var(--forest); border-radius: var(--radius-lg); padding: var(--space-5); }
+  .queues { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .queues .btn.secondary { color: var(--white); border-color: rgba(245, 243, 233, 0.4); }
+  .queues .btn.secondary:hover { background: var(--forest-2); }
+  .queues .btn:not(.secondary) { background: var(--citron); border-color: var(--citron); color: var(--ink); }
+  .workspace-side :focus-visible { outline-color: var(--citron); }
+  .ws-title { font-size: var(--text-xl); }
+  #editor fieldset { background: var(--ivory); border-radius: var(--radius); padding: var(--space-4); }
+  #editor legend { padding: 0 var(--space-1); }
+  #editor label { margin-bottom: var(--space-3); }
+  #editor input, #editor select, #editor textarea { display: block; margin-top: var(--space-1); }
+  #editor input[type=checkbox] { display: inline-block; width: 22px; height: 22px; min-height: 0; vertical-align: middle; }
+  #rule-problems { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--color-danger-bg); color: var(--color-danger); }
+  @media (min-width: 900px) {
+    .workspace { grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
+    .workspace-side { position: sticky; top: var(--space-4); min-height: 60vh; }
+    .queues { flex-direction: column; align-items: stretch; }
+    .queues .btn { justify-content: flex-start; }
+  }
+</style>

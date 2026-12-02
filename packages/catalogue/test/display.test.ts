@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { levelsText, statesText, closedNotice, listingJsonLd, homeSelection, placementsFor, deadlineText, isOpen, NOT_SPECIFIED } from '../src/display.ts';
+import { parseDiscover, discoverQuery, appliedFilterCount, matchesQuery, filterOptions } from '../src/display.ts';
+import { browse, matchesFilters, type PublicDoc } from '../src/index.ts';
+
+const doc = (o: Partial<PublicDoc>): PublicDoc => ({ cycle_id: 'c', programme_slug: 's', programme_name: 'N', type: 'scholarship', disciplines: ['engineering'],
+  summary: 'x', org_name: null, label: '2027 intake', deadline_at: null, rolling: false, opens_at: null, benefit: null, funding_level: null, fee_required: false,
+  fee_note: null, levels: [], eligible_states: [], eligible_nationalities: ['NG'], participation_mode: null, official_url: 'https://x.example', apply_url: null,
+  last_checked_at: null, status: 'published', version_id: 1, ...o });
+
+test('GB-F-030 empty levels are not specified, never "Any level"; states are state of origin', () => {
+  assert.equal(levelsText([]), NOT_SPECIFIED);
+  assert.equal(levelsText(['300L', 'final_year']), '300 level, Final year');
+  assert.equal(statesText([]), null);
+  assert.equal(statesText(['IM', 'LA']), 'State of origin: Imo, Lagos');
+  assert.ok(!/resident/i.test(statesText(['IM'])!));
+});
+
+test('QA-03 a non-rolling listing with no deadline is "Not announced", not rolling', () => {
+  assert.equal(deadlineText({ deadline_at: null, rolling: false }), 'Not announced');
+  assert.equal(deadlineText({ deadline_at: null, rolling: true }), 'Rolling: applications reviewed as they arrive');
+});
+
+test('GB-F-030 closed notice claims a yearly cycle only when recorded as annual', () => {
+  const d = { programme_name: 'Example Award', label: '2026 intake', deadline_at: '2026-03-01T22:59:00Z' };
+  assert.ok(!/every year/.test(closedNotice(d).body));
+  assert.match(closedNotice(d).body, /past cycle \(2026 intake\)\. Its deadline was 1 Mar 2026\./);
+  assert.match(closedNotice({ ...d, recurring: 'annual' }).body, /usually runs every year/);
+});
+
+test('GB-F-030 JSON-LD states attendance mode only when known', () => {
+  assert.equal(listingJsonLd(doc({}), 'https://g/p/s').eventAttendanceMode, undefined);
+  assert.equal(listingJsonLd(doc({ participation_mode: 'unknown' }), 'u').eventAttendanceMode, undefined);
+  assert.equal(listingJsonLd(doc({ participation_mode: 'in_person' }), 'u').eventAttendanceMode, 'https://schema.org/OfflineEventAttendanceMode');
+  assert.equal(listingJsonLd(doc({ participation_mode: 'remote' }), 'u').eventAttendanceMode, 'https://schema.org/OnlineEventAttendanceMode');
+});
+
+test('home selection: only open organic rows, spotlight not repeated, fewer rows give fewer cards', () => {
+  const now = '2027-01-01T00:00:00Z';
+  const docs = [doc({ cycle_id: 'a', deadline_at: '2027-01-05T00:00:00Z' }), doc({ cycle_id: 'b', status: 'closed' }),
+    doc({ cycle_id: 'c', deadline_at: '2026-12-30T00:00:00Z' }), doc({ cycle_id: 'd', type: 'grant', deadline_at: '2027-02-01T00:00:00Z' }),
+    doc({ cycle_id: 'e', deadline_at: '2027-01-10T00:00:00Z' }), doc({ cycle_id: 'f', type: 'internship', rolling: true }), doc({ cycle_id: 'sp', deadline_at: '2027-01-02T00:00:00Z' })];
+  const s = homeSelection(docs, now, { exclude: ['sp'] });
+  assert.equal(s.spotlight?.cycle_id, 'a');
+  assert.deepEqual(s.featured.map((d) => d.cycle_id), ['e', 'd', 'f']);
+  assert.equal(homeSelection([], now).spotlight, null);
+  assert.deepEqual(homeSelection([docs[0]], now).featured, []);
+  assert.equal(isOpen(docs[2], now), false);
+});
+
+test('placements resolve only active slots on open listings', () => {
+  const now = '2027-01-01T00:00:00Z';
+  const docs = [doc({ cycle_id: 'a' }), doc({ cycle_id: 'b', status: 'closed' })];
+  const pl = [{ placement_id: '1', cycle_id: 'a', slot: 'browse_inline', starts_at: '2026-12-01T00:00:00Z', ends_at: '2027-02-01T00:00:00Z' },
+    { placement_id: '2', cycle_id: 'b', slot: 'browse_inline', starts_at: '2026-12-01T00:00:00Z', ends_at: '2027-02-01T00:00:00Z' },
+    { placement_id: '3', cycle_id: 'a', slot: 'home_featured', starts_at: '2027-02-01T00:00:00Z', ends_at: '2027-03-01T00:00:00Z' }];
+  assert.deepEqual(placementsFor('browse_inline', pl, docs, now).map((d) => d.cycle_id), ['a']);
+  assert.deepEqual(placementsFor('home_featured', pl, docs, now), []);
+});
+
+test('QA-05/QA-08 Discover URL state round-trips q and sort; unknown values are dropped', () => {
+  const s = parseDiscover(new URLSearchParams('q=engineering+scholarship&type=scholarship&closing=week&nofee=1&sort=recent'));
+  assert.equal(s.q, 'engineering scholarship'); assert.equal(s.sort, 'recent'); assert.equal(s.nofee, true);
+  assert.equal(discoverQuery(s), '?q=engineering+scholarship&type=scholarship&closing=week&nofee=1&sort=recent');
+  assert.equal(parseDiscover(new URLSearchParams('closing=year&sort=x')).closing, '');
+  assert.equal(discoverQuery(parseDiscover(new URLSearchParams(''))), '');
+  assert.equal(appliedFilterCount(s), 3);
+});
+
+test('local search needs every word and ignores accents and case', () => {
+  assert.ok(matchesQuery('SIWES / industrial training Lagos', 'siwes lagos'));
+  assert.ok(!matchesQuery('SIWES / industrial training Ogun', 'siwes lagos'));
+  assert.ok(matchesQuery('Café Law', 'cafe'));
+  assert.ok(matchesQuery('anything', '   '));
+});
+
+test('client filter predicate is the same rule browse() uses; options come from live data (QA-06)', () => {
+  const now = '2027-01-01T00:00:00Z';
+  const docs = [doc({ cycle_id: 'a', deadline_at: '2027-01-05T22:59:00Z', levels: ['300L'] }), doc({ cycle_id: 'c', deadline_at: '2027-03-01T00:00:00Z', fee_required: true }),
+    doc({ cycle_id: 'd', rolling: true, disciplines: ['general'], type: 'grant' }), doc({ cycle_id: 'e', deadline_at: '2027-01-03T00:00:00Z', eligible_states: ['IM'], disciplines: ['law'] })];
+  const qs = [{}, { closing: 'week' as const }, { level: '200L' }, { discipline: 'engineering', noFee: true }, { type: 'grant' }];
+  for (const q of qs) {
+    const viaPredicate = docs.filter((d) => matchesFilters({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states,
+      deadline: d.deadline_at, fee: d.fee_required }, q, now)).map((d) => d.cycle_id).sort();
+    assert.deepEqual(browse(docs, q, now).map((d) => d.cycle_id).sort(), viaPredicate);
+  }
+  assert.deepEqual(filterOptions(docs).levels, ['300L']);
+  assert.deepEqual(filterOptions(docs).disciplines, ['law', 'engineering']);   // taxonomy order
+});
