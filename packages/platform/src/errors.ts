@@ -33,6 +33,10 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB060: { who: 'staff', message: 'That address can\'t be an organisation\'s own website: it is a shared ending (like com.ng) or a site anyone can publish on (Google Forms, blogs, link shorteners). Use the organisation\'s own domain.' },
   GB061: { who: 'staff', message: 'A trusted subdomain must be a subdomain of the organisation\'s own website (for example apply.example.org) and not a site anyone can publish on.' },
   GB062: { who: 'staff', message: 'An evidence link points to a website that isn\'t the organisation\'s own. Use the organiser\'s official page, or ask an admin to approve that exact link.' },
+  GB067: { who: 'staff', message: 'Record the terms or written permission that allow this feed to be collected.' },
+  GB068: { who: 'staff', message: 'This URL already exists as a different source. Check the source registry.' },
+  GB069: { who: 'staff', message: 'Choose whether to accept or dismiss this lead.' },
+  GB070: { who: 'staff', message: 'Enter a source name between 3 and 160 characters.' },
 };
 
 /** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */

@@ -1,6 +1,6 @@
 # 13 · Sources, re-checks and duplicate candidates
 
-Source of truth: `db/migrations/0006_sources.sql`. Tests: `db/test/40_sources.sql` (S, D, A and X2 assertions). If this page and the migration disagree, the migration wins.
+Source of truth: `db/migrations/0006_sources.sql` and `db/migrations/0010_source_collection.sql`. Tests: `db/test/40_sources.sql` and `db/test/80_source_collection.sql`. If this page and the migration disagree, the migration wins.
 
 ## Why
 
@@ -14,11 +14,11 @@ Editors already record **what** an opportunity says (cycle, `cycle_evidence`). T
 | `source.kind` | `official_page`, `portal`, `rss`, `newsletter`, `social`, `aggregator`, `partner` |
 | `source.is_primary` | `true` = the organiser's own channel. An `official_page` is always primary; an `aggregator` never is (constraints). Default `false`. |
 | `source.disciplines`, `levels`, `countries`, `ng_states` | Hints for editors. Codes are checked against the taxonomy (docs/08-taxonomy.md) by trigger. |
-| `source.collection_method` | `manual_check` only. `rss_poll`, `email_ingest`, `partner_feed` and `api` are reserved codes. Constraint `source_collection_manual_only` blocks them until a migration lifts it under the permission policy below. |
+| `source.collection_method` | `manual_check` by default. Approving an RSS or Atom feed changes it to `rss_poll`. Other automated methods remain reserved. |
 | `source.permission_*` | `permission_status` (`unknown` · `allowed` · `restricted` · `forbidden`), `permission_basis` (`robots_txt` · `terms_of_service` · `written_permission` · `official_public_notice` · `partner_agreement`), a note, and who decided it and when. The who/when stamp is set by trigger. Any status other than `unknown` needs a basis. |
 | `source.check_every_days`, `last_checked_at`, `next_check_due` | Re-check schedule. `next_check_due` is computed by trigger: `created_at` if the source has never been checked (so it is due straight away), otherwise `last_checked_at + check_every_days`. Staff cannot write `last_checked_at` or `next_check_due`. |
 | `source.active` | Sources are deactivated, never deleted (staff have no DELETE). |
-| `source_check` | Append-only log: who checked, when, `outcome` (`no_change` · `new_cycle_found` · `changed` · `closed` · `unreachable`), note, optional `cycle_id`. Nobody can update, delete or truncate it, not even the owner (trigger). |
+| `source_check` | Append-only log: who or what checked, when, `outcome` (`no_change` · `new_cycle_found` · `changed` · `closed` · `unreachable`), note, optional `cycle_id`. Nobody can update, delete or truncate it, not even the owner (trigger). |
 | `cycle.source_id` | Optional: the source a cycle was found through (a lead). It is not in the public snapshot. |
 
 ## Access
@@ -51,7 +51,7 @@ Inserts and updates on `source` go to `admin_event` (`entity = 'source'`, with t
 
 - We store **facts, short quotes (≤ 400 characters, already enforced on `cycle_evidence`) and links**. We never republish an organiser's full text; summaries are written by Grantbase (`programme.summary`).
 - We respect robots.txt and terms of service. `forbidden` sources leave the queue and cannot be checked. `restricted` means we may visit by hand and link, within the limits in the note (for example "no quotes, link only").
-- Checks are manual and scheduled at most daily (`check_every_days` between 1 and 365, default 14). Automated collection is reserved and blocked by a constraint. Turning it on needs a migration, a per-source `allowed` decision and an identifying user agent.
+- Manual checks use the source cadence (`check_every_days` between 1 and 365, default 14). The scheduled feed collector needs an exact configured URL and a separate admin approval for automated collection. New approved feeds are checked daily by default.
 - **Aggregators are leads, not evidence.** Evidence may never come from a secondary source:
   - `kind = 'aggregator'` → its whole host and subdomains;
   - any other non-primary source → anything under its registered URL (for example a blog's Facebook page, not the rest of facebook.com).
@@ -108,3 +108,22 @@ For a cycle input, its own programme is returned only when a sibling cycle is th
 | GB039 | `duplicate_candidates` | Pass exactly one of submission or cycle |
 
 Copy for each code is in `packages/platform/src/errors.ts`.
+
+## Scheduled feed collection
+
+The Cloudflare Worker wakes every 15 minutes and checks up to five due RSS or Atom feeds. It uses only the exact URLs configured on the Worker and approved by a Grantbase admin. It stores the HTTPS link, title, feed item ID (when provided), and discovery time. Feed links are leads for editors. The collector does not fetch the linked pages, decide eligibility, generate evidence, or write to the public catalogue.
+
+### Staging setup
+
+1. Apply migrations through `0010_source_collection.sql` to the staging Supabase database. Create and confirm a dedicated password-based Auth user with user metadata `{"is_adult":true}` before insertion, as required by Grantbase's signup trigger. Use a unique password and leave the account out of `public.staff`.
+2. Register the Auth user UUID from an authorised SQL session. Keep the password in the Worker's secret settings.
+
+   ```sql
+   insert into app.source_collector(user_id) values ('<collector-auth-user-uuid>');
+   ```
+
+3. Deploy the staging Worker with `SUPABASE_URL`, `SUPABASE_ANON_KEY` (anon or publishable key), `SOURCE_COLLECTOR_EMAIL` and `SOURCE_COLLECTOR_PASSWORD`. Use `SOURCE_FEED_URLS` for the exact canonical URLs, one per line. Use each feed's final public HTTPS URL because the collector rejects redirects. Approve only publishers that permit scheduled collection. An empty URL list disables the job. The collector signs in as its own user and uses only its restricted collection functions.
+4. Sign in as a Grantbase admin, open **Editor console → Source feeds**, and enter the same feed URL and the basis for permission. Check the result on that page after a scheduled run. **Collected leads** lets an admin accept or dismiss each item. Staff can start a draft from an accepted lead and verify it through the ordinary publishing workflow. Accepting a lead leaves the public site untouched.
+5. Use **Pause feed** to stop new checks and discard results from any outstanding lease. Changing the source address, collection settings or permission invalidates approval. To disable the collector account entirely, delete its row from `app.source_collector` and remove its Worker credentials.
+
+A valid empty feed counts as a successful check. Malformed, oversized, unavailable, or redirected feeds have a visible failure status and retry after an hour. An HTTP 401 or 403 disables the feed until an admin reviews permission and approves it again. The collector limits bodies to 256 KiB and inspects the first 100 entries. A longer feed is marked truncated. Retries cannot add the same URL or feed item ID twice for a source. If a run stops midway, its lease expires automatically after five minutes.

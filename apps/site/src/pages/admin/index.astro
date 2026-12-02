@@ -16,14 +16,33 @@ import Base from '../../layouts/Base.astro';
       <button class="btn secondary" data-q="stale">Needs re-check (30+ days)</button>
       <button class="btn secondary" data-q="reports">Open reports</button>
       <button class="btn secondary" data-q="submissions">Submissions</button>
+      <button class="btn secondary" data-q="source_leads">Collected leads</button>
+      <button class="btn secondary" data-q="source_feeds" data-admin-only hidden>Source feeds</button>
       <button class="btn" data-q="new">+ New listing</button>
       </nav>
     </aside>
     <div class="workspace-main">
     <h1 class="ws-title">Editor console</h1>
     <section id="queue"></section>
+    <template id="source-feed-form">
+      <form class="card">
+        <h2>Approve an RSS or Atom feed</h2>
+        <p>Use the exact feed URL configured for the collector. Confirm the publisher allows scheduled collection.</p>
+        <label>Source name <input name="name" required minlength="3" maxlength="160" /></label>
+        <label>Feed URL <input name="url" required type="url" maxlength="2000" /></label>
+        <label>Permission basis <select name="basis" required>
+          <option value="terms_of_service">Terms of service</option>
+          <option value="written_permission">Written permission</option>
+          <option value="partner_agreement">Partner agreement</option>
+        </select></label>
+        <label>Where permission is recorded <textarea name="note" required maxlength="1000"></textarea></label>
+        <button class="btn" type="submit">Approve feed</button>
+        <p role="status"></p>
+      </form>
+    </template>
     <section id="editor" hidden class="card">
       <h2 id="ed-title" style="margin-top:0">New listing</h2>
+      <p id="lead-origin" class="muted" hidden></p>
       <form id="ed">
         <fieldset><legend>Programme (stays the same every year)</legend>
           <label>Name <input name="name" required minlength="3" maxlength="160" /></label>
@@ -79,7 +98,7 @@ import Base from '../../layouts/Base.astro';
     if (!me) { $('#gate').innerHTML = '<p>This page is for Grantbase editors. <a href="/account?next=/admin">Sign in</a> with your staff email.</p>'; throw new Error('not staff'); }
     $('#gate').hidden = true; $('#app').hidden = false;
     const isAdmin = me.role === 'admin';
-    let current: { programme_id?: string; cycle_id?: string; risk_score?: number } = {};
+    let current: { programme_id?: string; cycle_id?: string; risk_score?: number; source_id?: string } = {};
     const msg = (t: string, bad = false) => { const m = $('#ed-msg'); m.textContent = t; m.style.color = bad ? 'var(--color-danger)' : ''; };
 
     // reference data
@@ -134,7 +153,7 @@ import Base from '../../layouts/Base.astro';
         // only raise a score (GB033), so keep the higher of the two; an admin's preview is sent as is.
         risk_score: isAdmin ? r.score : Math.max(r.score, current.risk_score ?? 0) };
       const c = current.cycle_id ? await supabase.from('cycle').update(cycle).eq('id', current.cycle_id).select('id').single()
-                                 : await supabase.from('cycle').insert(cycle).select('id').single();
+                                 : await supabase.from('cycle').insert({ ...cycle, source_id: current.source_id ?? null }).select('id').single();
       if (c.error) { msg(friendlyDbError(c.error.message), true); return false; }
       current.cycle_id = c.data.id; current.risk_score = cycle.risk_score;
       await supabase.from('cycle_evidence').delete().eq('cycle_id', c.data.id);
@@ -176,9 +195,116 @@ import Base from '../../layouts/Base.astro';
       msg(r.error ? friendlyDbError(r.error.message) : `Withdrawn. /go links are blocked now; ${r.data.notified} saver(s) will be emailed.`, !!r.error);
     };
 
+    async function showSourceFeeds(box: HTMLElement) {
+      if (!isAdmin) { box.textContent = 'Only admins can manage source feeds.'; return; }
+      const { data, error } = await supabase.from('source_feed')
+        .select('source_id,url,enabled,last_result,next_run_at').order('next_run_at');
+      box.replaceChildren();
+      if (error) { box.textContent = friendlyDbError(error.message); return; }
+      const template = $<HTMLTemplateElement>('#source-feed-form');
+      const form = template.content.querySelector('form')!.cloneNode(true) as HTMLFormElement;
+      box.append(form);
+      const status = form.querySelector('[role=status]')!;
+      const submit = form.querySelector('button')!;
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        const values = new FormData(form);
+        submit.disabled = true;
+        const { error } = await supabase.rpc('approve_source_feed', {
+          p_name: String(values.get('name')).trim(), p_url: String(values.get('url')).trim(),
+          p_basis: values.get('basis'), p_note: String(values.get('note')).trim(),
+        });
+        if (error) { status.textContent = friendlyDbError(error.message); submit.disabled = false; return; }
+        await showSourceFeeds(box);
+      };
+      const labels: Record<string, string> = {
+        ok: 'Checked successfully', unreachable: 'Feed unavailable. Retrying later.',
+        invalid_feed: 'Unreadable or oversized feed. Retrying later.',
+        truncated: 'Only the first 100 entries were inspected.',
+        denied: 'Access refused. Check the publisher’s permission before reapproving.',
+      };
+      for (const feed of data ?? []) {
+        const card = document.createElement('article'); card.className = 'card';
+        const url = document.createElement('p'); url.textContent = feed.url;
+        const result = document.createElement('p');
+        result.textContent = feed.enabled
+          ? (labels[feed.last_result] ?? 'Waiting for the collector')
+          : feed.last_result === 'denied' ? labels.denied : 'Paused';
+        card.append(url, result);
+        if (feed.enabled) {
+          const pause = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Pause feed' });
+          pause.onclick = async () => {
+            pause.disabled = true;
+            const { error } = await supabase.rpc('pause_source_feed', { p_source: feed.source_id });
+            if (error) { result.textContent = friendlyDbError(error.message); pause.disabled = false; return; }
+            await showSourceFeeds(box);
+          };
+          card.append(pause);
+        }
+        box.append(card);
+      }
+    }
+
+    async function showCollectedLeads(box: HTMLElement, accepted = false) {
+      const query = supabase.from('source_lead').select('id,source_id,title,url,discovered_at')
+        .order('id', { ascending: !accepted }).limit(50);
+      const { data, error } = await (accepted ? query.eq('decision', 'accepted') : query.is('decision', null));
+      box.replaceChildren();
+      if (error) { box.textContent = friendlyDbError(error.message); return; }
+      const toggle = Object.assign(document.createElement('button'), {
+        className: 'btn secondary', textContent: accepted ? 'Show leads awaiting review' : 'Show accepted leads',
+      });
+      toggle.onclick = () => showCollectedLeads(box, !accepted);
+      box.append(toggle);
+      if (!data?.length) {
+        const empty = document.createElement('p');
+        empty.textContent = accepted ? 'No accepted leads yet.' : 'No leads awaiting review.';
+        box.append(empty);
+      }
+      for (const lead of data ?? []) {
+        const card = document.createElement('article'); card.className = 'card';
+        const link = Object.assign(document.createElement('a'), {
+          href: lead.url, textContent: lead.title, target: '_blank', rel: 'noopener noreferrer',
+        });
+        const details = document.createElement('p');
+        details.textContent = host(lead.url) + ' · ' + new Date(lead.discovered_at).toLocaleDateString('en-NG');
+        const outcome = document.createElement('p'); outcome.setAttribute('role', 'status');
+        card.append(link, details, outcome);
+        if (accepted) {
+          const draft = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Start listing draft' });
+          draft.onclick = async () => {
+            await show('new');
+            current.source_id = lead.source_id;
+            field('name').value = lead.title.slice(0, 160);
+            field('name').dispatchEvent(new Event('input'));
+            const origin = $('#lead-origin');
+            origin.textContent = 'Collected lead. Verify the official page and evidence before publishing.';
+            origin.hidden = false;
+          };
+          card.append(draft);
+        } else if (isAdmin) {
+          const approve = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Accept lead' });
+          const dismiss = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Dismiss lead' });
+          const decide = async (decision: 'accepted' | 'dismissed') => {
+            approve.disabled = dismiss.disabled = true;
+            const { error } = await supabase.rpc('review_source_lead', { p_lead: lead.id, p_decision: decision });
+            if (error) { outcome.textContent = friendlyDbError(error.message); approve.disabled = dismiss.disabled = false; return; }
+            await showCollectedLeads(box);
+          };
+          approve.onclick = () => decide('accepted');
+          dismiss.onclick = () => decide('dismissed');
+          card.append(approve, dismiss);
+        }
+        box.append(card);
+      }
+    }
+
     // queues
     async function show(q: string) {
       const box = $('#queue'); $('#editor').hidden = q !== 'new'; box.innerHTML = '<p class="muted">Loading…</p>';
+      $('#lead-origin').hidden = true;
+      if (q === 'source_feeds') return showSourceFeeds(box);
+      if (q === 'source_leads') return showCollectedLeads(box);
       if (q === 'new') { current = {}; f.reset(); $('#evidence').innerHTML = ''; addEvidence(); $('#ed-title').textContent = 'New listing'; box.innerHTML = ''; return; }
       if (q === 'reports') {
         const { data } = await supabase.from('report').select('id, cycle_id, field, note, created_at').eq('status', 'open').order('created_at');
@@ -226,7 +352,7 @@ import Base from '../../layouts/Base.astro';
     }
     document.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => show(b.dataset.q!));
     show('in_review');
-    if (!isAdmin) document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach((el) => (el.hidden = true));
+    document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach((el) => (el.hidden = !isAdmin));
   </script>
 </Base>
 <style>

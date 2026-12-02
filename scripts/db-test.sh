@@ -34,3 +34,5 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/50_integrity.sql
 echo "== lifecycle, notifications and privacy (0008)"
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/60_lifecycle.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/70_prelaunch.sql
+
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/80_source_collection.sql

@@ -91,7 +91,7 @@ update public.source set permission_status = 'allowed', permission_basis = 'robo
 select t.ok((select permission_checked_by = '00000000-0000-0006-0000-0000000000e1' and permission_checked_at is not null
              from public.source where id = '00000000-0000-0006-0001-000000000001'), 'S07b who decided the permission, and when, is stamped automatically');
 do $$ begin insert into public.source(name, url, kind, collection_method) values ('Feed', 'https://feed.example.com/rss', 'rss', 'rss_poll'); raise exception 'FAIL: rss_poll';
-exception when check_violation then raise notice 'ok - S08 only manual checking is allowed for now (automated methods are reserved)'; end $$;
+exception when insufficient_privilege then raise notice 'ok - S08 direct edits cannot opt in to scheduled collection'; end $$;
 do $$ begin insert into public.source(name, url, kind, disciplines) values ('Bad tax', 'https://tax.example.com', 'portal', '{astrology}'); raise exception 'FAIL: bad discipline';
 exception when check_violation then raise notice 'ok - S09a discipline hints must be taxonomy codes'; end $$;
 do $$ begin insert into public.source(name, url, kind, levels) values ('Bad lvl', 'https://lvl.example.com', 'portal', '{999L}'); raise exception 'FAIL: bad level';

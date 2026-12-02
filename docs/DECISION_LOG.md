@@ -62,6 +62,10 @@ marked "counsel" and already sit in docs/legal/README.md.
 - **Affected:** E1 (0006, db/test/40_*), admin console queues (wave 2), CANONICAL_SPEC §4/§6.2.
 - **Status:** Decided.
 
+### MVP amendment to ADR-20 (2 Dec 2026)
+
+The founder requires automated source collection for MVP. The first supported connector is scheduled RSS/Atom for exact, explicitly approved sources. The existing registry remains the source of permissions and provenance. An admin approves each feed and decides which collected leads can progress to a staff draft. Staff still verify official evidence and publish through the existing SQL gate. See [docs/13](13-sources.md#scheduled-feed-collection).
+
 ### ADR-21 Source collection permissions
 - **Context:** the directive asks for "source collection permissions". The pack quotes ≤ 400 characters per fact with a link (docs/legal/takedown.md) and summaries are written in-house; there is no per-source record of terms of use or robots rules.
 - **Options:** (a) treat every source as link-and-quote only; (b) record a permission level per source: `manual_only` (default), `automated_fetch_allowed` (terms/robots checked, evidence URL stored), `partner_feed` (written agreement); (c) fetch everything automatically.

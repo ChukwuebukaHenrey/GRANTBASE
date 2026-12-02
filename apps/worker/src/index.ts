@@ -4,9 +4,9 @@
 import { decideRedirect, classifyRequest, safeTarget, ipHash, ipKeys, verifyPlacement, randomToken, sha256Hex, unsubscribeToken } from '../../../packages/platform/src/index.ts';
 import { pages } from './pages.ts';
 import { buildIcs } from './ics.ts';
+import { runSourceCollector, type SourceCollectorEnv } from './source-collector.ts';
 
-export interface Env {
-  SUPABASE_URL: string;
+export interface Env extends SourceCollectorEnv {
   SUPABASE_SERVICE_KEY: string;     // secret; set with `wrangler secret put`
   TURNSTILE_SECRET: string;
   IP_HASH_SECRET: string;
@@ -317,5 +317,11 @@ export async function verifyPaystack(raw: string, signatureHex: string, secret: 
   return crypto.subtle.verify('HMAC', key, sig, new TextEncoder().encode(raw));   // constant-time comparison
 }
 
-export default { fetch: (req: Request, env: Env) => handle(req, env) };
+export default {
+  fetch: (req: Request, env: Env) => handle(req, env),
+  scheduled: async (_event: unknown, env: Env) => {
+    const { SUPABASE_URL, SUPABASE_ANON_KEY, SOURCE_COLLECTOR_EMAIL, SOURCE_COLLECTOR_PASSWORD, SOURCE_FEED_URLS } = env;
+    await runSourceCollector({ SUPABASE_URL, SUPABASE_ANON_KEY, SOURCE_COLLECTOR_EMAIL, SOURCE_COLLECTOR_PASSWORD, SOURCE_FEED_URLS });
+  },
+};
 export { sha256Hex };
