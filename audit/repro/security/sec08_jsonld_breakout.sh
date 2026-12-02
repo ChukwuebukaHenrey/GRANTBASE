@@ -26,7 +26,21 @@ EOF
 (cd "$TMP/apps/site" && npx astro build >/dev/null 2>&1)
 PAGE="$TMP/apps/site/dist/p/example-scholarship.html"
 v() { if [ "$1" = 1 ]; then echo "VULNERABLE  SEC-08 : $2"; else echo "secure      SEC-08 : $2"; fi; }
-grep -q '</script><meta http-equiv=refresh content=0;url=https://evil.example/pay>' "$PAGE" && v 1 "live <meta http-equiv=refresh> injected into <head> via programme summary (navigation is not restricted by CSP)" || v 0 "summary payload stayed inert"
-grep -q '</script><img src=x onerror=alert(2)>' "$PAGE" && v 1 "live <img onerror> injected via eligibility rule JSON (handler blocked by CSP script-src 'self', element still injected)" || v 0 "eligibility payload stayed inert"
+# G3 (wave 3): the original text greps matched the payload inside a quoted attribute (<meta name="description" content="...">),
+# where it is inert text. The check now PARSES the page and looks for injected elements.
+read -r REFRESH ONERR < <(python3 -I - "$PAGE" <<'PY'
+import sys
+from html.parser import HTMLParser
+class P(HTMLParser):
+    def __init__(s): super().__init__(); s.refresh = 0; s.onerr = 0
+    def handle_starttag(s, t, a):
+        d = dict(a)
+        if t == 'meta' and (d.get('http-equiv') or '').lower() == 'refresh': s.refresh += 1
+        if 'onerror' in d: s.onerr += 1
+p = P(); p.feed(open(sys.argv[1], encoding='utf-8').read()); print(p.refresh, p.onerr)
+PY
+)
+[ "$REFRESH" != 0 ] && v 1 "live <meta http-equiv=refresh> element injected via programme summary (navigation is not restricted by CSP)" || v 0 "summary payload stayed inert (no meta refresh element in the parsed page)"
+[ "$ONERR" != 0 ] && v 1 "live element with onerror injected via eligibility rule JSON" || v 0 "eligibility payload stayed inert (no onerror element in the parsed page)"
 n=$( (grep -o "<script type=\"module\">" "$TMP"/apps/site/dist/*.html "$TMP"/apps/site/dist/*/*.html 2>/dev/null || true) | wc -l)
 [ "$n" = 0 ] && v 0 "Astro emitted no inline module scripts on any page (CSP script-src 'self' compatible)" || v 1 "$n inline module scripts (would be blocked by CSP)"
