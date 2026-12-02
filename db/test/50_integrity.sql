@@ -51,8 +51,8 @@ insert into auth.users(id, email, raw_user_meta_data) values
 insert into public.staff(user_id, role) values
  ('00000000-0000-0007-0000-0000000000e1', 'editor'), ('00000000-0000-0007-0000-0000000000e2', 'editor'),
  ('00000000-0000-0007-0000-0000000000e3', 'editor'), ('00000000-0000-0007-0000-0000000000a1', 'admin');
-insert into public.organisation(id, name, official_domain) values
- ('00000000-0000-0007-0000-00000000000a', 'Integrity Trust', 'integritytrust.org');
+insert into public.organisation(id, name, official_domain, allowed_subdomains) values   -- 0009: subdomains are trusted only when listed (SEC-44)
+ ('00000000-0000-0007-0000-00000000000a', 'Integrity Trust', 'integritytrust.org', '{apply.integritytrust.org}');
 insert into public.programme(id, slug, org_id, name, type, disciplines, summary, official_home_url) values
  ('00000000-0000-0007-0000-0000000000f1', 'integrity-trust-fellowship', '00000000-0000-0007-0000-00000000000a',
   'Integrity Trust Fellowship', 'scholarship', '{engineering}',
@@ -141,10 +141,11 @@ do $$ declare u text; begin
   end loop; end $$;
 select t.ok(app.valid_https_url('https://xn--bcher-kva.example/pay') and app.canonical_host('https://xn--bcher-kva.example/pay') = 'xn--bcher-kva.example'
             and app.canonical_host('https://bücher.example/pay') is null, 'I12 a punycode host is canonical; its Unicode form is not');
-select t.ok(app.host_allowed('https://apply.integritytrust.org/f', 'integritytrust.org', '{}')
+select t.ok(app.host_allowed('https://apply.integritytrust.org/f', 'integritytrust.org', '{apply.integritytrust.org}')   -- 0009: subdomains only when listed (SEC-44)
+            and not app.host_allowed('https://apply.integritytrust.org/f', 'integritytrust.org', '{}')
             and not app.host_allowed('https://integritytrust.org.evil.example/f', 'integritytrust.org', '{}')
             and not app.host_allowed('https://evilintegritytrust.org/f', 'integritytrust.org', '{}'),
-            'I13 the organisation domain allows its subdomains only, not look-alike suffixes or prefixes');
+            'I13 the organisation domain allows itself, www. and listed subdomains, not look-alike suffixes or prefixes');
 select t.refused($q$insert into public.cycle_evidence(cycle_id, field, url, quote) values (t.c7(3), 'deadline', 'https://integritytrust.org:x@evil.example/q', 'q')$q$,
                  'GB042', 'I14a an evidence link with userinfo is refused');
 select t.refused($q$update public.programme set official_home_url = 'https://evil.example\.integritytrust.org/' where id = '00000000-0000-0007-0000-0000000000f2'$q$,
@@ -444,6 +445,8 @@ authenticated public.create_calendar_token(p_token text)
 authenticated public.delete_me()
 authenticated public.duplicate_candidates(p_submission bigint, p_cycle uuid)
 authenticated public.my_settings()
+authenticated public.outbox_dead_letters(p_limit integer)
+authenticated public.outbox_overview()
 authenticated public.publish_cycle(p_cycle uuid)
 authenticated public.record_source_check(p_source uuid, p_outcome text, p_note text, p_cycle uuid)
 authenticated public.reinstate_cycle(p_cycle uuid, p_reason text)

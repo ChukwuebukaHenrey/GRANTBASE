@@ -20,7 +20,8 @@ insert into auth.users(id, email, raw_user_meta_data) values
  ('00000000-0000-0000-0000-0000000000b2', 'm2@example.test',       '{"is_adult":"true"}');
 insert into public.staff(user_id, role) values
  ('00000000-0000-0000-0000-0000000000e1', 'editor'), ('00000000-0000-0000-0000-0000000000a1', 'admin');
-insert into public.organisation(id, name, official_domain) values ('00000000-0000-0000-0000-00000000000a', 'Example Foundation', 'example.org');
+-- 0009: subdomains are trusted only when an admin lists them (SEC-44); the fixture organisation lists the one its listings use
+insert into public.organisation(id, name, official_domain, allowed_subdomains) values ('00000000-0000-0000-0000-00000000000a', 'Example Foundation', 'example.org', '{apply.example.org}');
 insert into public.programme(id, slug, org_id, name, type, disciplines, summary, official_home_url) values
  ('00000000-0000-0000-0000-0000000000f1', 'example-undergrad-scholarship', '00000000-0000-0000-0000-00000000000a',
   'Example Undergraduate Scholarship', 'scholarship', '{engineering}',
@@ -90,9 +91,12 @@ select t.as_user('service_role', null);
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c1', 'tok1', 'ip1', 'browser', false, 'email') ->> 'allowed')::boolean, 'T08a apply subdomain of the organisation is allowed');
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c2', 'tok2', 'ip2', 'browser', false, 'email') ->> 'found')::boolean = false, 'T08b a never-published cycle is not resolvable at /go');
 select t.ok(app.host_allowed('https://scholarships-portal.net/apply', 'example.org', '{}') = false
-        and app.host_allowed('https://apply.example.org/x', 'example.org', '{}')
+        and app.host_allowed('https://apply.example.org/x', 'example.org', '{}') = false          -- 0009: a subdomain is trusted only when listed
+        and app.host_allowed('https://apply.example.org/x', 'example.org', '{apply.example.org}')
+        and app.host_allowed('https://www.example.org/x', 'example.org', '{}')
         and app.host_allowed('https://example.org.evil.net/x', 'example.org', '{}') = false
-        and app.host_allowed('https://forms.office.com/r/1', 'example.org', '{forms.office.com}'), 'T08e allowlist: subdomains and listed hosts only; suffix tricks rejected');
+        and app.host_allowed('https://forms.office.com/r/1', 'example.org', '{forms.office.com}') = false,   -- 0009: a shared host is never trusted by host
+        'T08e allowlist: exact domain, www. and listed subdomains only; suffix tricks and shared hosts rejected');
 select public.go_resolve('00000000-0000-0000-0000-0000000000c1', 'tok3', 'ip3', 'scanner', false, 'email');
 select t.ok((select is_filtered from public.click where token = 'tok3'), 'T08c scanner click is logged but filtered');
 select public.go_resolve('00000000-0000-0000-0000-0000000000c1', 'tok4', 'ip1', 'browser', false, 'email');
@@ -147,7 +151,7 @@ reset role;
 select t.as_user('service_role', null);
 select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'asks for a fee', 'r1') ->> 'quarantined')::boolean = false, 'T10a one report does not quarantine');
 select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'again', 'r1') ->> 'status') = 'duplicate', 'T10b same reporter twice is a duplicate');
-select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'link', 'broken', 'r2') ->> 'quarantined')::boolean, 'T10c second independent reporter quarantines');
+select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam', 'asks for money too', 'r2') ->> 'quarantined')::boolean, 'T10c second independent scam reporter (same day, other network) quarantines');
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c1', null, 'ip10', 'browser', false, 'web') ->> 'blocklisted')::boolean, 'T10d quarantined cycle is blocked at /go');
 reset role;
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
@@ -167,9 +171,9 @@ insert into public.outbox(channel, priority, recipient, template, dedupe_key) va
   ('email', 'P1', 'm1@example.test', 'deadline_reminder', 'u1'), ('email', 'P1', 'm2@example.test', 'deadline_reminder', 'u2'),
   ('email', 'P0', 'm1@example.test', 'magic_link', 'u3');
 select t.as_user('service_role', null);
-create temp table claimed as select * from public.outbox_claim('email', 300, 40, 1000);
+create temp table claimed as select * from public.outbox_claim('email', 300, 45, 1000);
 select t.ok((select count(*) from claimed where priority in ('P0','P1')) = 3, 'T11a all urgent messages claimed under quota pressure');
-select t.ok((select count(*) from claimed where priority = 'P3') = 257, 'T11b digests limited to quota minus reserve (300 - 3 - 40)');
+select t.ok((select count(*) from claimed where priority = 'P3') = 252, 'T11b digests limited to quota minus reserve (300 - 3 - reserveFor(300) = 45)');
 reset role;
 insert into public.suppression(email, reason) values ('bounced@example.test', 'hard_bounce');
 insert into public.outbox(channel, priority, recipient, template, dedupe_key) values

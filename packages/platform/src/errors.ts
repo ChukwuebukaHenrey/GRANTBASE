@@ -29,6 +29,10 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB043: { who: 'staff', message: 'Only an admin can change a source\'s address, type or "primary" setting.' },
   GB044: { who: 'staff', message: 'That address is a shared ending used by many unrelated sites (like edu.ng). Register the organisation\'s own website instead.' },
   GB045: { who: 'staff', message: 'Published versions are created only by the Publish button and can\'t be edited.' },
+  GB050: { who: 'staff', message: 'The deadline has already passed, so this can\'t be published as open. Check the official page: correct the deadline if it was extended, or leave the listing closed.' },
+  GB060: { who: 'staff', message: 'That address can\'t be an organisation\'s own website: it is a shared ending (like com.ng) or a site anyone can publish on (Google Forms, blogs, link shorteners). Use the organisation\'s own domain.' },
+  GB061: { who: 'staff', message: 'A trusted subdomain must be a subdomain of the organisation\'s own website (for example apply.example.org) and not a site anyone can publish on.' },
+  GB062: { who: 'staff', message: 'An evidence link points to a website that isn\'t the organisation\'s own. Use the organiser\'s official page, or ask an admin to approve that exact link.' },
 };
 
 /** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */

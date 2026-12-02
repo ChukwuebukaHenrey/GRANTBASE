@@ -1,4 +1,7 @@
 // Dispatcher core: claims outbox rows in Postgres (atomic, SKIP LOCKED), renders, sends, completes.
+// No duplicates once the provider has the message: handoff() (outbox_handoff) marks a row as handed over right before
+// the provider call; a handed row whose completion is lost is dead-lettered as "delivery unknown" by
+// outbox_recover_stuck(), never re-sent. A claimed row that was never handed over is safely re-queued (docs/07 rule 6).
 // Runs inside a Supabase Edge Function on a 5-minute pg_cron schedule (supabase/functions/dispatcher).
 // All dependencies are injected so the loop is testable without network access.
 import { render, marketingCompliant } from './index.ts';
@@ -13,6 +16,10 @@ export interface DispatchDeps {
   claim(channel: string, remaining: number, reserve: number, limit: number): Promise<OutboxRow[]>;
   complete(id: number, ok: boolean, error?: string): Promise<string>;
   skip(id: number, reason: string): Promise<void>;
+  /** outbox_handoff: called right before the provider call; false = the row was cancelled meanwhile (account deleted,
+   *  consent withdrawn, unsubscribed), so it must not be sent. Without it, cancellations after the claim are not seen
+   *  and a crash after sending re-sends (at-least-once); supabase/functions/dispatcher wires it. */
+  handoff?(id: number): Promise<boolean>;
   renderEmail(row: OutboxRow): Promise<Rendered>;
   sendEmail(to: string, msg: Rendered): Promise<SendResult>;
   triggerBuild(reason: string): Promise<SendResult>;
@@ -37,6 +44,7 @@ export async function dispatchOnce(d: DispatchDeps): Promise<{ sent: number; fai
         const problems = marketingCompliant(msg.html, msg.headers);
         if (problems.length) throw new Error('compliance: ' + problems.join('; '));   // never send a non-compliant marketing email
       }
+      if (d.handoff && !(await d.handoff(row.id))) { d.log('cancelled_before_send', { id: row.id }); continue; }
       const r = await d.sendEmail(row.recipient, msg);
       const state = await d.complete(row.id, r.ok, r.error);
       if (r.ok) sent++; else { failed++; d.log('send_failed', { id: row.id, error: r.error, state }); }

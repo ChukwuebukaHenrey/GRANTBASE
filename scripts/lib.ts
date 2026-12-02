@@ -49,47 +49,67 @@ export interface CatalogueOptions {
   shrinkRatio?: number; minPrevious?: number;
 }
 
-/** Strings that mark fictional test data (invariant I14). Matched against every string in a row. */
-const FIXTURE_TEXT = /\(TEST\)|\[TEST FIXTURE\]|GRANTBASE-FIXTURE|\bfixture\b|do-not-publish/i;
+/** Precise markers of fictional test data (invariant I14). Never generic words: "fixture" is a normal English word (a sports fixture list). */
+const FIXTURE_TOKEN = /GRANTBASE-FIXTURE|\[TEST FIXTURE\]/;
+/** The literal "(TEST)" tag the fixtures put on organisation / programme names (case-sensitive). */
+const TEST_NAME_TAG = /\(TEST\)/;
 const RESERVED_HOST = /(^|\.)(example\.(com|org|net)|example|test|invalid|localhost)$/i;
-/** Fields embedded in <script type="application/ld+json"> or inline data: a "<" there could end the script (GB-F-015). */
-const SCRIPT_EMBEDDED = ['programme_name', 'summary', 'org_name', 'label', 'benefit', 'fee_note', 'official_url', 'apply_url'] as const;
+/** Fields that hold a URL (a reserved test domain is looked for ONLY in these, not in free text that merely mentions a domain). */
+const URL_KEY = /(^|_)(url|href|link)$/i;
 
-function* strings(v: unknown, path = ''): Generator<[string, string]> {
-  if (typeof v === 'string') yield [path, v];
-  else if (Array.isArray(v)) for (let i = 0; i < v.length; i++) yield* strings(v[i], `${path}[${i}]`);
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) yield* strings(x, path ? `${path}.${k}` : k);
+function* strings(v: unknown, path = '', key = ''): Generator<[string, string, string]> {
+  if (typeof v === 'string') yield [path, v, key];
+  else if (Array.isArray(v)) for (let i = 0; i < v.length; i++) yield* strings(v[i], `${path}[${i}]`, key);
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) yield* strings(x, path ? `${path}.${k}` : k, k);
 }
 const hostOf = (u: string) => { try { return new URL(u).hostname; } catch { return null; } };
 
-/** Validates the fetched catalogue before a build is allowed to replace the live site (fail the build, keep the old site).
- *  Overrides are explicit options, set by the build from ALLOW_EMPTY_CATALOGUE=1 / ALLOW_SHRINK=1. */
-export function checkCatalogue(rows: CatalogueRow[], previousCount: number | null, opts: CatalogueOptions = {}): string[] {
-  const errs: string[] = [];
-  if (rows.length === 0 && !opts.allowEmpty) errs.push('catalogue is empty; refusing to publish an empty site (set ALLOW_EMPTY_CATALOGUE=1 only if that is intended)');
+export interface CatalogueScreen {
+  /** Rows that may be published. */
+  rows: CatalogueRow[];
+  /** Whole-build failures: fixture rows (I14), an empty or collapsed catalogue. */
+  errors: string[];
+  /** Rows left out of this build (reported, not fatal): one bad row never freezes every other listing. */
+  excluded: { slug: string; reasons: string[] }[];
+}
+
+/** Screens the fetched catalogue. A row with an ordinary defect (bad slug, non-https link, missing hash, a repeated cycle) is EXCLUDED and
+ *  reported; only fixture rows (I14) and a catalogue that is empty or collapsed fail the whole build. `<`, `</script` and `<!--` in text
+ *  are not defects: every raw script context on the site goes through safeJson (packages/catalogue/src/web.ts; test in scripts/test). */
+export function screenCatalogue(rows: CatalogueRow[], previousCount: number | null, opts: CatalogueOptions = {}): CatalogueScreen {
+  const errors: string[] = [], excluded: CatalogueScreen['excluded'] = [], kept: CatalogueRow[] = [];
   const ids = new Set<string>();
   for (const r of rows) {
     const d = r.doc;
     const who = d.programme_slug;
-    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(d.programme_slug)) errs.push(`bad slug ${d.programme_slug}`);
-    if (!/^https:\/\//.test(d.official_url)) errs.push(`non-https official_url on ${who}`);
-    if (!/^[0-9a-f]{64}$/.test(r.snapshot_hash)) errs.push(`missing hash on ${who}`);
+    const bad: string[] = [];
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(d.programme_slug)) bad.push(`bad slug ${d.programme_slug}`);
+    if (!/^https:\/\//.test(d.official_url)) bad.push(`non-https official_url on ${who}`);
+    if (!/^[0-9a-f]{64}$/.test(r.snapshot_hash)) bad.push(`missing hash on ${who}`);
     // a programme may legitimately have two open cycles (recurring: biannual); only the same cycle twice is an error
-    if (d.cycle_id) { if (ids.has(d.cycle_id)) errs.push(`cycle ${d.cycle_id} appears twice`); ids.add(d.cycle_id); }
-    for (const f of SCRIPT_EMBEDDED) { const v = (d as unknown as Record<string, unknown>)[f]; if (typeof v === 'string' && v.includes('<')) errs.push(`"<" in ${f} of ${who}`); }
-    let sawFixture = false;
-    for (const [path, text] of strings(r)) {
-      if (/<\/script|<!--/i.test(text)) errs.push(`script-closing sequence in ${path} of ${who}`);
-      if (FIXTURE_TEXT.test(text)) sawFixture = true;
-      for (const u of text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []) { const h = hostOf(u); if (h && RESERVED_HOST.test(h)) sawFixture = true; }
+    if (d.cycle_id) { if (ids.has(d.cycle_id)) bad.push(`cycle ${d.cycle_id} appears twice`); else ids.add(d.cycle_id); }
+    let sawFixture = 'fixture_marker' in (d as object);
+    for (const name of [d.org_name, d.programme_name]) if (typeof name === 'string' && TEST_NAME_TAG.test(name)) sawFixture = true;
+    for (const [, text, key] of strings(r)) {
+      if (FIXTURE_TOKEN.test(text)) sawFixture = true;
+      if (URL_KEY.test(key)) { const h = /^https?:\/\//i.test(text) ? hostOf(text) : null; if (h && RESERVED_HOST.test(h)) sawFixture = true; }
     }
-    if ('fixture_marker' in (d as object) || /^fixture-/.test(d.programme_slug)) sawFixture = true;
-    if (sawFixture) errs.push(`fixture or reserved-domain test data in ${who} (invariant I14: fictional rows must never reach production)`);
+    if (sawFixture) errors.push(`fixture or reserved-domain test data in ${who} (invariant I14: fictional rows must never reach production)`);
+    if (bad.length) excluded.push({ slug: who, reasons: bad }); else kept.push(r);
   }
+  if (kept.length === 0 && !opts.allowEmpty) errors.push(rows.length === 0
+    ? 'catalogue is empty; refusing to publish an empty site (set ALLOW_EMPTY_CATALOGUE=1 only if that is intended)'
+    : `every one of ${rows.length} rows was excluded; refusing to publish an empty site (see the excluded list)`);
   const ratio = opts.shrinkRatio ?? 0.4, minPrev = opts.minPrevious ?? 10;
-  if (!opts.allowShrink && previousCount !== null && previousCount >= minPrev && rows.length < previousCount * ratio)
-    errs.push(`catalogue shrank from ${previousCount} to ${rows.length} (below ${Math.round(ratio * 100)}%); set ALLOW_SHRINK=1 to accept a deliberate drop`);
-  return errs;
+  if (!opts.allowShrink && previousCount !== null && previousCount >= minPrev && kept.length < previousCount * ratio)
+    errors.push(`catalogue shrank from ${previousCount} to ${kept.length} (below ${Math.round(ratio * 100)}%); set ALLOW_SHRINK=1 to accept a deliberate drop`);
+  return { rows: kept, errors, excluded };
+}
+
+/** Strict form: every problem, excluded rows included, as one error list (used by guards that want any defect to fail). The build uses screenCatalogue. */
+export function checkCatalogue(rows: CatalogueRow[], previousCount: number | null, opts: CatalogueOptions = {}): string[] {
+  const s = screenCatalogue(rows, previousCount, opts);
+  return [...s.errors, ...s.excluded.flatMap((e) => e.reasons)];
 }
 
 /** Reads the version markers every /p/{slug} page carries: <meta name="gb-version"> and <meta name="gb-hash">. */

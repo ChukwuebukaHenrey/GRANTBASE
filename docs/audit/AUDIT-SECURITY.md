@@ -746,3 +746,239 @@ Shown in `sec20` (all lines `secure`) and by reading the code.
 - **Closed:** every High finding in scope: SEC-01, LOG-02, the SQL side of SEC-02, SEC-07a, and LOG-03a/c. SEC-03, SEC-10b/c and SEC-20 to SEC-23 are closed too. LOG-14, LOG-15 and LOG-16 hold.
 - **No regressions:** 300 database `ok` lines, `npm test` 160/160, and every legitimate flow works: own-domain listing by one editor, admin approves an off-domain host once, legitimate second editor, deadline correction without an admin.
 - **Follow-ups before launch:** SEC-44 (with the interim rule of no user-content organisation domains), SEC-43, SEC-42, SEC-49 and SEC-47. SEC-45, SEC-46 and SEC-48 can go in the next hardening pass. None of them re-opens the cycle-1 High paths, and none is made worse by merging.
+
+---
+
+## Cycle 2 — 0008 + 0009 (wave 3)
+
+- **Auditor:** G3 (Team G, independent). I did not write this code and did not use the remediators' tests as evidence.
+- **Scope:** `db/migrations/0008_lifecycle.sql` (R2b: GB-F-013, 016, 017, 018, 020, 025, 027, 028 SQL, 029, SEC-10a) and `db/migrations/0009_prelaunch.sql` (F1: GB-F-045 to 051, 053 to 055), as combined on `combo/wave3` at `109377c`. Also read: `apps/worker/src/index.ts`, `packages/platform/src/index.ts`, `packages/distribution/src/{dispatch,emails}.ts`, `supabase/functions/dispatcher/index.ts`, `scripts/lib.ts` (`screenCatalogue`), `docs/legal/privacy.md`, `docs/07-notifications.md`, `docs/02-database.md`.
+- **Branch:** `audit/G3-wave3`. Postgres 16; every database is named `gb_g3*`.
+- **Baseline on the branch (no regression):** `TEST_DB=gb_g3_dbtest bash scripts/db-test.sh` gives 461 `ok` lines and no failure; `npm test` passes 175 of 175.
+
+### Reproduction
+
+```bash
+export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres
+REPRO_DB=gb_g3_repro bash audit/repro/security/run.sh            # every sec*.sql, sec*.mjs, sec*.sh (recorded: audit/repro/security/observed-wave3.txt)
+psql -X -q -d gb_g3_repro -f audit/repro/security/sec60_wave3_lifecycle.sql 2>&1 | sed -n 's/^.*NOTICE:  //p'   # 0008 attacks
+psql -X -q -d gb_g3_repro -f audit/repro/security/sec61_wave3_prelaunch.sql 2>&1 | sed -n 's/^.*NOTICE:  //p'   # 0009 attacks
+DB=gb_g3_race bash audit/repro/security/sec62_delete_me_race.sh   # three concurrent sessions
+node audit/repro/security/sec63_wave3_worker.mjs                   # Worker, platform, screenCatalogue
+AUDIT_DB=gb_g3_logic bash audit/repro/logic/sql/run-sql.sh        # logic repros incl. 90_wave3.sql (AUDIT-LOGIC.md)
+```
+
+**Harness changes (audit code only):**
+- `00_fixtures.sql` and `logic/sql/00_setup.sql`: the fixture organisation now lists `apply.example.org` in `allowed_subdomains`. 0009 trusts a subdomain only when an admin lists it (the SEC-44 fix), so the old fixture's publish on that subdomain failed with GB031, by design.
+- `sec01`: the precondition now quarantines with two same-day `scam` reports from two hashes. Under 0008, two deadline reports no longer quarantine (the SEC-04 fix), so the unchanged script printed two false `VULNERABLE` lines about a listing that was never quarantined.
+- `sec08`: it now parses the built page. The old text grep matched the payload inside `<meta name="description" content="…">`, a quoted attribute where it is inert. The parsed page has no injected `meta refresh` and no `onerror` element; the JSON-LD carries `</script`.
+
+**Stale `VULNERABLE` lines in `observed-wave3.txt` (not findings):**
+- `sec02_host_parse.mjs` and `sec20_source_hosts.mjs` re-implement the pre-0007 regex (already noted by G1d). `sec02_host_parse.mjs` also simulates the old `/auth/callback` filter (SEC-05), which is C2's and out of scope here.
+- `sec30`, SEC-32 lines: `apply.example.org` and `bücher.example.org` are refused because they are unlisted subdomains (the SEC-44 rule), not because they are Unicode.
+- `sec30`, SEC-08 lines: `checkCatalogue` no longer rejects `<`, by design; escaping is by `safeJson` (the `sec08` build is secure).
+- `sec40` " https://…" and "…/ x": `guard_links` now trims and encodes spaces. The stored values are `https://example.org/x` and `https://example.org/%20x`, both pass `valid_https_url`, and the browser host is the same.
+- `sec41`, SEC-45: the line prints `false`, meaning the moved rule is *not* verified. The script's verdict only tests that the UPDATE ran.
+- `sec41`, SEC-42 prints `<NULL>`: its setup no longer completes. I ran the acceptance test directly in `sec61` P8.
+- `sec42`, SEC-47 and SEC-48 call the 7-argument `go_resolve`, which has no network hash or signature check. The Worker uses the 8-argument form and `verifyPlacement` (see the table).
+- `sec20`, SEC-22 legit line: a listing quoting `unilag.edu.ng` as evidence now needs an admin (GB062). This is the intended cost of the SEC-49 fix (note N-3).
+
+### Verification of the original findings in scope
+
+| Finding (register) | Claim | Verdict | Evidence |
+|---|---|---|---|
+| LOG-01 a–d, SEC-10a (GB-F-013) | expiry, reminders and calendar read the approved snapshot | **VERIFIED** | `logic/sql/10_reminders.sql`: LOG-01a/b/c/d SPEC-HOLDS. `sec10` calendar line is secure. |
+| LOG-22 a/b (GB-F-013) | past-deadline publish refused (GB050); rolling final dates close | **VERIFIED** | `90_wave3.sql`, as an admin so that GB034 cannot be what refuses it: GB050. A rolling cycle closes 1 h after its final date. `sec60` F: a closed cycle whose deadline the organiser extended is republished by an editor, so the legitimate extension works. See N-2. |
+| SEC-04 / LOG-13 (GB-F-016) | quarantine only on 2 scam reports from different hashes on one UTC day; release clears them | **VERIFIED against the cycle-1 acceptance test**, residual **SEC-60** | `sec60` A: two deadline reports → published. Scam reports from one person on consecutive days → published. Two hashes on one day → quarantined. After an admin release, one new report → published; two new reports → quarantined. `30_quarantine.sql` LOG-13b/c hold. Editors cannot write or delete `report` rows (permission denied). The premise "different hashes on one day = different people" does not hold: SEC-60. |
+| SEC-06 (GB-F-017) | staff cannot read outbox or click; no raw token rests in the outbox | **VERIFIED** | `sec60` B: an editor sees 0 outbox rows, and `click` gives permission denied. `outbox_overview` and `outbox_dead_letters` return template, status, counts and `last_error` only; the dispatcher's `last_error` is `brevo <status>` or a code message, never an address. No row holds `payload.token` after the claim. The claimed token confirms once, and the Worker's request token stops working once the email is claimed. `sec06`: all secure. |
+| SEC-12 (GB-F-018) | 1/address/24 h, 3/7 d, 10/network/24 h, daily cap, uniform answer, P1 before confirmations | **VERIFIED against the acceptance test**, residual **SEC-61** | `sec60` C: 5 requests for one address from 5 networks → 1 email. 11 requests from one stable hash → 10. `sec12`: P1 is claimed while P0 confirmations fill the cap. The Worker answers 202 `check_your_email` for every outcome. The limits are evaded, and the cap becomes a kill switch: SEC-61. |
+| SEC-09, I11 (GB-F-027) | deletion clears the outbox, in-flight rows included; consent off cancels queued reminders | **VERIFIED**, residual **SEC-62** | `sec60` D: no outbox row keeps the member's address or id. `outbox_handoff` refuses the claimed reminder, and a late success report is `ignored`. Turning reminder consent off skips pending and sending rows. The race with `plan_reminders` is SEC-62. |
+| SEC-19 (GB-F-027) | consent recorded at confirmation | **VERIFIED** | `sec60` E: no consent row on request; exactly one `granted, double_opt_in` row at confirmation. |
+| LOG-19 SQL (GB-F-028) | record_payment flags non-NGN, zero, unknown and active | **VERIFIED** | `90_wave3.sql` LOG-19c/d. Instalments activate (`80_outbox_commercial.sql` LOG-19b). The Worker drops non-NGN before the RPC. |
+| LOG-24 (GB-F-029) | v_active_placement: published and deadline not passed | **VERIFIED**, also through 0009's `go_resolve` | `sec61` P7: the placement is attributed while the listing is live, and `null` after expiry (the 0009 function reads the 0008 view at run time). |
+| SEC-44 (GB-F-045) | exact domain + www + admin-listed subdomains; shared hosts never trusted; public suffixes refused; approval bound to the exact link | **VERIFIED against the acceptance test**, residual **SEC-64** | `sec41`: com.ng → GB060; an editor using the google.com org with a Google Form → GB031. `sec44` L4: a new form on the approved host → GB031. `sec61` P1/P2: an editor gets GB040 on `allowed_subdomains`; a listed shared host is still untrusted. The approved link with a different query, path case, path or dot segment → GB031. Only a fragment or trailing slashes are ignored (inert; note N-4). The shared-host **list** has gaps: SEC-64. |
+| SEC-43 (GB-F-047) | risk inherited by canonical link | **VERIFIED against the acceptance test**, residual **SEC-66** | `sec61` P3: `?ref=g3` and `/Risky/` → GB034. `/./risky`, `/x/../risky`, `/%72isky`, `//risky`, `/risky/index.html`, `;jsessionid` and the apex `example.org/risky` each publish alone at risk 0: SEC-66. |
+| SEC-42 (GB-F-046) | programme and organisation authorship tracked per entity | **VERIFIED against the acceptance test**, new bypass **SEC-65** | `sec61` P8: editor1, who wrote the summary, publishing editor2's new intake → GB034; an admin publishes it. editor2 also gets GB034, because it wrote the new cycle's own fields. That is correct four-eyes, so the cycle-1 wording "editor2 can still publish C3" no longer applies. The "already approved elsewhere" exemption launders text: SEC-65. |
+| SEC-49 (GB-F-048) | off-site evidence links need an admin (GB062) | **VERIFIED** | `sec41` §I and `sec61` P6: an unlisted subdomain or a foreign host → GB062 for an editor; `www.` is fine. An admin approval is stored per exact link. |
+| SEC-47 (GB-F-049) | per-source and per-network caps; the limiter only skips logging | **VERIFIED against the acceptance test**, residual N-6 | `sec42`: after 10,000 HEAD requests from one address, a genuine click is `logged=true`. `sec61` P7 (8 arguments): after 30 clicks from one network, the 31st is `cycle_burst` and a visitor on another network is counted. `sec63`: the Worker keys `/go` on the IPv6 /64 and /48. |
+| SEC-48 (GB-F-050) | signed `?p=` (PLACEMENT_SECRET) | **VERIFIED** (Worker) | `sec63`: unsigned, wrong-id, cross-cycle and no-secret values → null. A genuine signature is a non-expiring bearer value; that is inherent, because sponsored links are public. Nothing produces signed links yet (N-5). |
+| SEC-45 (GB-F-051) | a moved verified rule loses verified | **VERIFIED** | `sec61` P5: true before the move, false after. |
+| SEC-30 (GB-F-053) | screenCatalogue excludes bad rows; fails only on fixture rows, an empty or a collapsed catalogue | **VERIFIED**, residual **SEC-67** | `sec63`: `< 25`, "fixture list" and `<30` are kept; so is a `</script>` payload, which is escaped on render (`sec08` secure). A bad slug is excluded, not fatal. Empty and a collapse from 100 to 30 fail. One "(TEST)" name or reserved-domain link still fails the whole build: SEC-67. |
+| SEC-32 (GB-F-054) | spaces and punycode accepted in the Worker | **VERIFIED** (partial by design) | `sec63`: spaces → `%20`. A Unicode host whose punycode is approved redirects to the punycode `href`; a Cyrillic look-alike is refused. A port and URLs over 2,048 characters are still refused (fails closed). `guard_links` tidies spaces at write time. |
+| SEC-13 residual (GB-F-055) | legacy `?key=` dropped | **NOT VERIFIED: not changed** | `sec30`: `?key=` is still accepted (status 200). The register says to switch the provider to header auth first. |
+
+### 0008 × 0009 interactions checked
+- **`go_resolve` (0009) with `v_active_placement` (0008):** they work together. A closed or expired listing gets `placement_id = null`.
+- **Staff read on `click`:** 0008 drops it. 0009 adds `click.net_hash` and `click_overflow`, both service only, and no staff view reads `click`. Nothing is re-exposed.
+- **`publish_cycle` (0009) with 0008's helpers:** it calls 0008's `notify_savers`, so corrections are keyed by `version_id`. The GB050 trigger is a separate BEFORE INSERT trigger, so it holds whatever `publish_cycle` looks like. The admin-only `reports:%` unblock and 0008's release trigger agree.
+- **I40a:** the allowlist still matches exactly; 0008 adds `outbox_overview` and `outbox_dead_letters` for `authenticated`. Gap (N-1): it compares names only.
+- **0009 header:** it says 0008 redefines `email_context`. It does not, but nothing depends on that: 0003's `email_context` already returns the snapshot, including `rolling`.
+
+### New findings (cycle 2, wave 3)
+
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SEC-65 | Medium | CONFIRMED | Four-eyes laundering: text one editor self-approves on a low-risk listing becomes exempt on medium-risk listings of the same organisation or programme |
+| SEC-66 | Medium | CONFIRMED | Risk inheritance still keys on a raw path: dot segments, percent-encoding, `//` and the apex host give a risk-0 clone |
+| SEC-60 | Medium | CONFIRMED | One person can still quarantine any listing: reports are keyed on the full IP (each IPv6 address; Wi-Fi then mobile data), and no admin is alerted |
+| SEC-61 | Medium | CONFIRMED | Subscribe limits are evaded (address variants, full-IPv6 network key), and the global daily cap becomes a silent sign-up kill switch |
+| SEC-64 | Low | CONFIRMED | The shared-host list is a denylist: platforms whose apex paths are user content (paystack.com/pay, selar.co, tally.so, notion.so, …) can be organisation domains, and `script.google.com` can be listed |
+| SEC-62 | Low | CONFIRMED | `delete_me` racing `plan_reminders` leaves a pending reminder to the deleted member's address |
+| SEC-67 | Low | CONFIRMED | One row with a "(TEST)" name or a reserved-domain link still freezes every deploy; nothing refuses it at publish time |
+
+(SEC-63 is not used: the attack reserved for it, an editor clearing or deleting scam reports, was refused by table privileges.)
+
+#### SEC-65 · Four-eyes laundering through the "already approved elsewhere" exemption
+- **Severity:** Medium. One editor alone puts unreviewed text on a medium-risk listing. This is the SEC-42 consequence by a new path, and it needs nobody else.
+- **Requirement:** GB034 (docs/02): a listing at risk 20–39 is published by someone who did not author the content being approved.
+- **Evidence:** `0009:254-263`. `authored_unapproved` exempts a programme- or organisation-level item when *any* `publication_version` of the same programme, or of any programme of the same organisation, holds that value. Below risk 20 an editor may publish alone, so "approved" can mean self-approved. Editors may rename organisations, create programmes and change `cycle.programme_id`.
+- **Reproduction:** `sec61` P4.
+  - (a) Organisation level.
+    1. editor1 renames the organisation "Example Foundation - confirm your place with our agent on WhatsApp +234…". Control: GB034 on the medium-risk listing.
+    2. editor1 creates a new programme with a risk-0 listing on the organisation's site, and publishes it alone.
+    3. editor1 then publishes the medium-risk listing alone. It **succeeds**; the public `org_name` is the WhatsApp text.
+  - (b) Programme level.
+    1. editor1 publishes a throw-away low-risk listing whose programme summary is the scam text.
+    2. editor1 puts the same text on the medium-risk programme. Control: GB034.
+    3. editor1 moves the throw-away cycle into that programme (`cycle.programme_id`).
+    4. editor1 publishes the medium-risk listing alone. It **succeeds**.
+- **Root cause:** approval is treated as a property of the *value*, not of who approved it. A version the same editor approved without four-eyes counts as a review.
+- **Impact:** on any medium-risk listing (the ones a reviewer flagged), one compromised or careless editor can publish "pay our agent" text with no second reader. Fee wording is still caught by the risk floor (GB025); contact-an-agent scams are not.
+- **Fix:**
+  1. **(Recommended)** Exempt a value only if a version containing it was approved by an admin or by someone other than the value's author (`publication_version.approved_by <> content_author_entity.author`).
+  2. Alternatively, drop the exemption and require four-eyes whenever programme or organisation text differs from this cycle's own last approved version.
+  3. Make `cycle.programme_id` immutable after first publication; the console never needs to change it.
+- **Acceptance test:** both `SEC-65` lines in `sec61` give GB034, and a second editor or an admin can still publish.
+
+#### SEC-66 · Risk inheritance still keys on a raw path
+- **Severity:** Medium. A reviewer's risk score is dropped, giving a direct 302 with no second look: the SEC-43 consequence, still reachable.
+- **Evidence:** `0009:63-66`. `app.link_key` lowercases and strips the query, fragment and trailing slash. It keeps dot segments, percent-encoding, repeated slashes and matrix parameters, and it keys on the full host. Cycle-1 fix 1 ("and any cycle of the same organisation in the last N days") was not done.
+- **Reproduction:** `sec61` P3. Clones of the risk-30 listing at each of these publish alone with stored risk 0:
+  - `/./risky` and `/x/../risky` (browsers normalise both to `/risky`);
+  - `/%72isky` (equivalent under RFC 3986);
+  - `//risky`, `/risky/index.html` and `/risky;jsessionid=1`;
+  - `https://example.org/risky` (the apex host).
+- **Fix:**
+  1. **(Recommended)** Build the key from the WHATWG-normalised URL: resolve dot segments, decode unreserved escapes and collapse `//`. Alternatively, refuse such links at write time (GB042).
+  2. Also inherit the maximum score of the organisation's cycles of the last 90 days, whatever the path (the original fix 1).
+  3. Apply GB033 on INSERT: a non-admin may not create a cycle below the inherited floor.
+- **Acceptance test:** every `SEC-43` line in `sec61` P3 gives GB034.
+
+#### SEC-60 · One person can still quarantine any listing
+- **Severity:** Medium. Denial of service against any listing: it leaves the site and `/go` until an admin acts. This is the original SEC-04 consequence, now at the cost of one person on one day.
+- **Evidence:**
+  - `apps/worker/src/index.ts:196`: `p_reporter_hash = ipHash(ip, …)` on the **full** address. `ipKeys()` (the /64 that `/go` uses) is not used here, and the form rate-limit key is also the full address (`:182`).
+  - `0008:197-203` treats "two hashes on one UTC day" as two independent reporters.
+  - `0008:204-209` queues only a site build; nothing tells an admin (the `sec60` A info line shows one audit row and one build job). The cycle-1 residual-risk note made admin alerting the condition for accepting multi-IP abuse.
+- **Reproduction:**
+  - `sec63`: two scam reports from two addresses of one IPv6 /64 reach `submit_report` with different hashes.
+  - `sec60` A, acceptance 3: two hashes on one day give `quarantined`.
+  - On IPv4, Wi-Fi then mobile data are also two hashes.
+- **Impact:**
+  - A competitor or troll takes listings down near their deadlines with two Turnstile solves.
+  - Admins absorb the churn.
+  - A quarantine whose deadline passes before review cannot return as "closed" (N-2).
+- **Fix:**
+  1. **(Recommended)** Hash `ipKeys(ip).net` (IPv4 /24, IPv6 /48) for `p_reporter_hash` and the form rate limit, so two reports must come from two networks.
+  2. Alert admins on every automatic quarantine (an outbox P1 to staff, or a dashboard).
+  3. For listings with an approval history, require a third report, or one from a signed-in member, before automatic quarantine.
+- **Acceptance test:** two scam reports from one /64 (or one /48) on one day do not quarantine. A quarantine produces an admin notification.
+
+#### SEC-61 · Subscribe limits evaded; the global cap becomes a sign-up kill switch
+- **Severity:** Medium (commercial and availability). No safety mail is affected, because P1 keeps priority.
+- **Evidence:** `0008:233-248`.
+  - The per-address limit keys on `lower(trim(email))`, so `+tags` and Gmail dots count as new addresses.
+  - The per-network limit keys on the hash the Worker sends, which is of the full IP (`index.ts:212`), so every IPv6 address is a new network.
+  - After those limits, `consume_quota('confirm_mail', 100)` is shared by everyone per Lagos day.
+  - A refusal gets the same "check your email" answer, and nothing is logged for staff.
+- **Reproduction:**
+  - `sec60` C: 5 variants of one inbox from one network → 5 confirmations.
+  - `sec60` C: 120 throwaway addresses with rotating hashes → cap 100/100 used. A genuine student then gets 202 and **no** confirmation row until Lagos midnight.
+  - `sec63`: two addresses of one /64 are two networks for `subscribe_request`, and two keys for the form rate limiter.
+- **Impact:** one actor with an IPv6 /64 and about 100 Turnstile solves a day (cheap through solving services) stops all digest sign-ups, indefinitely and silently. Email bombing of one inbox is now bounded by the cap (about 100 a day; it was unlimited).
+- **Fix:**
+  1. **(Recommended)** Key the network limit on `ipKeys(ip).net`. Key the per-address limit on a normalised mailbox: strip `+tag`, and strip dots for gmail.com and googlemail.com.
+  2. Reserve part of the daily cap for networks not seen that day.
+  3. Count cap refusals, and alert when the cap is reached before midday.
+- **Acceptance test:** the `SEC-61` lines in `sec60` and `sec63` print `secure`. A genuine request after 120 abusive ones from one /48 is queued.
+
+#### SEC-64 · The shared-host list is a denylist that misses user-content platforms
+- **Severity:** Low.
+  - It needs an admin to verify a platform company as an organisation, plus one compromised editor. That is plausible here: payment, form and design companies run student programmes.
+  - The consequence is a direct 302 to a fee page under a verified brand.
+- **Evidence:** `0009:19-30`. `is_shared_host` is a fixed list, used by GB060, GB061 and `host_allowed`.
+- **Reproduction:** `sec61` P1.
+  - An admin may set any of these as an official domain: `paystack.com`, `paystack.shop`, `flutterwave.com`, `selar.co`, `tally.so`, `surveymonkey.com`, `forms.app`, `notion.so`, `canva.com`, `calendly.com`, `tumblr.com`, `about.me`, `gofundme.com`, `chng.it`, `padlet.com`, `scribd.com`, `wa.link`.
+  - An admin may list `script.google.com` (Apps Script web apps), `forms.google.com`, `colab.research.google.com`, `lookerstudio.google.com` and `sway.office.com` as trusted subdomains.
+  - With "Paystack Foundation" on `paystack.com`, editor1 alone publishes `https://paystack.com/pay/<anyone's payment page>` at risk 0, and `/go` returns `redirect`.
+- **Fix:**
+  1. **(Recommended)** For an organisation whose domain is on an extended "platform" list, require admin approval of the exact link for the first publication of each programme, or trust only paths under the programme's `official_home_url` prefix.
+  2. Extend the list: payment pages, form builders, link-in-bio sites, Apps Script, `*.gitlab.io`, `*.onrender.com`, `storage.googleapis.com`, `*.s3.amazonaws.com` and `forms.cloud.microsoft`.
+  3. Have GB061 refuse subdomains of `google.com`, `microsoft.com` and `office.com` unless an admin gives a reason.
+- **Acceptance test:** the `SEC-64` lines in `sec61` print `secure`: GB060 for the domain, or GB031 for the payment link.
+
+#### SEC-62 · `delete_me` racing `plan_reminders` leaves a reminder to the deleted member
+- **Severity:** Low. One email goes to an erased account's address, breaking the "immediately" promise (privacy.md:13). The window is the run time of the hourly reminder job.
+- **Evidence:**
+  - `0008:121-135`: `plan_reminders` is one `INSERT … SELECT` over `save ⋈ auth.users` with no lock, and `outbox.member_id` has no foreign key (`0001:182`).
+  - `0008:461-465`: `delete_me` scrubs only rows that exist when it runs.
+  - Nothing cancels the row later: consent rows are kept with `granted=true`, and `outbox_claim` does not check that the member exists.
+- **Reproduction:** `sec62_delete_me_race.sh`.
+  1. Session 3 holds the dedupe key uncommitted, so `plan_reminders` waits *after* taking its snapshot.
+  2. `delete_me` commits.
+  3. The result is a `pending` row with `m1@example.test` and the member id, which `outbox_claim` hands to the dispatcher.
+- **Fix:**
+  1. **(Recommended)** Have `outbox_claim` or `outbox_handoff` skip rows whose `member_id` is not in `public.member`. Alternatively, add `outbox.member_id references public.member(id) on delete set null` plus a trigger that clears `recipient` and skips the row.
+  2. Have `delete_me` also write `reminder_email granted=false`, so `plan_reminders`' consent sweep cancels any straggler.
+- **Acceptance test:** `sec62` prints `secure`.
+
+#### SEC-67 · One fixture-marked row still freezes every deploy
+- **Severity:** Low. It blocks the withdrawal path's page removal, and is recoverable once someone reads the build log.
+- **Evidence:** `scripts/lib.ts:97` adds a whole-build error for any of:
+  - `(TEST)` in a name;
+  - `GRANTBASE-FIXTURE`;
+  - a URL on `example.*`, `.test` or `.invalid`.
+
+  `publish_cycle` refuses none of them.
+- **Reproduction:** `sec63`: "IELTS Preparation (TEST) Scholarship", or one evidence link on `www.example.com`, fails the build for every listing.
+- **Fix:** refuse the markers at publish time (a GB code), so the build check is only a backstop. Alternatively, exclude the row and alert, keeping the whole-build failure for more than N such rows (a mis-pointed database).
+- **Acceptance test:** publishing such a row is refused. A build with one such row already present still deploys the others.
+
+### Privacy notice (docs/legal/privacy.md) against the code
+
+| # | The notice says | The code does | Source |
+|---|---|---|---|
+| P-1 | Unsubscribed: "only the address on a do-not-email list" (:59) | Keeps `sha256(lower(email))`, **unsalted**, in `marketing_optout` indefinitely, plus the unsubscribe-token hash. A list of candidate addresses reverses it (`sec60` E recovers `reader@example.test`). It is pseudonymous personal data, not anonymous. Say "a one-way code of the address", and use a keyed hash. | 0008:27-31, 306-307, 554-556 |
+| P-2 | Bounced: "the address on a do-not-email list" | `suppression` keeps the address in **plain text** with no retention limit. It also holds **members'** reminder addresses, and `delete_me` does not remove them, so a deleted account's address can remain forever (`sec60` D). | 0008:314-320, 455-469 |
+| P-3 | Not mentioned | `subscribe_request_log` holds an unsalted email hash and a daily IP hash for every subscribe attempt, for 7 days. | 0008:34-38, 562 |
+| P-4 | Digest subscription "until you unsubscribe" | Never-confirmed addresses are kept up to 30 days after the last request, with the request's IP hash and wording version. This is not in the notice. | 0008:17-21, 559-560 |
+| P-5 | Consent records "[period counsel advises], even after deletion" | Nothing purges them. They outlive the subscriber row (deleted at unsubscribe) and the member (`delete_me`), keyed by a now-dangling id, and they now also store the request's IP hash. | 0008:282-283, 302-303, 468 |
+| P-6 | Click records "anonymous", 13 months | They keep `ip_hash` and the new `net_hash` (daily HMACs of the address and of its /24 or /48) for 13 months: pseudonymous, not anonymous. | 0008:547-549; 0009:384 |
+| P-7 | Reports: "the email you give" | Every report stores `reporter_hash` (a daily IP code), and reports are never purged. | 0001:124-131; retention_purge |
+| P-8 | "Payment records (reference, amount, campaign)" | `payment.raw` stores the whole Paystack event: payer email, IP and card BIN/last4. This pre-dates 0008, which kept it when it rewrote `record_payment`. | 0008:511-512 |
+| P-9 | "delete your account … It happens immediately" | Mostly true now. The exceptions are SEC-62, P-2 and P-5, and a digest subscription under the same address, which deletion leaves in place; the notice does not say so. | 0008:455-469 |
+| P-10 | Submissions and enquiries: no period stated | `submission.contact_email` and `enquiry` rows are never purged. | retention_purge |
+
+### Notes (not findings)
+- **N-1:** I40a compares function names only. It did not notice `app.host_allowed` becoming SECURITY DEFINER in 0009. This is harmless today: the function reads no table, and the shared-host list is public. Add `prosecdef` to the compared text.
+- **N-2:** A quarantined listing whose deadline passes before an admin acts can never be released. A release needs a new version, which GB050 refuses, and `expire_cycles` closes only `published` cycles. A false positive therefore loses the listing's closed record and its `/p/` page; the only exit is reinstate to `in_review`.
+- **N-3:** GB062 makes evidence that quotes a third-party official source (a university notice, a government gazette) admin-only. The `sec20` legit flow now needs an admin. This is intended; document it for editors.
+- **N-4:** `url_exact` ignores the fragment and trailing slashes. Both are inert server-side. A hash-routed app on an approved shared host could render different content per fragment, so consider keeping the fragment.
+- **N-5:** No code produces signed `?p=` links: `placementSig` has no caller, and `PLACEMENT_SECRET` is in neither `wrangler.toml` nor the secrets runbook. Attribution is therefore off (fails closed) until placements are rendered.
+- **N-6:** The click ledger is still steerable at about 30 counted clicks per minute per network, where each IPv6 /48 is one network. One /48 fills the 10,000 unfiltered rows in about 5.6 h. After that, genuine clicks survive only as `click_overflow` counts, with no channel or placement. Show those counts next to the sponsor totals.
+- **N-7:** `ipKeys` puts NAT64 (`64:ff9b::a.b.c.d`) and other unparsed forms into one shared network, `raw`. Cloudflare normally reports the IPv4 address, so this is informational.
+- **N-8:** docs/07:47 says "Sends are therefore at most once after hand-off". The dispatcher's catch path contradicts it (LOG-40 in AUDIT-LOGIC.md).
+
+### Recommendation: **MERGE WITH FOLLOW-UPS**
+- **Verification:** every original finding in scope is verified against its acceptance test, except the SEC-13 residual, which was not changed.
+- **No regressions:**
+  - 461 DB assertions pass, and `npm test` passes 175 of 175.
+  - The legitimate flows work: `sec44`, the `sec60` extension and the `sec61` controls.
+  - None of the new findings is made worse by merging. Each is a residual of the cycle-1 finding it extends.
+- **Before launch:**
+  - SEC-65 and SEC-66: single-editor bypasses of four-eyes and of the risk floor, the same class as the Medium follow-ups G1d set before launch.
+  - SEC-60: report-based DoS with no admin alert.
+  - SEC-61: a sign-up kill switch.
+- **Next hardening pass:**
+  - SEC-64, SEC-62, SEC-67, LOG-40 and LOG-41;
+  - the privacy-notice corrections P-1 to P-10, with legal review.

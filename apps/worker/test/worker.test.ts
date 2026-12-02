@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, verifyPaystack, verifyTurnstile, redactRoute, type Env, type Db } from '../src/index.ts';
 import { buildIcs } from '../src/ics.ts';
+import { placementSig } from '../../../packages/platform/src/index.ts';
 
 const env: Env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_KEY: 'svc', TURNSTILE_SECRET: 'ts', IP_HASH_SECRET: 'ih', UNSUBSCRIBE_SECRET: 'us',
   PAYSTACK_SECRET: 'sk_test_123', EMAIL_WEBHOOK_SECRET: 'whk', SITE_ORIGIN: 'https://grantbase.ng', CONSENT_TEXT_VERSION: '2026-12-v1',
@@ -21,7 +22,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 
 test('W-01 /go redirects a healthy published listing', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
-  const db = fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: [], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 200 } }, calls);
+  const db = fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: ['apply.example.org'], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 200 } }, calls);
   const r = await handle(req(`/go/${CY}?t=tok&s=email`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } }), env, { db });
   assert.equal(r.status, 302); assert.equal(r.headers.get('Location'), 'https://apply.example.org/f');
   assert.equal(calls[0][1].p_ua_class, 'browser'); assert.equal(calls[0][1].p_token, 'tok');
@@ -111,7 +112,7 @@ test('W-12 email webhook: wrong key rejected; hard bounces and complaints suppre
 
 // ---------------------------------------------------------------------------------------------- GB-F-011 Worker re-check
 const goReq = (u = '') => req(`/go/${CY}${u}`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } });
-const goRow = (over: Record<string, unknown>) => ({ found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: [], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 500, ...over });
+const goRow = (over: Record<string, unknown>) => ({ found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: ['apply.example.org'], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 500, ...over });
 test('W-13 /go refuses SEC-02 URLs even when the database says allowed=true: no 302, no link rendered', async () => {
   for (const url of ['https://evil.example\\.example.org/pay-fee', 'https://example.org:x@evil.example/pay-fee', 'https://example.org@evil.example/', 'http://apply.example.org/f',
                      'javascript:alert(1)', 'https://apply.example.org:8443/f', 'https://example.org./f', 'https://evil.example.org.evil.net/']) {
@@ -136,15 +137,43 @@ test('W-15 /go redirects a canonical target (uppercase host normalised; explicit
 });
 
 // ---------------------------------------------------------------------------------------------- GB-F-021 platform part
-test('W-16 /go: prefetch is filtered; placement id is only sent to go_resolve when ?p= is present', async () => {
+test('W-16 /go: prefetch is filtered; a placement id is sent only when its signature verifies (SEC-48)', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const db = fakeDb({ go_resolve: goRow({}) }, calls);
-  await handle(req(`/go/${CY}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 11; CUBOT P50) Chrome/120 Mobile Safari/537.36', 'Sec-Purpose': 'prefetch' } }), env, { db });
-  assert.equal(calls[0][1].p_ua_class, 'preview'); assert.ok(!('p_placement' in calls[0][1]));
-  await handle(req(`/go/${CY}?p=17`, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 11; CUBOT P50) Chrome/120 Mobile Safari/537.36' } }), env, { db });
+  const penv: Env = { ...env, PLACEMENT_SECRET: 'p-secret' };
+  const ua = 'Mozilla/5.0 (Linux; Android 11; CUBOT P50) Chrome/120 Mobile Safari/537.36';
+  await handle(req(`/go/${CY}`, { headers: { 'User-Agent': ua, 'Sec-Purpose': 'prefetch' } }), penv, { db });
+  assert.equal(calls[0][1].p_ua_class, 'preview'); assert.equal(calls[0][1].p_placement, null);
+  const sig = await placementSig('p-secret', CY, 17);
+  await handle(req(`/go/${CY}?p=17.${sig}`, { headers: { 'User-Agent': ua } }), penv, { db });
   assert.equal(calls[1][1].p_ua_class, 'browser'); assert.equal(calls[1][1].p_placement, 17);
-  await handle(req(`/go/${CY}?p=abc`), env, { db });
-  assert.ok(!('p_placement' in calls[2][1]));
+  await handle(req(`/go/${CY}?p=17`, { headers: { 'User-Agent': ua } }), penv, { db });           // unsigned
+  await handle(req(`/go/${CY}?p=17.${'A'.repeat(16)}`, { headers: { 'User-Agent': ua } }), penv, { db });   // forged
+  await handle(req(`/go/${CY}?p=17.${sig}`, { headers: { 'User-Agent': ua } }), env, { db });     // no PLACEMENT_SECRET configured
+  await handle(req(`/go/${CY}?p=abc`), penv, { db });
+  for (const i of [2, 3, 4, 5]) assert.equal(calls[i][1].p_placement, null, `call ${i}`);
+});
+test('W-16c /go: the network key is sent; IPv6 addresses of one /64 share an ip_hash (SEC-47)', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ go_resolve: goRow({}) }, calls);
+  const at = (ip: string) => handle(req(`/go/${CY}`, { headers: { 'CF-Connecting-IP': ip, 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } }), env, { db });
+  await at('2001:db8:1:2::1'); await at('2001:db8:1:2:dead:beef:0:7'); await at('2001:db8:1:3::1'); await at('102.89.1.9');
+  assert.equal(calls[0][1].p_ip_hash, calls[1][1].p_ip_hash); assert.notEqual(calls[0][1].p_ip_hash, calls[2][1].p_ip_hash);
+  assert.equal(calls[0][1].p_net, calls[2][1].p_net); assert.notEqual(calls[0][1].p_net, calls[3][1].p_net);
+});
+test('W-16d /go: a per-IP limit skips LOGGING only; the visitor is still redirected, and a broken limiter changes nothing (SEC-47)', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ go_resolve: goRow({}) }, calls);
+  const limited: Env = { ...env, GO_RATE_LIMITER: { limit: async () => ({ success: false }) } };
+  const r = await handle(goReq(), limited, { db });
+  assert.equal(r.status, 302); assert.equal(calls[0][1].p_ua_class, 'limited');
+  const keys: string[] = [];
+  const ok: Env = { ...env, GO_RATE_LIMITER: { limit: async (o) => { keys.push(o.key); return { success: true }; } } };
+  assert.equal((await handle(goReq(), ok, { db })).status, 302); assert.equal(calls[1][1].p_ua_class, 'browser'); assert.match(keys[0], /^go:/);
+  const broken: Env = { ...env, GO_RATE_LIMITER: { limit: async () => { throw new Error('binding'); } } };
+  assert.equal((await handle(goReq(), broken, { db })).status, 302); assert.equal(calls[2][1].p_ua_class, 'browser');
+  const head = await handle(req(`/go/${CY}`, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120' } }), limited, { db });
+  assert.equal(head.status, 302);
 });
 test('W-16b /go: an oversized or malformed click token is not passed on (SEC-16)', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];

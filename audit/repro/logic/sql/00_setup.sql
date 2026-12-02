@@ -36,8 +36,10 @@ insert into public.staff(user_id, role) values
 insert into public.consent(subject_type, subject_id, purpose, granted, text_version, source) values
  ('member', '00000000-0000-0000-0000-0000000000b1', 'reminder_email', true, 'v1', 'fixture'),
  ('member', '00000000-0000-0000-0000-0000000000b2', 'reminder_email', true, 'v1', 'fixture');
-insert into public.organisation(id, name, official_domain, verified_at) values
- ('00000000-0000-0000-0000-00000000000a', 'Example Foundation', 'example.org', now());
+-- G3 (wave 3): since 0009 a subdomain is trusted only when an admin lists it (SEC-44 fix); the fixtures' apply links are on
+-- apply.example.org, so the organisation lists it (as the migration owner, i.e. a trusted writer).
+insert into public.organisation(id, name, official_domain, verified_at, allowed_subdomains) values
+ ('00000000-0000-0000-0000-00000000000a', 'Example Foundation', 'example.org', now(), '{apply.example.org}');
 
 -- r.mk(n, deadline, apply_url, risk, rolling): programme + cycle + one evidence row, created as the migration owner.
 create or replace function r.mk(n int, p_deadline timestamptz, p_apply text default 'https://apply.example.org/f',
