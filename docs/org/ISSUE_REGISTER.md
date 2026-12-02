@@ -42,6 +42,7 @@ Record format (all fields required for High/Critical): ID · Requirement/invaria
 | GB-F-041 | Medium | validateRule has no caller: publish-time rule validation promised by docs/06 is not enforced | LOG-29 | R3 (checkCatalogue + export) + C2 (admin console refuses publish on errors) | REVIEW — site part merged with C2 (admin console refuses publish on validateRule errors); checkCatalogue part not done (R3 round 2 was stopped) |
 | GB-F-042 | Low | Test-harness question: inside the long 40_sources.sql session the planner declines source_site_host_idx although a fresh session uses it (expressions identical); X2 now asserts index existence/validity instead | orchestrator | open | OPEN |
 | GB-F-043 | High (dev only) | `ws` advisory GHSA-37g9-w4hg-h9qr via wrangler→miniflare (dev dependency) | npm audit after C2 merge | orchestrator | VERIFIED — override ws ^8.23.1 (2099a16); npm audit 0; worker dry-run builds |
+| GB-F-044 | Medium | QA-21: axe aria-prohibited-attr on /discover empty results (div with aria-labelledby, no role) | H2 | orchestrator | VERIFIED — role=region added; strict suite 823/0 |
 | GB-F-005 | Low | Web fetching from this session is blocked (only WebSearch works); design/vendor research rests on search excerpts, not page views | C1 report | founder (env allowlist) | BLOCKED |
 | GB-F-003 | Medium | deploy.yml runs on push to main and fails until secrets exist | bring-up | founder (X1) | BLOCKED |
 

@@ -30,8 +30,9 @@ for (const P of PAGES) {
     const byType: Record<string, number> = {};
     for (const r of counted) byType[r.type] = (byType[r.type] ?? 0) + r.bytes;
     const files = counted.map((r) => ({ url: new URL(r.url).pathname, type: r.type, bytes: r.bytes })).sort((a, b) => b.bytes - a.bytes);
-    const f = path.join(ART, 'weight.json'); mkdirSync(ART, { recursive: true });
-    const prev = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {};
+    // one file per page: parallel workers must never read-modify-write a shared file (it raced: half-written JSON)
+    const f = path.join(ART, `weight-${String(P.name).replace(/[^a-z0-9-]+/gi, '_')}.json`); mkdirSync(ART, { recursive: true });
+    const prev = {};
     prev[P.name] = { path: P.path, totalBytes: total, totalKB: +(total / 1024).toFixed(1), excludedIndexChunkBytes: all.filter((r) => INDEX_CHUNK.test(r.url)).reduce((n, r) => n + r.bytes, 0), byType, requests: counted.length, top: files.slice(0, 6) };
     writeFileSync(f, JSON.stringify(prev, null, 2));
     const fonts = counted.filter((r) => r.type === 'Font');
