@@ -16,10 +16,11 @@ test.describe('S6 /saved signed out', () => {
   });
   test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
-    test('offers a sign-in link instead of "Loading…" forever', async ({ page }) => {
-      known('QA-11', 'with JS off /saved shows "Loading your saved opportunities…" forever; spec: islands degrade to a sign-in prompt or a link');
+    test('offers the sign-in prompt and link instead of "Loading…" forever (QA-11)', async ({ page }) => {
       await page.goto('/saved');
-      await expect(page.locator('main').getByRole('link', { name: /sign in/i })).toHaveCount(1);
+      await expect(page.locator('#state')).toContainText('Sign in to see what you saved and get deadline reminders.');
+      await expect(page.locator('#state')).not.toContainText('Loading');
+      await expect(page.locator('main').getByRole('link', { name: 'Sign in with email' })).toHaveAttribute('href', '/account?next=/saved');
     });
   });
 });
@@ -33,7 +34,7 @@ test.describe('S6 /saved signed in (mocked API)', () => {
     await rest(page, []);
     await page.goto('/saved');
     await expect(page.locator('#state')).toContainText("You haven't saved anything yet. Tap Save and remind me on any listing.");
-    await expect(page.locator('#state').getByRole('link', { name: 'Browse opportunities' })).toHaveAttribute('href', '/browse');
+    await expect(page.locator('#state').getByRole('link', { name: 'Browse opportunities' })).toHaveAttribute('href', '/discover');
   });
   test('error state', async ({ page }) => {
     await rest(page, { message: 'boom' }, 500);
@@ -98,10 +99,13 @@ test.describe('S7 /account signed out', () => {
 
   test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
-    test('shows something usable', async ({ page }) => {
-      known('QA-11', 'with JS off /account renders no content at all (both sections are `hidden`); spec: degrade to a sign-in prompt or a link');
+    test('explains that signing in needs JavaScript and links to the no-account paths (QA-11)', async ({ page }) => {
       await page.goto('/account');
       await expect(page.locator('main h1:visible')).toHaveCount(1);
+      await expect(page.locator('main h1:visible')).toHaveText('Sign in or create an account');
+      await expect(page.locator('main')).toContainText('Signing in needs JavaScript turned on in your browser. You can still browse opportunities and get the weekly digest without an account.');
+      await expect(page.locator('main').getByRole('link', { name: 'browse opportunities' })).toHaveAttribute('href', '/discover');
+      await expect(page.locator('main').getByRole('link', { name: 'get the weekly digest' })).toHaveAttribute('href', '/subscribe');
     });
   });
 });
@@ -129,9 +133,84 @@ test.describe('S7 /account signed in (mocked API)', () => {
   test('delete asks for confirmation with the spec text', async ({ page }) => {
     let msg = '';
     page.once('dialog', (d) => { msg = d.message(); d.dismiss(); });
-    await page.locator('summary', { hasText: 'Delete my account' }).click();
-    await expect(page.locator('details')).toContainText('It cannot be undone.');
+    await page.locator('details.danger-zone summary', { hasText: 'Delete my account' }).click();
+    await expect(page.locator('details.danger-zone')).toContainText('It cannot be undone.');
     await page.getByRole('button', { name: 'Delete my account permanently' }).click();
     await expect.poll(() => msg).toBe('Delete your Grantbase account permanently?');
+  });
+});
+
+// S8 Finish signing in (docs/05 S8; SEC-05 / GB-F-019 open-redirect guard; login-CSRF confirmation step).
+test.describe('S8 /auth/callback', () => {
+  const SESSION = { access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u1', aud: 'authenticated', email: 'tester@example.org', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } };
+  const verifyOk = (page: any) => page.route(/fixture-test\.supabase\.co\/auth\/v1\/verify/, (r: any) => r.fulfill({ json: SESSION }));
+  const sign = async (page: any, qs: string) => { await page.goto(`/auth/callback?token_hash=abc&type=email${qs}`); await page.getByRole('button', { name: 'Sign me in' }).click(); };
+
+  test('first state: heading, one-tap button, noindex', async ({ page }) => {
+    await page.goto('/auth/callback?token_hash=abc');
+    await expect(page.locator('h1')).toHaveText('Finish signing in');
+    await expect(page.locator('#msg')).toHaveText('Tap the button to sign in to Grantbase.');
+    await expect(page.locator('#msg')).toHaveAttribute('role', 'status');
+    await expect(page.getByRole('button', { name: 'Sign me in' })).toBeVisible();
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
+  });
+
+  test('confirmation step names the account and offers Continue / "This isn\'t me – sign out"; nothing is automatic', async ({ page }) => {
+    await verifyOk(page);
+    await page.goto('/auth/callback?token_hash=abc&next=/p/fixture-open-scholarship');
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('link', { name: 'Continue' })).toBeHidden(); // no silent sign-in before the tap
+    await page.getByRole('button', { name: 'Sign me in' }).click();
+    await expect(page.locator('#msg')).toHaveText('You are signed in as tester@example.org.');
+    await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/p/fixture-open-scholarship');
+    await expect(page.getByRole('button', { name: "This isn't me – sign out" })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/auth/callback'); // still waiting for the user
+  });
+
+  test('"This isn\'t me" signs out and says nothing was saved', async ({ page }) => {
+    await verifyOk(page);
+    let loggedOut = 0; await page.route(/fixture-test\.supabase\.co\/auth\/v1\/logout/, (r: any) => { loggedOut++; r.fulfill({ status: 204, body: '' }); });
+    await sign(page, '');
+    await page.getByRole('button', { name: "This isn't me – sign out" }).click();
+    await expect(page.locator('#msg')).toHaveText('Signed out. Nothing was saved to that account.');
+    expect(loggedOut).toBeGreaterThan(0);
+    await expect(page.getByRole('link', { name: 'Continue' })).toBeHidden();
+  });
+
+  test('no token: "This sign-in link is incomplete. Get a new link."', async ({ page }) => {
+    await page.goto('/auth/callback');
+    await expect(page.locator('#msg')).toHaveText('This sign-in link is incomplete. Get a new link.');
+    await expect(page.locator('#msg a')).toHaveAttribute('href', '/account');
+  });
+
+  test('expired link: "That link has expired or was already used. Get a new sign-in link."', async ({ page }) => {
+    await page.route(/fixture-test\.supabase\.co\/auth\/v1\/verify/, (r: any) => r.fulfill({ status: 403, json: { code: 403, error_code: 'otp_expired', msg: 'expired' } }));
+    await sign(page, '');
+    await expect(page.locator('#msg')).toHaveText('That link has expired or was already used. Get a new sign-in link.');
+    await expect(page.locator('#msg a')).toHaveAttribute('href', '/account');
+  });
+
+  // SEC-05: `next` must be a same-origin path. Every hostile spelling falls back to /saved.
+  const HOSTILE: Array<[string, string]> = [
+    ['//evil', '&next=%2F%2Fevil'], ['//evil (raw)', '&next=//evil'], ['/\\evil', '&next=%2F%5Cevil'], ['/%09/evil (encoded tab)', '&next=%2F%09%2Fevil'],
+    ['/%09/evil (literal %09)', '&next=%2F%2509%2Fevil'], ['https://evil.example', '&next=https%3A%2F%2Fevil.example'], ['javascript:alert(1)', '&next=javascript%3Aalert(1)'],
+    ['///evil', '&next=%2F%2F%2Fevil'], ['/%2f/evil', '&next=%2F%252f%2Fevil'],
+  ];
+  for (const [label, qs] of HOSTILE) {
+    test(`next=${label} is refused: Continue goes to /saved`, async ({ page }) => {
+      await verifyOk(page);
+      await sign(page, qs);
+      const cont = page.getByRole('link', { name: 'Continue' });
+      await expect(cont).toBeVisible();
+      const href = await cont.getAttribute('href');
+      expect(href).toBe('/saved');
+      expect(new URL(href!, page.url()).origin).toBe(new URL(page.url()).origin);
+    });
+  }
+  test('a safe same-origin next (with query) is kept', async ({ page }) => {
+    await verifyOk(page);
+    await sign(page, '&next=%2Fp%2Ffixture-open-scholarship%3Fx%3D1');
+    await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/p/fixture-open-scholarship?x=1');
   });
 });

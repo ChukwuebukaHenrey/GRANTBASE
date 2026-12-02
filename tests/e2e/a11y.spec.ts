@@ -34,20 +34,50 @@ for (const P of PAGES) {
   });
 }
 
-test('axe: browse with search results open', async ({ page }, info) => {
-  const k = KNOWN['browse-search@' + info.project.name] ?? KNOWN['browse-search']; if (k) known(k.id, k.why);
-  await page.goto('/browse');
-  await page.locator('#pagefind-search input').first().fill('Hackathon');
-  await page.locator('#pagefind-search .pagefind-ui__result').first().waitFor({ timeout: 15_000 });
-  const v = await scan(page, 'browse-search', info.project.name);
+test('axe: discover with search results', async ({ page }, info) => {
+  const k = KNOWN['discover-search@' + info.project.name] ?? KNOWN['discover-search']; if (k) known(k.id, k.why);
+  await page.goto('/discover?q=Hackathon');
+  await page.waitForLoadState('load');
+  await expect(page.locator('#results article:visible')).not.toHaveCount(0);
+  const v = await scan(page, 'discover-search', info.project.name);
   expect(v, fmt(v)).toEqual([]);
 });
 
-test('axe: browse empty state', async ({ page }, info) => {
-  const k = KNOWN['browse-empty@' + info.project.name] ?? KNOWN['browse-empty']; if (k) known(k.id, k.why);
-  await page.goto('/browse?type=scholarship&closing=week');
-  await page.waitForTimeout(300);
-  const v = await scan(page, 'browse-empty', info.project.name);
+test('axe: discover empty state', async ({ page }, info) => {
+  const k = KNOWN['discover-empty@' + info.project.name] ?? KNOWN['discover-empty']; if (k) known(k.id, k.why);
+  await page.goto('/discover?type=scholarship&closing=week');
+  await expect(page.locator('#empty-body')).toBeVisible();
+  const v = await scan(page, 'discover-empty', info.project.name);
+  expect(v, fmt(v)).toEqual([]);
+});
+
+test('axe: discover with the mobile filter dialog open', async ({ page }, info) => {
+  test.skip(info.project.name === 'desktop-1280', 'phone layout');
+  const k = KNOWN['discover-filters@' + info.project.name] ?? KNOWN['discover-filters']; if (k) known(k.id, k.why);
+  await page.goto('/discover');
+  await page.locator('#filters-open').click();
+  const v = await scan(page, 'discover-filters', info.project.name);
+  expect(v, fmt(v)).toEqual([]);
+});
+
+test('axe: phone menu open', async ({ page }, info) => {
+  test.skip(info.project.name === 'desktop-1280', 'phone layout');
+  const k = KNOWN['menu-open@' + info.project.name] ?? KNOWN['menu-open']; if (k) known(k.id, k.why);
+  await page.goto('/');
+  await page.locator('header details summary').click();
+  const v = await scan(page, 'menu-open', info.project.name);
+  expect(v, fmt(v)).toEqual([]);
+});
+
+test('axe: closed listing banner and the auth callback confirmation step', async ({ page }, info) => {
+  const k = KNOWN['callback@' + info.project.name] ?? KNOWN['callback']; if (k) known(k.id, k.why);
+  await page.goto('/p/fixture-closed-grant');
+  expect(await scan(page, 'detail-closed-banner', info.project.name)).toEqual([]);
+  await page.route(/fixture-test\.supabase\.co\/auth\/v1\/verify/, (r) => r.fulfill({ json: { access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'u1', aud: 'authenticated', email: 'tester@example.org', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } } }));
+  await page.goto('/auth/callback?token_hash=abc');
+  await page.getByRole('button', { name: 'Sign me in' }).click();
+  await expect(page.locator('#msg')).toContainText('You are signed in as');
+  const v = await scan(page, 'callback', info.project.name);
   expect(v, fmt(v)).toEqual([]);
 });
 
@@ -55,7 +85,7 @@ test('axe: detail with fit panel open and report form', async ({ page }, info) =
   const k = KNOWN['detail-fit@' + info.project.name] ?? KNOWN['detail-fit']; if (k) known(k.id, k.why);
   await page.addInitScript(() => localStorage.setItem('gb.profile', JSON.stringify({ level: '200L', state_of_origin: 'LA', citizenship: ['NG'] })));
   await page.goto('/p/fixture-open-scholarship');
-  await page.locator('#fit summary').click();
+  if ((await page.locator('#fit').getAttribute('open')) === null) await page.locator('#fit summary').click();
   const v = await scan(page, 'detail-fit', info.project.name);
   expect(v, fmt(v)).toEqual([]);
 });
