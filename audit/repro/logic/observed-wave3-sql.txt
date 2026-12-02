@@ -1,0 +1,49 @@
+== audit/repro/logic/sql/00_setup.sql
+== audit/repro/logic/sql/10_reminders.sql
+SPEC-HOLDS LOG-01c reminders must follow the approved deadline (20 days away), not a draft | observed: <NULL>
+SPEC-HOLDS LOG-01d calendar feed must show the approved deadline | observed: feed=2026-12-22 07:32:09.879022+00 snapshot=2026-12-22T07:32:09.879022+00:00
+SPEC-HOLDS LOG-11 a save 5 h before the deadline must not plan a "7 days" reminder (or two reminders at once) | observed: rem:00000000-0000-0000-0000-0000000000b2:00000000-0000-0000-0002-000000000004:2:1796214729 days=2
+SPEC-HOLDS LOG-01a unpublished past-date edit must not close a public listing | observed: v_public_cycle status=published while its approved snapshot deadline=2026-12-22T07:32:09.866225+00:00
+SPEC-HOLDS LOG-01b public listing must close when its APPROVED deadline passes | observed: 2 days after the approved deadline status=closed; go_resolve status=closed (redirects)
+SPEC-HOLDS LOG-12 after a published extension, a new 7-day reminder must be planned for the NEW deadline | observed: reminders for cycle 5: rem:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000005:7:1797060729 sent (dedupe key rem:{member}:{cycle}:7 already used by the old deadline)
+== audit/repro/logic/sql/20_status_bypass.sql
+SPEC-HOLDS LOG-02 precondition: cycle 20 quarantined and blocked at /go | observed: quarantined
+SPEC-HOLDS LOG-02a an EDITOR must not be able to republish a quarantined cycle (GB032: admin only) | observed: editor: "ERROR GB010 status quarantined -> draft can only be changed through the publishing functions" then "ERROR GB032 a quarantined or blocked cycle needs an admin to republish"; status=quarantined; blocklist rows=1; go_resolve blocklisted=true
+SPEC-HOLDS LOG-02b an EDITOR must not be able to republish a withdrawn cycle (GB022: admin reinstate first) | observed: editor: "ERROR GB010 status withdrawn -> in_review can only be changed through the publishing functions" then "ERROR GB022 cannot publish a withdrawn cycle"; public view status= (blocklist kept: t, so /go 410s while the site lists it as open)
+== audit/repro/logic/sql/25_trust_anchor.sql
+== audit/repro/logic/sql/26_four_eyes.sql
+SPEC-HOLDS LOG-14 a second editor who changed nothing must be able to publish a medium-risk listing | observed: editor B: OK {"notified": 0, "version_id": 9}; admin_event rows by B since last publication: 2
+== audit/repro/logic/sql/30_quarantine.sql
+SPEC-HOLDS LOG-13b one person reporting on two days must not count as two independent reporters | observed: status after the same person's 2nd report=published
+SPEC-HOLDS LOG-13c after an admin clears a quarantine, ONE new report must not re-quarantine (needs two new independent reporters) | observed: open reports counted=3; status=published
+== audit/repro/logic/sql/40_go.sql
+SPEC-HOLDS LOG-15a a link an admin approved at publish (GB031 override) must be reachable through /go | observed: published by admin; /go allowed=true -> decideRedirect "blocked: destination not on allowlist" (410 "This link is no longer available")
+SPEC-HOLDS LOG-15b a fee-charging listing (structural risk 50) published 0 h ago must get the interstitial | observed: go_resolve risk_score=50 (editor score only; structural_risk=50 is ignored at /go) -> direct 302
+SPEC-HOLDS LOG-15c a risky listing whose link changed today must be treated as "recently published" at /go | observed: published_hours_ago=0 (uses first publication only)
+SPEC-HOLDS LOG-16d a click that was refused (410 withdrawn) must not count as a filtered (human, delivered) click | observed: click row is_filtered=t filter_reason=blocked
+SPEC-HOLDS LOG-16e a HEAD request is recorded with filter_reason "head" | observed: filter_reason=head
+== audit/repro/logic/sql/50_digest.sql
+SPEC-HOLDS LOG-17a a re-checked listing first published 60 days ago must not appear under "New this week" | observed: digest "new" contains cycle 61: f
+SPEC-HOLDS LOG-17b one listing must count once toward the 5-item thin-week threshold | observed: cycle 63 is in BOTH "new" and "closing": counted twice by jsonb_array_length(new)+jsonb_array_length(closing) and listed twice in the email
+== audit/repro/logic/sql/60_lifecycle.sql
+SPEC-HOLDS LOG-18 a saver must be told about the SECOND withdrawal (now a scam) too | observed: notified=1; withdrawn rows for the saver: withdrawn:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000070:w21, withdrawn:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000070:w22
+VIOLATION  LOG-22a a rolling cycle whose final deadline passed must close | observed: status=draft, deadline 1 day ago; /go status=
+SPEC-HOLDS LOG-22b publishing a cycle whose deadline has already passed must be refused or published as closed | observed: publish_cycle with deadline 2 days ago: ERROR GB034 medium-risk listing: a different editor must review and publish it (public as "published" until the next expire_cycles run, then counted as "new" in the digest)
+== audit/repro/logic/sql/80_outbox_commercial.sql
+VIOLATION  LOG-23a a message the provider already accepted must not be claimed (sent) again | observed: row re-claimed for a 2nd send; attempts=2
+SPEC-HOLDS LOG-23b a late failure report must not turn a sent message back into pending | observed: status=sent (will be sent a third time)
+SPEC-HOLDS LOG-19b two payments that together cover the price must activate the campaign (or flag it for review) | observed: campaign status=awaiting_payment after 2 x 25,000 for a 50,000 price
+SPEC-HOLDS LOG-24 a closed cycle must not remain in the active "Sponsored" read model | observed: cycle status=closed, active placement rows=0
+SPEC-HOLDS SOUND payment never touches catalogue or eligibility: v_public_cycle has no sponsor fields | observed: no sponsor keys in any public doc
+SPEC-HOLDS SOUND consume_quota allows exactly cap under sequential calls | observed: exactly 3 of 7
+SPEC-HOLDS SOUND a never-published cycle is not resolvable at /go | observed: found=false
+== audit/repro/logic/sql/90_wave3.sql
+SPEC-HOLDS LOG-22a a rolling cycle whose final deadline passed must close | observed: status=closed; /go status=closed
+SPEC-HOLDS LOG-22b publishing a cycle whose deadline has already passed must be refused (admins too) | observed: ERROR GB050 the deadline (2026-11-30T07:32:10.688518+00:00) has already passed; correct it from the official page or leave the listing closed
+SPEC-HOLDS LOG-23a a message the provider already accepted must not be claimed (sent) again | observed: handed row: dead / delivery unknown: handed to the provider, completion lost; not re-sent; never-handed row: pending
+VIOLATION  LOG-40 a message handed to the provider must not be re-sent when the provider call throws (accepted or not is unknown) | observed: status after handoff + complete(false): pending (re-claimed after 2 min; dispatch.ts catch path calls complete(false) for any throw)
+SPEC-HOLDS LOG-11 one offset at a time: a save 3 days out plans only the 2-day reminder (at D-2) | observed: rem:00000000-0000-0000-0000-0000000000b1:00000000-0000-0000-0002-000000000094:2:1798788730
+VIOLATION  LOG-41 after a quarantine is released (same approved deadline), the saver still gets the reminder | observed: reminders for the cycle: skipped (deadline changed or listing no longer published); status=published
+VIOLATION  LOG-41 a deadline correction that is reverted (A -> B -> A) still leaves one live reminder for A | observed: skipped, skipped
+SPEC-HOLDS LOG-19c non-NGN, zero, unknown campaign and duplicate are flagged, never counted | observed: campaign awaiting_payment, flagged rows=0
+SPEC-HOLDS LOG-19d a payment after activation is flagged (campaign is active), not silently counted | observed: second full payment flagged for an admin

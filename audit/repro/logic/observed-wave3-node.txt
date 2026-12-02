@@ -1,0 +1,53 @@
+not ok 1 - C2-01 (LOG-08) the shipped "Check my fit" call must not flip with the visit date
+not ok 2 - C2-02 (LOG-08 design) when the source states no reference date, a verdict that differs between today and the deadline must be U
+not ok 3 - C2-03 citizenship typed as a country NAME on /account ("Nigeria" -> "NIGERIA") must not give "Doesn't match"
+not ok 4 - C2-04a a rule country code in the wrong form ("ng", "NGA") must give U, not F (docs/06 principle 6)
+not ok 5 - C2-04b enrolment_status has no vocabulary: "Undergraduate" vs "undergraduate" must not be a definite F
+not ok 6 - C2-06 (LOG-06j residual) overlapping study levels: an NYSC corps member against a "graduate" rule is not a definite non-match
+not ok 7 - C2-05 a REQUIRED criterion is never removed because a preferred one sits beside it under IF
+ok 8 - C2-07 validateRule (docs/06 contract: "refuse to publish or verify a rule with any error") is called by a publisher
+ok 9 - SOUND unverified evidence: never "not eligible" and never "meets" when the result depends on an unverified leaf (NOT, IF, ANY)
+ok 10 - SOUND valid rules from AT-03/05/06/10/13 keep their spec verdicts after R3
+ok 11 - SOUND "Doesn't match" reasons are polarity-correct and only shown for not_eligible
+ok 12 - LOG-07a NOT over a preferred criterion must not block anyone
+ok 13 - LOG-07b a preferred criterion inside ANY must not satisfy a required alternative
+ok 14 - LOG-06a education_level using the taxonomy code "masters" (docs/08 study_level) -> must not be not_eligible
+ok 15 - LOG-06b an unmapped credential (e.g. MBBS, LLB, B.Eng) must not be not_eligible for a bachelor requirement
+ok 16 - LOG-06c PGD holder meets a "PGD required" rule
+ok 17 - LOG-06d grade class written as "2:1" (common Nigerian notation) must not fail a first-class holder
+ok 18 - LOG-06e unsupported comparison operator must give U, not F
+ok 19 - LOG-06f "between" with a single bound must give U, not F
+ok 20 - LOG-06g an unsupported predicate field must give "check the official page", not crash the panel
+ok 21 - LOG-06h an unknown node kind must give "check the official page", not "Nothing rules you out"
+ok 22 - LOG-06i an empty ALL (no requirements encoded) must not claim "You meet the listed criteria"
+ok 23 - LOG-06j profile level options offered on /account ("final_year") vs a 400L rule -> must not be a definite "doesn't match"
+ok 24 - LOG-06k several licence records of one type: any valid record satisfies the rule
+not ok 25 - LOG-08 an age rule without as_of gives different verdicts depending on the day the page is opened
+ok 26 - LOG-09 an unverified leaf that happens to be true must not produce the strongest positive verdict
+ok 27 - LOG-10a a met alternative pathway must not be listed as "Doesn't match" under "You meet the listed criteria"
+ok 28 - LOG-10b a NOT requirement that fails must be named in "Doesn't match"
+ok 29 - LOG-10c a satisfied NOT requirement must not be listed as a mismatch
+ok 30 - SOUND Kleene AND/OR/NOT/IF over unknowns (hand-written truth table)
+ok 31 - SOUND missing profile information alone never yields not_eligible (invariant 3), for every supported field
+ok 32 - SOUND unverified leaf that is false cannot exclude, including through NOT and IF
+ok 33 - SOUND birth year only: decides only when every birthday in that year agrees
+ok 34 - SOUND HND vs bachelor is "check source" unless the organiser accepts HND; partial completeness never says "meets"
+ok 35 - SOUND a rule that is not two-person verified, or a source conflict, always shows "Check the official page"
+ok 36 - LOG-04 the countdown shown on the page must match the visitor's day, not the build day
+ok 37 - LOG-05a a programme with two open cycles (recurring: "biannual" is a valid value) must not stop every site build
+ok 38 - LOG-05b a real seasonal drop (many cycles archived 30 days after a shared deadline) must not freeze the site forever
+ok 39 - LOG-05c spec S1: an empty catalogue must fail the build ("the old site stays")
+not ok 40 - LOG-21a a page whose body is stale but whose head echoes the DB hash must not be marked live
+not ok 41 - LOG-21b a version that never reaches the live site must make verify-deploy fail, not exit 0
+ok 42 - LOG-16a a real Android phone (CUBOT brand) is a human, not a bot
+ok 43 - LOG-16b sponsor report days must be Lagos days (spec: all dates WAT)
+ok 44 - LOG-16c the click ledger can attribute a click to a paid placement (click.placement_id is written somewhere)
+ok 45 - LOG-11 a reminder planned late (saved 5 h before the deadline) must not say "Closes in 7 days"
+not ok 46 - LOG-20 a cycle_corrected email must never state "Rolling (no fixed deadline)" for a dated cycle
+not ok 47 - LOG-13a the reporter identity used for quarantine must be stable for one person across days
+not ok 48 - LOG-19 a non-NGN Paystack charge must not be recorded as naira
+not ok 49 - SOUND /go never redirects a withdrawn, quarantined, blocklisted, closed, unknown or unreachable listing
+ok 50 - SOUND countdown uses Lagos calendar days across the UTC midnight boundary
+# tests 50
+# pass 36
+# fail 14
