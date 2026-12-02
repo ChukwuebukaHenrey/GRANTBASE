@@ -144,8 +144,9 @@ export function normaliseHost(h: unknown): string | null {
  * and that host is the approved organisation domain (or its www. twin) or an explicitly allowed host. A subdomain of the domain is
  * trusted only when it is in allowedHosts (SEC-44).
  */
-export function safeTarget(raw: unknown, approved: ApprovedHosts): SafeTarget {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return { ok: false, reason: 'missing or oversized url' };
+export function safeTarget(input: unknown, approved: ApprovedHosts): SafeTarget {
+  if (typeof input !== 'string' || input.length === 0 || input.length > 2048) return { ok: false, reason: 'missing or oversized url' };
+  const raw = input.replace(/ /g, '%20');   // SEC-32: a raw space in a path or query is encoded as a browser does; one in the host leaves a '%' there and is refused below
   if (/[\\\s\u0000-\u001f\u007f-\u009f]/.test(raw)) return { ok: false, reason: 'backslash, whitespace or control character in url' };
   const m = /^https:\/\/([^/?#]*)/.exec(raw);
   if (!m) return { ok: false, reason: 'not an https url' };
@@ -160,7 +161,10 @@ export function safeTarget(raw: unknown, approved: ApprovedHosts): SafeTarget {
   if (u.username || u.password) return { ok: false, reason: 'userinfo in url' };
   if (u.port !== '') return { ok: false, reason: 'non-default port' };
   const host = u.hostname;
-  if (host !== authority.toLowerCase()) return { ok: false, reason: 'host changes when parsed (non-canonical)' };   // IDN written as unicode, odd encodings
+  // SEC-32: a Unicode host is accepted only as the punycode the parser produces, and still only when that punycode host is approved;
+  // any other difference between the host as written and the parsed host is a parser differential and is refused
+  const unicodeHost = /[^\u0000-\u007f]/.test(authority);
+  if (!unicodeHost && host !== authority.toLowerCase()) return { ok: false, reason: 'host changes when parsed (non-canonical)' };
   if (normaliseHost(host) !== host) return { ok: false, reason: 'host is not a plain ascii hostname' };
   const org = normaliseHost(approved.orgDomain ?? null);
   const allowed = (approved.allowedHosts ?? []).map(normaliseHost).filter((h): h is string => h !== null);

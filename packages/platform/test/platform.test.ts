@@ -171,3 +171,14 @@ test('GB-F-054 canonicalLink accepts genuine links and keeps everything else fai
     'https://exa mple.org/', 'https://example.org%2e/', 'javascript:alert(1)', 'https://example.org/a\tb', null, 42])
     assert.equal(canonicalLink(bad), null, String(bad));
 });
+
+test('GB-F-054 / SEC-32 safeTarget accepts a raw space in the path and a Unicode host that is approved as punycode; the rest stays fail-closed', () => {
+  const r = safeTarget('https://example.org/my form/apply now?x=a b', ORG);
+  assert.ok(r.ok && r.href === 'https://example.org/my%20form/apply%20now?x=a%20b');
+  const idn = safeTarget('https://bücher.example/pay', { orgDomain: 'xn--bcher-kva.example' });
+  assert.ok(idn.ok && idn.href === 'https://xn--bcher-kva.example/pay');
+  assert.equal(safeTarget('https://bücher.example/pay', ORG).ok, false);                     // not approved
+  assert.equal(safeTarget('https://bücher.example/pay', { orgDomain: 'bücher.example' }).ok, false);   // approvals are punycode only
+  for (const bad of ['https://example.org /x', 'https://exa mple.org/', 'https://example.org/a\tb', 'https://example.org:8443/x', 'https://example.org\\@evil.example/'])
+    assert.equal(safeTarget(bad, ORG).ok, false, bad);
+});
