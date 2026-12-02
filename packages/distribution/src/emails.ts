@@ -2,16 +2,25 @@
 // and reused unchanged by the Deno dispatcher. Spec: docs/07-notifications.md.
 import { escapeHtml, render } from './index.ts';
 import { TEMPLATES, EMAIL_TOKENS } from './templates.ts';
-import { formatDeadline } from '../../catalogue/src/index.ts';
+import { formatDeadline, daysLeft } from '../../catalogue/src/index.ts';
 import { unsubscribeToken } from '../../platform/src/index.ts';
 import type { OutboxRow, Rendered } from './dispatch.ts';
 
 export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_tz?: string;
-  page_url: string; go_url?: string; status?: string; organisation_name?: string }
+  rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string }
 export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date }
 
-const daysPhrase = (d: number) => (d <= 1 ? 'Closes tomorrow' : `Closes in ${d} days`);
-const deadlineText = (c: CycleCtx) => (c.deadline_at ? formatDeadline(c.deadline_at) : 'Rolling (no fixed deadline)');
+/** Reminder headline from the REAL time left at send time (Lagos calendar days), never from the planned offset:
+ *  a reminder planned late, or delayed in the queue, still tells the truth (LOG-11). */
+export function reminderPhrase(deadlineIso: string, now: Date): string {
+  const d = daysLeft(deadlineIso, now.toISOString());
+  return d <= 0 ? 'Closes today' : d === 1 ? 'Closes tomorrow' : `Closes in ${d} days`;
+}
+/** Deadline line. A missing date is only "Rolling" when the approved snapshot says the cycle is rolling (LOG-20). */
+export function deadlineText(c: CycleCtx): string {
+  if (c.deadline_at) return c.rolling ? `${formatDeadline(c.deadline_at)} (final date; applications reviewed as they arrive)` : formatDeadline(c.deadline_at);
+  return c.rolling ? 'Rolling (no fixed deadline)' : 'See the official page';
+}
 
 function itemHtml(c: CycleCtx): string {
   return `<p style="margin:0 0 12px"><a href="${escapeHtml(c.go_url ?? c.page_url)}" style="color:${EMAIL_TOKENS.brand};font-weight:600">${escapeHtml(c.programme_name)}</a><br>` +
@@ -43,9 +52,20 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
     case 'deadline_reminder': case 'cycle_corrected': case 'cycle_withdrawn': {
       const c = await d.loadCycle(String(row.payload.cycle_id));
       if (!c) throw new Error('cycle not found');
-      if (row.template === 'deadline_reminder' && c.status && c.status !== 'published') throw new Error(`skip: cycle is ${c.status}`);
+      let daysPhrase = '';
+      if (row.template === 'deadline_reminder') {
+        if (c.status && c.status !== 'published') throw new Error(`skip: cycle is ${c.status}`);
+        if (!c.deadline_at) throw new Error('skip: listing has no deadline');
+        const planned = row.payload.deadline_at;   // the approved deadline the reminder was planned for (0008)
+        if (typeof planned === 'string' && Date.parse(planned) !== Date.parse(c.deadline_at)) throw new Error('skip: deadline changed since planning');
+        const now = d.now ?? new Date();
+        if (Date.parse(c.deadline_at) <= now.getTime()) throw new Error('skip: deadline has passed');
+        daysPhrase = reminderPhrase(c.deadline_at, now);
+      }
+      // a correction for a listing that is no longer public would describe a page nobody can open (LOG-20)
+      if (row.template === 'cycle_corrected' && c.status && c.status !== 'published' && c.status !== 'closed') throw new Error(`skip: cycle is ${c.status}`);
       Object.assign(vars, { title: c.programme_name, label: c.label, deadline: deadlineText(c), page_url: c.page_url, go_url: c.go_url ?? c.page_url,
-        days_phrase: daysPhrase(Number(row.payload.days ?? 0)) });
+        days_phrase: daysPhrase });
       break;
     }
     case 'weekly_digest': {

@@ -29,6 +29,7 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB043: { who: 'staff', message: 'Only an admin can change a source\'s address, type or "primary" setting.' },
   GB044: { who: 'staff', message: 'That address is a shared ending used by many unrelated sites (like edu.ng). Register the organisation\'s own website instead.' },
   GB045: { who: 'staff', message: 'Published versions are created only by the Publish button and can\'t be edited.' },
+  GB050: { who: 'staff', message: 'The deadline has already passed, so this can\'t be published as open. Check the official page: correct the deadline if it was extended, or leave the listing closed.' },
 };
 
 /** Maps a PostgREST/Postgres error message to friendly copy. Unknown errors get a generic line plus the raw code. */
