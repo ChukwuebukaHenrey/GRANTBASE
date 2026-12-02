@@ -41,12 +41,13 @@ create or replace function app.site_host(h text) returns text language sql immut
 
 -- A link we are willing to store: https, canonical host exactly as written (lowercase), sane length.
 create or replace function app.valid_https_url(u text) returns boolean language sql immutable parallel safe as $$
-  select u is not null and length(u) <= 2000 and app.canonical_host(u) is not null
-     and substring(u from '^https://([^/?#]*)') = app.canonical_host(u) $$;
+  select coalesce(u is not null and length(u) <= 2000 and app.canonical_host(u) is not null
+     and substring(u from '^https://([^/?#]*)') = app.canonical_host(u), false) $$;
 
--- A bare host (organisation domain, allowed_domains entry): canonical and lowercase.
+-- A bare host (organisation domain, allowed_domains entry): canonical and lowercase. Never NULL: a NULL here would pass
+-- a CHECK constraint and drop out of a "where not valid_host(x)" filter.
 create or replace function app.valid_host(h text) returns boolean language sql immutable parallel safe as $$
-  select h is not null and app.canonical_host('https://' || h) = h $$;
+  select coalesce(h is not null and app.canonical_host('https://' || h) = h, false) $$;
 
 -- Public suffixes a source must never be registered on (SEC-22). A small built-in list for the markets served plus common
 -- gTLDs; single-label hosts are refused by canonical_host already. Limitation: not the full Public Suffix List.
@@ -212,7 +213,7 @@ create trigger cycle_evidence_links before insert or update of url on public.cyc
 create trigger programme_links before insert or update of official_home_url on public.programme
   for each row execute function app.guard_links();
 
-alter table public.organisation add constraint "GB042 organisation.official_domain must be a plain lowercase host"
+alter table public.organisation add constraint "GB042 official_domain must be a plain lowercase host"
   check (official_domain is null or app.valid_host(official_domain)) not valid;
 
 -- ================================================================ 5. organisation domain is admin-only and audited (SEC-07a, LOG-03a/d)
