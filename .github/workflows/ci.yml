@@ -52,6 +52,7 @@ jobs:
         with: { node-version-file: .nvmrc }
       - if: steps.detect.outputs.present == 'true'
         run: npm ci
-      # QA: if the suite needs a browser, add its install step here (e.g. `npx playwright install --with-deps chromium`).
+      - if: steps.detect.outputs.present == 'true'
+        run: npx playwright install --with-deps chromium
       - if: steps.detect.outputs.present == 'true'
         run: npm run test:e2e

@@ -1,5 +1,5 @@
 ---
-// S7 Sign-in (magic link, PKCE) + profile + reminder consent + delete account. Spec: docs/04-auth.md, docs/05-screens.md §S7.
+// S7 Google sign-in, email codes, and account settings. Spec: docs/04-auth.md, docs/05-screens.md §S7.
 // Without JavaScript the page explains that signing in needs it (QA-11); everything else on Grantbase works without an account.
 import Base from '../layouts/Base.astro';
 import { LEVEL_LABEL, STATE_LABEL } from '../../../../packages/catalogue/src/display.ts';
@@ -14,16 +14,40 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   <section id="signin" hidden>
     <div class="page-head">
       <h1>Sign in or create an account</h1>
-      <p class="lead">Use your email to save opportunities and manage optional deadline reminders. We'll send you a sign-in link.</p>
+      <p class="lead">Sign in to save opportunities and manage deadline reminders.</p>
     </div>
     <form id="magic" class="panel acct-form" novalidate>
-      <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
       <label class="check"><input name="adult" type="checkbox" required /> <span>I am 18 or older</span></label>
       <p class="muted">Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.</p>
       <label class="check"><input name="reminders" type="checkbox" checked /> <span>Email me deadline reminders for opportunities I save (7 and 2 days before)</span></label>
       <p class="muted">By continuing you agree to the <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
-      <button class="btn cta" type="submit">Email me a sign-in link</button>
+      <div id="google-option" class="auth-options" hidden>
+        <button class="btn cta" id="google-login" type="button">Continue with Google</button>
+        <p class="muted">Or sign in with email</p>
+      </div>
+      <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
+      <button class="btn secondary" id="send-code" type="submit">Email me a code</button>
       <p id="magic-msg" class="form-msg" role="status"></p>
+    </form>
+    <form id="verify-code" class="panel acct-form" hidden>
+      <h2>Enter your sign-in code</h2>
+      <p id="code-address"></p>
+      <label class="field"><span>Six-digit code</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required /></label>
+      <button class="btn cta" id="confirm-code" type="submit">Verify code</button>
+      <p id="code-msg" class="form-msg" role="status"></p>
+    </form>
+  </section>
+  <section id="google-signup" hidden>
+    <div class="page-head">
+      <h1>Finish creating your account</h1>
+      <p id="google-who"></p>
+    </div>
+    <form id="google-confirm" class="panel acct-form">
+      <label class="check"><input type="checkbox" required /> <span>I am 18 or older</span></label>
+      <p class="muted">By continuing you agree to the <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
+      <button class="btn cta" id="complete-google" type="submit">Create account</button>
+      <button class="btn secondary" id="cancel-google" type="button">Cancel signup</button>
+      <p id="google-msg" class="form-msg" role="status"></p>
     </form>
   </section>
   <section id="me" hidden>
@@ -62,54 +86,191 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   <script>
     import { supabase } from '../lib/supabase';
     import { safeNextPath } from '../../../../packages/catalogue/src/web.ts';
-    const CONSENT_VERSION = '2026-12-v1';
-    document.getElementById('account-status')!.textContent = 'Checking whether you’re signed in…';
+    import { applyReminderChoice, consentVersion, googleAvailable, memberState, rememberReminderChoice } from '../lib/auth-flow';
     const next = safeNextPath(new URLSearchParams(location.search).get('next'), '/saved');
-    const { data } = await supabase.auth.getUser();
-    document.getElementById('nojs')!.hidden = true;
-    if (!data.user) {
+    const status = document.getElementById('account-status')!;
+    const loading = document.getElementById('nojs')!;
+    status.textContent = 'Checking whether you’re signed in…';
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      loading.hidden = true;
       document.getElementById('signin')!.hidden = false;
-      document.getElementById('magic')!.addEventListener('submit', async (e) => {
-        e.preventDefault(); const form = e.currentTarget as HTMLFormElement;
-        if (!form.checkValidity()) { form.reportValidity(); return; }
-        const f = new FormData(form); const msg = document.getElementById('magic-msg')!;
-        try { localStorage.setItem('gb.pending_reminders', f.get('reminders') ? '1' : '0'); } catch { /* storage blocked */ }
-        msg.textContent = 'Sending…';
-        const { error } = await supabase.auth.signInWithOtp({ email: String(f.get('email')), options: {
-          emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-          data: { is_adult: 'true' } } });   // the DB trigger refuses sign-up without this (GB001)
-        msg.textContent = error ? 'We could not send the link. Check the address and try again in a minute.' : 'Check your email for a sign-in link. It works once and expires in 1 hour.';
+      const form = document.getElementById('magic') as HTMLFormElement;
+      const adult = form.elements.namedItem('adult') as HTMLInputElement;
+      const emailInput = form.elements.namedItem('email') as HTMLInputElement;
+      const reminders = form.elements.namedItem('reminders') as HTMLInputElement;
+      const google = document.getElementById('google-login') as HTMLButtonElement;
+      const send = document.getElementById('send-code') as HTMLButtonElement;
+      const msg = document.getElementById('magic-msg')!;
+      const codeForm = document.getElementById('verify-code') as HTMLFormElement;
+      const codeInput = codeForm.elements.namedItem('code') as HTMLInputElement;
+      const confirmCode = document.getElementById('confirm-code') as HTMLButtonElement;
+      const codeMsg = document.getElementById('code-msg')!;
+      const callback = new URL('/auth/callback', location.origin);
+      callback.searchParams.set('next', next);
+
+      let codeEmail = '';
+      let busy = false;
+
+      function setBusy(value: boolean) {
+        busy = value;
+        send.disabled = value;
+        google.disabled = value;
+        confirmCode.disabled = value;
+      }
+
+      void googleAvailable().then(enabled => {
+        document.getElementById('google-option')!.hidden = !enabled;
       });
-    } else {
-      document.getElementById('me')!.hidden = false;
-      document.getElementById('who')!.textContent = `Signed in as ${data.user.email}`;
-      void supabase.from('staff').select('role').eq('user_id', data.user.id).maybeSingle().then(({ data: staff }) => {
-        if (staff) document.getElementById('editor-console')!.hidden = false;
-      });
-      const rem = document.getElementById('rem') as HTMLInputElement;
-      const { data: settings } = await supabase.rpc('my_settings');
-      rem.checked = !!settings?.reminders;
-      rem.onchange = async () => { const { error } = await supabase.rpc('set_reminder_consent', { p_granted: rem.checked, p_text_version: CONSENT_VERSION });
-        document.getElementById('rem-msg')!.textContent = error ? 'Could not save. Try again.' : rem.checked ? 'Reminders on.' : 'Reminders off. We will not email you about deadlines.'; };
-      const pf = document.getElementById('pf') as HTMLFormElement;
-      try { const p = JSON.parse(localStorage.getItem('gb.profile') ?? '{}'); for (const k of ['level', 'state_of_origin']) if (p[k]) (pf.elements.namedItem(k) as HTMLInputElement).value = p[k];
-        if (Array.isArray(p.citizenship) && p.citizenship.length) (pf.elements.namedItem('citizenship') as HTMLInputElement).value = p.citizenship.join(', '); } catch { /* ignore */ }
-      pf.onsubmit = (e) => { e.preventDefault(); const f = new FormData(pf);
+
+      google.onclick = async () => {
+        if (busy || !adult.reportValidity()) return;
+        setBusy(true);
+        msg.textContent = 'Opening Google…';
+        rememberReminderChoice(reminders.checked);
         try {
-          localStorage.setItem('gb.profile', JSON.stringify({ level: f.get('level') || undefined, state_of_origin: String(f.get('state_of_origin') || '').toUpperCase() || undefined,
-            citizenship: String(f.get('citizenship') || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) }));
-          document.getElementById('pf-msg')!.textContent = 'Saved on this device.';
-        } catch { document.getElementById('pf-msg')!.textContent = 'Your browser is blocking storage on this device, so the profile could not be saved.'; } };
-      document.getElementById('out')!.onclick = async () => { await supabase.auth.signOut(); location.href = '/'; };
-      document.getElementById('del')!.onclick = async () => {
-        if (!confirm('Delete your Grantbase account permanently?')) return;
-        const { error } = await supabase.rpc('delete_me'); if (error) { alert('Could not delete your account. Please contact privacy@grantbase.ng.'); return; }
-        await supabase.auth.signOut(); try { localStorage.removeItem('gb.profile'); } catch { /* ignore */ } location.href = '/?deleted=1'; };
+          const { error } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo: callback.href },
+          });
+          if (!error) return;
+        } catch { /* show the email alternative below */ }
+        setBusy(false);
+        msg.textContent = 'We couldn’t open Google sign-in. Try again or use email.';
+      };
+
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (busy || !form.reportValidity()) return;
+        const email = emailInput.value.trim();
+        setBusy(true);
+        msg.textContent = 'Sending…';
+        try {
+          const { error } = await supabase.auth.signInWithOtp({
+            email,
+            options: { emailRedirectTo: callback.href, data: { is_adult: 'true' } },
+          });
+          if (error) {
+            msg.textContent = error.status === 429
+              ? 'Too many requests. Wait before asking for another code.'
+              : 'We couldn’t send a code. Check the email address and try again.';
+            return;
+          }
+          rememberReminderChoice(reminders.checked);
+          codeEmail = email;
+          codeForm.reset();
+          codeMsg.textContent = '';
+          document.getElementById('code-address')!.textContent = 'We sent an email to ' + email + '. If it contains a sign-in link, you can open it instead.';
+          codeForm.hidden = false;
+          send.textContent = 'Send another code';
+          msg.textContent = 'Check your inbox for the latest sign-in email.';
+          codeInput.focus();
+        } catch {
+          msg.textContent = 'We couldn’t send a code. Check your connection and try again.';
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      codeForm.onsubmit = async event => {
+        event.preventDefault();
+        if (busy || !codeEmail || !codeForm.reportValidity()) return;
+        setBusy(true);
+        codeMsg.textContent = 'Checking your code…';
+        try {
+          const { data, error } = await supabase.auth.verifyOtp({
+            email: codeEmail, token: codeInput.value.trim(), type: 'email',
+          });
+          if (error || !data.user) {
+            codeMsg.textContent = error?.status === 429
+              ? 'Too many attempts. Wait before trying again.'
+              : 'That code didn’t work. Check the newest email or ask for another code.';
+            return;
+          }
+          const member = await memberState(data.user);
+          if (member !== 'ready') {
+            location.reload();
+            return;
+          }
+          await applyReminderChoice();
+          location.assign(next);
+        } catch {
+          codeMsg.textContent = 'We couldn’t check the code. Check your connection and try again.';
+        } finally {
+          setBusy(false);
+        }
+      };
+    } else {
+      const member = await memberState(user);
+      if (member === 'unknown') {
+        status.textContent = 'We couldn’t load your account. Refresh this page to try again.';
+      } else if (member === 'pending') {
+        loading.hidden = true;
+        document.getElementById('google-signup')!.hidden = false;
+        document.getElementById('google-who')!.textContent = 'Signed in with Google as ' + (user.email ?? 'your Google account') + '.';
+        const confirm = document.getElementById('google-confirm') as HTMLFormElement;
+        const complete = document.getElementById('complete-google') as HTMLButtonElement;
+        const cancel = document.getElementById('cancel-google') as HTMLButtonElement;
+        const msg = document.getElementById('google-msg')!;
+        async function finish(accepted: boolean) {
+          complete.disabled = cancel.disabled = true;
+          try {
+            const { data: result, error } = await supabase.rpc('finish_google_signup', { p_confirm_adult: accepted });
+            if (error || !result) {
+              msg.textContent = 'We couldn’t update your account. Try again.';
+              return;
+            }
+            if (result === 'cancelled') {
+              rememberReminderChoice(false);
+              await supabase.auth.signOut({ scope: 'local' });
+              location.assign('/account');
+              return;
+            }
+            await applyReminderChoice();
+            location.assign(next);
+          } catch {
+            msg.textContent = 'We couldn’t update your account. Check your connection and try again.';
+          } finally {
+            complete.disabled = cancel.disabled = false;
+          }
+        }
+        confirm.onsubmit = event => { event.preventDefault(); void finish(true); };
+        cancel.onclick = () => { void finish(false); };
+      } else {
+        loading.hidden = true;
+        document.getElementById('me')!.hidden = false;
+        document.getElementById('who')!.textContent = `Signed in as ${user.email}`;
+        void supabase.from('staff').select('role').eq('user_id', user.id).maybeSingle().then(({ data: staff }) => {
+          if (staff) document.getElementById('editor-console')!.hidden = false;
+        });
+        const rem = document.getElementById('rem') as HTMLInputElement;
+        const { data: settings } = await supabase.rpc('my_settings');
+        rem.checked = !!settings?.reminders;
+        rem.onchange = async () => { const { error } = await supabase.rpc('set_reminder_consent', { p_granted: rem.checked, p_text_version: consentVersion });
+          document.getElementById('rem-msg')!.textContent = error ? 'Could not save. Try again.' : rem.checked ? 'Reminders on.' : 'Reminders off. We will not email you about deadlines.'; };
+        const pf = document.getElementById('pf') as HTMLFormElement;
+        try { const p = JSON.parse(localStorage.getItem('gb.profile') ?? '{}'); for (const k of ['level', 'state_of_origin']) if (p[k]) (pf.elements.namedItem(k) as HTMLInputElement).value = p[k];
+          if (Array.isArray(p.citizenship) && p.citizenship.length) (pf.elements.namedItem('citizenship') as HTMLInputElement).value = p.citizenship.join(', '); } catch { /* ignore */ }
+        pf.onsubmit = (e) => { e.preventDefault(); const f = new FormData(pf);
+          try {
+            localStorage.setItem('gb.profile', JSON.stringify({ level: f.get('level') || undefined, state_of_origin: String(f.get('state_of_origin') || '').toUpperCase() || undefined,
+              citizenship: String(f.get('citizenship') || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) }));
+            document.getElementById('pf-msg')!.textContent = 'Saved on this device.';
+          } catch { document.getElementById('pf-msg')!.textContent = 'Your browser is blocking storage on this device, so the profile could not be saved.'; } };
+        document.getElementById('out')!.onclick = async () => { await supabase.auth.signOut(); location.href = '/'; };
+        document.getElementById('del')!.onclick = async () => {
+          if (!confirm('Delete your Grantbase account permanently?')) return;
+          const { error } = await supabase.rpc('delete_me'); if (error) { alert('Could not delete your account. Please contact privacy@grantbase.ng.'); return; }
+          await supabase.auth.signOut(); try { localStorage.removeItem('gb.profile'); } catch { /* ignore */ } location.href = '/?deleted=1'; };
+      }
     }
   </script>
 </Base>
 <style>
   .acct-form { max-width: 40rem; }
+  .acct-form + .acct-form { margin-top: var(--space-4); }
+  .auth-options { margin-block: var(--space-4); }
   .acct-grid { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); max-width: 48rem; }
   .acct-grid h2 { font-size: var(--text-lg); }
   .danger-zone { margin-top: var(--space-4); }

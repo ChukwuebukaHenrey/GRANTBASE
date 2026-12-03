@@ -1,14 +1,16 @@
 <!-- Paste into Supabase Dashboard → Authentication → Email Templates → "Magic Link" (and "Confirm signup").
      Subject: Your Grantbase sign-in link
-     Uses token_hash so the link works in any browser; /auth/callback asks for one tap before using it.
+     Includes a code to enter on /account and an optional one-tap link.
      Visual values are SLOTs (docs/11-visual-handoff.md); keep the structure. -->
 <!doctype html><html lang="en"><body style="margin:0;background:#F4F5F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1A1A1A">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:8px">
 <tr><td style="padding:24px;font-size:16px;line-height:1.5">
 <h1 style="font-size:20px;margin:0 0 12px">Sign in to Grantbase</h1>
-<p>Tap the button to sign in. The link works once and expires in 1 hour.</p>
-<p style="margin:24px 0"><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next=/saved"
+<p>Enter this code on Grantbase to finish signing in.</p>
+<p style="font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.15em">{{ .Token }}</p>
+<p>You can also use the button below. Each email works once.</p>
+<p style="margin:24px 0"><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=email&amp;next=/saved"
   style="display:inline-block;background:#1F4E79;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">Sign in</a></p>
 <p style="color:#5C5C5C;font-size:14px">If you didn't ask to sign in, ignore this email. Your account is safe; nobody can sign in without this link.</p>
 <p style="color:#5C5C5C;font-size:13px;margin-top:24px"><strong>Grantbase never charges you</strong> to find or apply for an opportunity, and we never ask for your BVN or bank details.</p>
