@@ -86,14 +86,14 @@ test.describe('S7 /account signed out', () => {
     let body: any;
     await page.route(/auth\/v1\/otp/, (r) => { body = r.request().postDataJSON(); r.fulfill({ json: {} }); });
     await page.getByLabel('Email address').fill('a@example.org');
-    await page.getByLabel('I am 18 or older').check();
+    await page.locator('#magic').getByLabel('I am 18 or older').check();
     await page.getByRole('button', { name: 'Email me a code' }).click();
     await expect(page.locator('#magic-msg')).toHaveText('Check your inbox for the latest sign-in email.');
     expect(body.email).toBe('a@example.org');
     expect(JSON.stringify(body)).toContain('is_adult');
     await page.unroute(/auth\/v1\/otp/);
     await page.route(/auth\/v1\/otp/, (r) => r.fulfill({ status: 500, json: { msg: 'x' } }));
-    await page.getByRole('button', { name: 'Email me a code' }).click();
+    await page.getByRole('button', { name: 'Send another code' }).click();
     await expect(page.locator('#magic-msg')).toHaveText('We couldn’t send a code. Check the email address and try again.');
   });
 
@@ -101,7 +101,7 @@ test.describe('S7 /account signed out', () => {
   test('a six-digit email code verifies and returns to the requested page', async ({ page }) => {
     await page.goto('/account?next=/saved');
     await page.getByLabel('Email address').fill('tester@example.org');
-    await page.getByLabel('I am 18 or older').check();
+    await page.locator('#magic').getByLabel('I am 18 or older').check();
     await page.getByRole('button', { name: 'Email me a code' }).click();
     await expect(page.locator('#code-address')).toContainText('tester@example.org');
     let verification: unknown;
@@ -129,7 +129,7 @@ test.describe('S7 /account signed out', () => {
     const google = page.getByRole('button', { name: 'Continue with Google' });
     await google.click();
     expect(authorization).toBeUndefined();
-    await page.getByLabel('I am 18 or older').check();
+    await page.locator('#magic').getByLabel('I am 18 or older').check();
     await google.click();
     await expect(page.locator('body')).toHaveText('Google login requested');
     expect(authorization?.searchParams.get('provider')).toBe('google');
@@ -218,6 +218,22 @@ test.describe('S8 /auth/callback', () => {
     await expect(page.locator('#msg')).toHaveText('You are signed out. Back to sign in.');
     expect(loggedOut).toBeGreaterThan(0);
     await expect(page.getByRole('link', { name: 'Continue' })).toBeHidden();
+  });
+
+  test('OAuth code is exchanged once after the user taps Sign me in', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sb-fixture-test-auth-token-code-verifier', JSON.stringify('fixture-google-verifier')));
+    let exchanges = 0;
+    await page.route(/auth\/v1\/token\?grant_type=pkce/, route => {
+      exchanges++;
+      expect(route.request().postDataJSON()).toMatchObject({ auth_code: 'fixture-oauth-code', code_verifier: 'fixture-google-verifier' });
+      return route.fulfill({ json: SESSION });
+    });
+    await page.goto('/auth/callback?code=fixture-oauth-code&next=/admin');
+    await expect(page.getByRole('button', { name: 'Sign me in' })).toBeVisible();
+    expect(exchanges).toBe(0);
+    await page.getByRole('button', { name: 'Sign me in' }).click();
+    await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/admin');
+    expect(exchanges).toBe(1);
   });
 
   test('no token: "This link is missing the sign-in code. Back to sign in."', async ({ page }) => {
