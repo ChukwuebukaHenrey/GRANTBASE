@@ -189,7 +189,7 @@ H1 "Check before you continue". Body: "We couldn't confirm this opportunity's st
 |---|---|
 | Static default (no JavaScript) | The signed-out state below. |
 | Loading | "Loading your saved opportunities…" |
-| Signed out | "Sign in to see what you saved and get deadline reminders." [Sign in with email] |
+| Signed out | "Sign in to see what you saved and get deadline reminders." [Sign in] |
 | Empty | "You haven't saved anything yet. Tap **Save and remind me** on any listing." [Browse opportunities] |
 | Error | "We could not load your saved list. Check your connection and refresh." |
 | Item removed by editors | "{n} saved item(s) were removed from Grantbase. We emailed you about each one." |
@@ -200,8 +200,7 @@ H1 "Check before you continue". Body: "We couldn't confirm this opportunity's st
 
 No JavaScript — H1 "Sign in or create an account". "Signing in needs JavaScript turned on in your browser. You can still [browse opportunities] and [get the weekly digest] without an account."
 
-Signed out — H1 "Sign in or create an account". "We'll email you a sign-in link. No password needed." Fields: Email address · ☐ "I am 18 or older" (required) · helper "Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one." · ☑ "Email me deadline reminders for opportunities I save (7 and 2 days before)" · "By continuing you agree to the terms and confirm you have read the privacy notice." · [Email me a sign-in link].
-Success: "Check your email for a sign-in link. It works once and expires in 1 hour." Error: "We could not send the link. Check the address and try again in a minute."
+Signed out — H1 "Sign in or create an account". The form asks for the 18+ confirmation and optional deadline reminders. It shows [Continue with Google] when the provider is enabled, and an email address field with [Email me a code]. After sending, [Verify code] checks the six digits in the same page. A first-time Google user sees "Finish creating your account" before accessing member features.
 
 Signed in — "Signed in as {email}". Cards:
 1. **Deadline reminders** toggle: "Email me 7 days and 2 days before a saved opportunity closes" → "Reminders on." / "Reminders off. We will not email you about deadlines."

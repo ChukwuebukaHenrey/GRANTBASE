@@ -1,5 +1,5 @@
 ---
-// S8 Magic-link landing. Uses token_hash + verifyOtp (works when the link opens in a different browser, e.g. the
+// S8 Auth callback. Email links use token_hash + verifyOtp (works in a different browser, e.g. the
 // Gmail app's in-app browser) and asks for one tap first, so email link scanners can't consume the one-time token.
 // SEC-05 / GB-F-019: `next` must be a same-origin path (safeNextPath). Login-CSRF mitigation: after verifying, the page
 // shows which address is now signed in and waits for "Continue", with "This isn't me" signing straight out again, so a
@@ -18,7 +18,9 @@ import Base from '../../layouts/Base.astro';
   </p>
   <noscript><p>Signing in needs JavaScript turned on in your browser.</p></noscript>
   <script>
+    import type { User } from '@supabase/supabase-js';
     import { supabase } from '../../lib/supabase';
+    import { applyReminderChoice, memberState, rememberReminderChoice } from '../../lib/auth-flow';
     import { safeNextPath } from '../../../../../packages/catalogue/src/web.ts';
     const params = new URLSearchParams(location.search);
     const fragment = new URLSearchParams(location.hash.slice(1));
@@ -36,14 +38,17 @@ import Base from '../../layouts/Base.astro';
       signIn.hidden = true;
       const link = document.createElement('a');
       link.href = retry;
-      link.textContent = 'Request a new sign-in link';
+      link.textContent = 'Back to sign in';
       msg.replaceChildren(message + ' ', link, '.');
     }
 
-    function showSession(email?: string) {
-      msg.textContent = email ? 'You are signed in as ' + email + '.' : 'You are signed in.';
+    async function showSession(user: User, applyConsent = false) {
       signIn.hidden = true;
-      continueLink.href = next;
+      const member = await memberState(user);
+      if (applyConsent && member === 'ready') await applyReminderChoice();
+      msg.textContent = user.email ? 'You are signed in as ' + user.email + '.' : 'You are signed in.';
+      continueLink.href = member === 'ready' ? next : retry;
+      continueLink.textContent = member === 'ready' ? 'Continue' : 'Finish setting up your account';
       continueLink.hidden = false;
       signOut.hidden = false;
       continueLink.focus();
@@ -52,7 +57,7 @@ import Base from '../../layouts/Base.astro';
     async function useExistingSession(message: string) {
       showRetry(message);
       const { data } = await supabase.auth.getUser();
-      if (data.user) showSession(data.user.email);
+      if (data.user) await showSession(data.user);
     }
 
     if (errorCode || params.has('error') || fragment.has('error')) {
@@ -68,19 +73,15 @@ import Base from '../../layouts/Base.astro';
         const { data, error } = tokenHash
           ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
           : await supabase.auth.exchangeCodeForSession(code!);
-        if (error) {
-          await useExistingSession('This sign-in link could not be used. Open the newest email in the browser where you requested it.');
+        if (error || !data.user) {
+          await useExistingSession(error?.code === 'otp_expired'
+            ? 'This sign-in link has expired or was already used.'
+            : 'This sign-in couldn’t be completed. Try signing in again in the same browser.');
           return;
         }
 
         history.replaceState(null, '', location.pathname);
-        try {
-          if (localStorage.getItem('gb.pending_reminders') === '1') {
-            await supabase.rpc('set_reminder_consent', { p_granted: true, p_text_version: '2026-12-v1' });
-          }
-          localStorage.removeItem('gb.pending_reminders');
-        } catch { /* storage blocked */ }
-        showSession(data.user?.email ?? data.session?.user.email);
+        await showSession(data.user, true);
       };
     }
 
@@ -90,6 +91,7 @@ import Base from '../../layouts/Base.astro';
         msg.textContent = 'We couldn’t sign you out. Try again.';
         return;
       }
+      rememberReminderChoice(false);
       continueLink.hidden = true;
       signOut.hidden = true;
       showRetry('You are signed out.');

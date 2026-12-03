@@ -16,7 +16,7 @@ This notice explains what personal data Grantbase collects, why, how long we kee
 
 | Data | When | Why (purpose) | Lawful basis |
 |---|---|---|---|
-| Email address, sign-in records | You create an account | To let you sign in and keep your saved list | Contract (providing the service you asked for) |
+| Email address, sign-in records and basic account information if you choose Google | You create an account with email or Google | To let you sign in and keep your saved list | Contract (providing the service you asked for) |
 | Your 18+ declaration | You create an account | Accounts are only for adults | Legal obligation / contract |
 | Saved opportunities and reminder settings | You save something | To show your list and send reminders | Contract |
 | Reminder consent (yes/no, date, wording version) | You turn reminders on or off | To send reminders only if you agreed, and prove it | Consent |
