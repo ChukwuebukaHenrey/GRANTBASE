@@ -20,27 +20,80 @@ import Base from '../../layouts/Base.astro';
   <script>
     import { supabase } from '../../lib/supabase';
     import { safeNextPath } from '../../../../../packages/catalogue/src/web.ts';
-    const q = new URLSearchParams(location.search);
-    const next = safeNextPath(q.get('next'), '/saved');   // never an open redirect
-    const msg = document.getElementById('msg')!; const btn = document.getElementById('go') as HTMLButtonElement;
-    const cont = document.getElementById('continue') as HTMLAnchorElement; const notme = document.getElementById('notme') as HTMLButtonElement;
-    const tokenHash = q.get('token_hash'), code = q.get('code');
-    const fail = (text: string, href: string, link: string) => { msg.textContent = text + ' '; msg.append(Object.assign(document.createElement('a'), { href, textContent: link }), '.'); btn.hidden = true; };
-    if (!tokenHash && !code) fail('This sign-in link is incomplete.', '/account', 'Get a new link');
-    btn.onclick = async () => {
-      btn.disabled = true; msg.textContent = 'Signing you in…';
-      const { data, error } = tokenHash ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
-                                        : await supabase.auth.exchangeCodeForSession(code!);
-      if (error) { fail('That link has expired or was already used.', '/account', 'Get a new sign-in link'); return; }
-      try {
-        if (localStorage.getItem('gb.pending_reminders') === '1') await supabase.rpc('set_reminder_consent', { p_granted: true, p_text_version: '2026-12-v1' });
-        localStorage.removeItem('gb.pending_reminders');
-      } catch { /* storage blocked */ }
-      const email = data.user?.email ?? data.session?.user?.email ?? '';
-      msg.textContent = email ? `You are signed in as ${email}.` : 'You are signed in.';
-      btn.hidden = true; cont.href = next; cont.hidden = false; notme.hidden = false; cont.focus();
+    const params = new URLSearchParams(location.search);
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const next = safeNextPath(params.get('next'), '/saved');
+    const retry = next === '/saved' ? '/account' : '/account?next=' + encodeURIComponent(next);
+    const msg = document.getElementById('msg')!;
+    const signIn = document.getElementById('go') as HTMLButtonElement;
+    const continueLink = document.getElementById('continue') as HTMLAnchorElement;
+    const signOut = document.getElementById('notme') as HTMLButtonElement;
+    const tokenHash = params.get('token_hash');
+    const code = params.get('code');
+    const errorCode = params.get('error_code') ?? fragment.get('error_code');
+
+    function showRetry(message: string) {
+      signIn.hidden = true;
+      const link = document.createElement('a');
+      link.href = retry;
+      link.textContent = 'Request a new sign-in link';
+      msg.replaceChildren(message + ' ', link, '.');
+    }
+
+    function showSession(email?: string) {
+      msg.textContent = email ? 'You are signed in as ' + email + '.' : 'You are signed in.';
+      signIn.hidden = true;
+      continueLink.href = next;
+      continueLink.hidden = false;
+      signOut.hidden = false;
+      continueLink.focus();
+    }
+
+    async function useExistingSession(message: string) {
+      showRetry(message);
+      const { data } = await supabase.auth.getUser();
+      if (data.user) showSession(data.user.email);
+    }
+
+    if (errorCode || params.has('error') || fragment.has('error')) {
+      void useExistingSession(errorCode === 'otp_expired'
+        ? 'This sign-in link has expired or was already used.'
+        : 'We couldn’t sign you in with this link.');
+    } else if (!tokenHash && !code) {
+      void useExistingSession('This link is missing the sign-in code.');
+    } else {
+      signIn.onclick = async () => {
+        signIn.disabled = true;
+        msg.textContent = 'Signing you in…';
+        const { data, error } = tokenHash
+          ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'email' })
+          : await supabase.auth.exchangeCodeForSession(code!);
+        if (error) {
+          await useExistingSession('This sign-in link could not be used. Open the newest email in the browser where you requested it.');
+          return;
+        }
+
+        history.replaceState(null, '', location.pathname);
+        try {
+          if (localStorage.getItem('gb.pending_reminders') === '1') {
+            await supabase.rpc('set_reminder_consent', { p_granted: true, p_text_version: '2026-12-v1' });
+          }
+          localStorage.removeItem('gb.pending_reminders');
+        } catch { /* storage blocked */ }
+        showSession(data.user?.email ?? data.session?.user.email);
+      };
+    }
+
+    signOut.onclick = async () => {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        msg.textContent = 'We couldn’t sign you out. Try again.';
+        return;
+      }
+      continueLink.hidden = true;
+      signOut.hidden = true;
+      showRetry('You are signed out.');
     };
-    notme.onclick = async () => { await supabase.auth.signOut(); msg.textContent = 'Signed out. Nothing was saved to that account.'; cont.hidden = true; notme.hidden = true; };
   </script>
 </Base>
 <style>.actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }</style>

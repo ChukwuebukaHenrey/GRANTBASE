@@ -9,12 +9,12 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
 <Base title="Your account" noindex current="account">
   <div id="nojs" class="page-head">
     <h1>Sign in or create an account</h1>
-    <p>Signing in needs JavaScript turned on in your browser. You can still <a href="/discover">browse opportunities</a> and <a href="/subscribe">get the weekly digest</a> without an account.</p>
+    <p id="account-status" role="status">Signing in needs JavaScript turned on in your browser. You can still <a href="/discover">browse opportunities</a> and <a href="/subscribe">get the weekly digest</a> without an account.</p>
   </div>
   <section id="signin" hidden>
     <div class="page-head">
       <h1>Sign in or create an account</h1>
-      <p class="lead">We'll email you a sign-in link. No password needed.</p>
+      <p class="lead">Use your email to save opportunities and manage optional deadline reminders. We'll send you a sign-in link.</p>
     </div>
     <form id="magic" class="panel acct-form" novalidate>
       <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
@@ -30,6 +30,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     <div class="page-head">
       <h1>Your account</h1>
       <p id="who" class="muted"></p>
+      <p><a href="/saved">Saved opportunities</a> <a class="btn secondary" id="editor-console" href="/admin" hidden>Editor console</a></p>
     </div>
     <div class="acct-grid">
       <section id="reminders" class="card">
@@ -62,9 +63,10 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     import { supabase } from '../lib/supabase';
     import { safeNextPath } from '../../../../packages/catalogue/src/web.ts';
     const CONSENT_VERSION = '2026-12-v1';
-    document.getElementById('nojs')!.hidden = true;
+    document.getElementById('account-status')!.textContent = 'Checking whether you’re signed in…';
     const next = safeNextPath(new URLSearchParams(location.search).get('next'), '/saved');
     const { data } = await supabase.auth.getUser();
+    document.getElementById('nojs')!.hidden = true;
     if (!data.user) {
       document.getElementById('signin')!.hidden = false;
       document.getElementById('magic')!.addEventListener('submit', async (e) => {
@@ -81,6 +83,9 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     } else {
       document.getElementById('me')!.hidden = false;
       document.getElementById('who')!.textContent = `Signed in as ${data.user.email}`;
+      void supabase.from('staff').select('role').eq('user_id', data.user.id).maybeSingle().then(({ data: staff }) => {
+        if (staff) document.getElementById('editor-console')!.hidden = false;
+      });
       const rem = document.getElementById('rem') as HTMLInputElement;
       const { data: settings } = await supabase.rpc('my_settings');
       rem.checked = !!settings?.reminders;
