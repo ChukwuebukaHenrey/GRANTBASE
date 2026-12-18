@@ -86,36 +86,58 @@ test.describe('S7 /account signed out', () => {
     let body: any;
     await page.route(/auth\/v1\/otp/, (r) => { body = r.request().postDataJSON(); r.fulfill({ json: {} }); });
     await page.getByLabel('Email address').fill('a@example.org');
-    await page.getByLabel('I am 18 or older').check();
+    await page.locator('#magic').getByLabel('I am 18 or older').check();
     await page.getByRole('button', { name: 'Email me a code' }).click();
     await expect(page.locator('#magic-msg')).toHaveText('Check your inbox for the latest sign-in email.');
     expect(body.email).toBe('a@example.org');
     expect(JSON.stringify(body)).toContain('is_adult');
     await page.unroute(/auth\/v1\/otp/);
     await page.route(/auth\/v1\/otp/, (r) => r.fulfill({ status: 500, json: { msg: 'x' } }));
-    await page.getByRole('button', { name: 'Email me a code' }).click();
+    await page.getByRole('button', { name: 'Send another code' }).click();
     await expect(page.locator('#magic-msg')).toHaveText('We couldn’t send a code. Check the email address and try again.');
   });
 
-
-  test('a six-digit email code verifies and returns to the requested page', async ({ page }) => {
-    await page.goto('/account?next=/saved');
-    await page.getByLabel('Email address').fill('tester@example.org');
-    await page.getByLabel('I am 18 or older').check();
-    await page.getByRole('button', { name: 'Email me a code' }).click();
-    await expect(page.locator('#code-address')).toContainText('tester@example.org');
-    let verification: unknown;
-    await page.route(/auth\/v1\/verify/, route => {
-      verification = route.request().postDataJSON();
-      return route.fulfill({ json: {
-        access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 3600,
-        user: { id: 'u1', email: 'tester@example.org', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
-      } });
+  test.describe('email code verification', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.goto('/account?next=/saved');
+      await page.getByLabel('Email address').fill('tester@example.org');
+      await page.locator('#magic').getByLabel('I am 18 or older').check();
+      await page.getByRole('button', { name: 'Email me a code' }).click();
+      await expect(page.locator('#code-address')).toContainText('tester@example.org');
     });
-    await page.getByLabel('Six-digit code').fill('012345');
-    await page.getByRole('button', { name: 'Verify code' }).click();
-    await expect(page).toHaveURL(/\/saved\/?$/);
-    expect(verification).toMatchObject({ email: 'tester@example.org', token: '012345', type: 'email' });
+
+    for (const token of ['012345', '00123456']) {
+      test(`verifies a code with ${token.length} digits and returns to the requested page`, async ({ page }) => {
+        let verification: unknown;
+        await page.route(/auth\/v1\/verify/, route => {
+          verification = route.request().postDataJSON();
+          return route.fulfill({ json: {
+            access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 3600,
+            user: { id: 'u1', email: 'tester@example.org', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
+          } });
+        });
+        await page.getByLabel('Sign-in code (6 or 8 digits)').fill(token);
+        await page.getByRole('button', { name: 'Verify code' }).click();
+        await expect(page).toHaveURL(/\/saved\/?$/);
+        expect(verification).toMatchObject({ email: 'tester@example.org', token, type: 'email' });
+      });
+    }
+
+    test('blocks invalid codes before contacting Supabase', async ({ page }) => {
+      const requests: string[] = [];
+      page.on('request', request => {
+        if (request.url().includes('/auth/v1/verify')) requests.push(request.url());
+      });
+      const input = page.getByLabel('Sign-in code (6 or 8 digits)');
+      for (const invalid of ['', '12345', '1234567', '123456789', '12a456', '123 4567']) {
+        await input.fill(invalid);
+        await page.getByRole('button', { name: 'Verify code' }).click();
+        await expect(input).toHaveValue(invalid);
+        await expect(input).toBeFocused();
+        expect(await input.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(false);
+      }
+      expect(requests).toHaveLength(0);
+    });
   });
 
   test('Google appears when enabled and sends a PKCE request after the age checkbox', async ({ page }) => {
@@ -129,7 +151,7 @@ test.describe('S7 /account signed out', () => {
     const google = page.getByRole('button', { name: 'Continue with Google' });
     await google.click();
     expect(authorization).toBeUndefined();
-    await page.getByLabel('I am 18 or older').check();
+    await page.locator('#magic').getByLabel('I am 18 or older').check();
     await google.click();
     await expect(page.locator('body')).toHaveText('Google login requested');
     expect(authorization?.searchParams.get('provider')).toBe('google');
@@ -218,6 +240,22 @@ test.describe('S8 /auth/callback', () => {
     await expect(page.locator('#msg')).toHaveText('You are signed out. Back to sign in.');
     expect(loggedOut).toBeGreaterThan(0);
     await expect(page.getByRole('link', { name: 'Continue' })).toBeHidden();
+  });
+
+  test('OAuth code is exchanged once after the user taps Sign me in', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sb-fixture-test-auth-token-code-verifier', JSON.stringify('fixture-google-verifier')));
+    let exchanges = 0;
+    await page.route(/auth\/v1\/token\?grant_type=pkce/, route => {
+      exchanges++;
+      expect(route.request().postDataJSON()).toMatchObject({ auth_code: 'fixture-oauth-code', code_verifier: 'fixture-google-verifier' });
+      return route.fulfill({ json: SESSION });
+    });
+    await page.goto('/auth/callback?code=fixture-oauth-code&next=/admin');
+    await expect(page.getByRole('button', { name: 'Sign me in' })).toBeVisible();
+    expect(exchanges).toBe(0);
+    await page.getByRole('button', { name: 'Sign me in' }).click();
+    await expect(page.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/admin');
+    expect(exchanges).toBe(1);
   });
 
   test('no token: "This link is missing the sign-in code. Back to sign in."', async ({ page }) => {

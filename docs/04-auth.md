@@ -1,6 +1,6 @@
 # 04 · Accounts and sign-in
 
-Grantbase offers Google sign-in where it is enabled in Supabase and a six-digit code by email. People can browse and check eligibility without signing in.
+Grantbase offers Google sign-in where it is enabled in Supabase and a six- or eight-digit code by email. People can browse and check eligibility without signing in.
 
 ## Sign-in flows
 
@@ -16,7 +16,7 @@ The static site uses Supabase sessions persisted in the browser with PKCE. The c
 1. Set the Supabase Site URL to `https://grantbase-staging.pages.dev` and allow the same origin's `/auth/callback` path. For OAuth the callback includes a `next` query parameter.
 2. Create a Google **Web application** OAuth client. Its authorized redirect URI is `https://gucafmihsysrqftdeico.supabase.co/auth/v1/callback`. If using Google's Testing mode, add the permitted addresses as test users.
 3. In Supabase **Authentication → Providers → Google**, enable Google and enter the client ID and secret. The account page reads the public provider settings and shows the Google button once it is enabled.
-4. Configure the staging SMTP account and install [the sign-in email](../emails/supabase-magic-link.html) in **Magic Link** and **Confirm signup**. The body includes `{{ .Token }}` and a compatibility link. Keep Supabase's six-digit email OTP length. Keep credentials in their providers' settings.
+4. Configure the staging SMTP account and install [the sign-in email](../emails/supabase-magic-link.html) in **Magic Link** and **Confirm signup**. The body includes `{{ .Token }}` and a compatibility link. Set Supabase’s email OTP length to 6 or 8. The form accepts either length and Supabase verifies the issued code. Keep credentials in their providers' settings.
 5. Apply database migrations through `0011_google_signup.sql` before deployment. Leave anonymous sign-ins disabled.
 
 ## What each role can do

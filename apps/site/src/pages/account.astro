@@ -32,7 +32,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     <form id="verify-code" class="panel acct-form" hidden>
       <h2>Enter your sign-in code</h2>
       <p id="code-address"></p>
-      <label class="field"><span>Six-digit code</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required /></label>
+      <label class="field"><span>Sign-in code (6 or 8 digits)</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}([0-9]{2})?" title="Enter 6 or 8 digits" required /></label>
       <button class="btn cta" id="confirm-code" type="submit">Verify code</button>
       <p id="code-msg" class="form-msg" role="status"></p>
     </form>

@@ -200,7 +200,7 @@ H1 "Check before you continue". Body: "We couldn't confirm this opportunity's st
 
 No JavaScript — H1 "Sign in or create an account". "Signing in needs JavaScript turned on in your browser. You can still [browse opportunities] and [get the weekly digest] without an account."
 
-Signed out — H1 "Sign in or create an account". The form asks for the 18+ confirmation and optional deadline reminders. It shows [Continue with Google] when the provider is enabled, and an email address field with [Email me a code]. After sending, [Verify code] checks the six digits in the same page. A first-time Google user sees "Finish creating your account" before accessing member features.
+Signed out — H1 "Sign in or create an account". The form asks for the 18+ confirmation and optional deadline reminders. It shows [Continue with Google] when the provider is enabled, and an email address field with [Email me a code]. After sending, [Verify code] checks the six- or eight-digit code on the same page. A first-time Google user sees "Finish creating your account" before accessing member features.
 
 Signed in — "Signed in as {email}". Cards:
 1. **Deadline reminders** toggle: "Email me 7 days and 2 days before a saved opportunity closes" → "Reminders on." / "Reminders off. We will not email you about deadlines."
