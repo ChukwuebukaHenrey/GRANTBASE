@@ -1,5 +1,5 @@
 // Build-time and post-deploy scripts. Pure logic is exported and tested (scripts/test); I/O is injected.
-import type { PublicDoc } from '../packages/catalogue/src/index.ts';
+import { freeToApply, type PublicDoc } from '../packages/catalogue/src/index.ts';
 import { sha256Hex } from '../packages/platform/src/index.ts';
 
 export interface Rpc { (fn: string, args: Record<string, unknown>): Promise<unknown> }
@@ -127,7 +127,7 @@ const iso = (v: unknown) => { const t = typeof v === 'string' ? Date.parse(v) : 
 
 export function approvedFacts(doc: Record<string, unknown>, version: number): Facts {
   return { version, name: (doc.programme_name as string) ?? null, deadline: iso(doc.deadline_at),
-    official_url: doc.org_name ? ((doc.official_url as string) ?? null) : null, free: doc.fee_required === undefined ? null : !doc.fee_required };
+    official_url: doc.org_name ? ((doc.official_url as string) ?? null) : null, free: freeToApply(doc) };
 }
 export function liveFacts(html: string): Facts {
   const meta = readVersionMeta(html);

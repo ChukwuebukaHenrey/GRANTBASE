@@ -106,6 +106,13 @@ export interface PublicDoc {
   official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed' | 'archived'; recurring?: string | null;
   version_id: number; eligibility?: { rule: unknown; verified: boolean; source_conflict: boolean; version: number } | null;
 }
+// When staff have recorded a caveat instead of confirming the cost, avoid
+// promising free entry in the search filters, metadata and listing.
+export function freeToApply(d: { fee_required?: unknown; fee_note?: unknown }): boolean | null {
+  if (d.fee_required === true) return false;
+  return d.fee_required === false && !d.fee_note ? true : null;
+}
+
 export interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
   closing?: 'week' | 'month'; noFee?: boolean; includeClosed?: boolean; sort?: 'deadline' | 'recent' }
 
@@ -138,7 +145,7 @@ export function compareListings(sort: BrowseQuery['sort'], a: { deadline: string
 
 /** Filter + sort used by /discover. Closed items are hidden unless asked for; rolling items sort after dated ones. */
 export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
-  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: d.deadline_at, fee: d.fee_required });
+  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: d.deadline_at, fee: freeToApply(d) !== true });
   const key = (d: PublicDoc) => ({ deadline: d.deadline_at, version: d.version_id, name: d.programme_name });
   return docs.filter((d) => (q.includeClosed || d.status === 'published') && matchesFilters(facts(d), q, nowIso))
     .sort((a, b) => compareListings(q.sort, key(a), key(b)));

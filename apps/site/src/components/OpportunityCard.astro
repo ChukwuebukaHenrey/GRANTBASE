@@ -1,7 +1,7 @@
 ---
 // Opportunity card (docs/05 Card; design: 18px radius, 9px gap). Renders only; every rule comes from packages/catalogue.
 // The title link covers the whole card; there is no second interactive control inside it.
-import { countdownLabel, countdownTone, formatDeadline } from '../../../../packages/catalogue/src/index.ts';
+import { freeToApply, countdownLabel, countdownTone, formatDeadline } from '../../../../packages/catalogue/src/index.ts';
 import { levelsText, statesText, fundingText, shortDate, disciplineLabel, levelLabel, stateLabel } from '../../../../packages/catalogue/src/display.ts';
 import { TYPE_LABEL, type PublicDoc } from '../lib/data';
 interface Props { doc: PublicDoc; now: string; sponsored?: boolean; heading?: 'h2' | 'h3' }
@@ -17,7 +17,7 @@ const search = [doc.programme_name, doc.org_name, doc.summary, doc.label, doc.be
   .filter(Boolean).join(' ').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
 ---
 <article class:list={['card', 'opp', { sponsored }]} data-cycle={doc.cycle_id} data-type={doc.type} data-disciplines={doc.disciplines.join(' ')}
-  data-levels={doc.levels.join(' ')} data-states={doc.eligible_states.join(' ')} data-deadline={doc.deadline_at ?? ''} data-fee={String(doc.fee_required)}
+  data-levels={doc.levels.join(' ')} data-states={doc.eligible_states.join(' ')} data-deadline={doc.deadline_at ?? ''} data-fee={String(freeToApply(doc) !== true)}
   data-version={String(doc.version_id)} data-slug={doc.programme_slug} data-search={search} data-sponsored={sponsored ? 'true' : undefined}>
   {sponsored && <p class="sponsored-label">Sponsored</p>}
   <p class="badges"><span class="badge type">{TYPE_LABEL[doc.type] ?? doc.type}</span>

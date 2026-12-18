@@ -1,7 +1,7 @@
 // Display rules for public pages: what the site may say about a listing, and which listings it may feature.
 // Pure functions; no I/O. Pages only render what these return (docs/05-screens.md). Tested in test/display.test.ts.
 // Principle (I3, ADR-31): never turn "not recorded" into a fact. Empty means "not specified", not "open to all".
-import { browse, formatDeadline, type PublicDoc } from './index.ts';
+import { freeToApply, browse, formatDeadline, type PublicDoc } from './index.ts';
 
 export const LEVEL_LABEL: Record<string, string> = {
   secondary: 'Secondary school', pre_university: 'Awaiting university admission', '100L': '100 level', '200L': '200 level',
@@ -105,7 +105,8 @@ export function listingJsonLd(d: PublicDoc, pageUrl: string): Record<string, unk
   if (d.org_name) ld.organizer = { '@type': 'Organization', name: d.org_name, url: d.official_url };
   const mode = MODE[d.participation_mode ?? ''];
   if (mode) ld.eventAttendanceMode = mode;
-  ld.isAccessibleForFree = !d.fee_required;
+  const free = freeToApply(d);
+  if (free !== null) ld.isAccessibleForFree = free;
   if (d.status !== 'published') ld.eventStatus = 'https://schema.org/EventScheduled';
   return ld;
 }

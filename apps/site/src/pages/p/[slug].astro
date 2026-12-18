@@ -62,7 +62,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
           <dt>Who can apply</dt>
           <dd>Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
           <dt>Cost to apply</dt>
-          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : 'Free to apply'}</dd>
+          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || 'Free to apply')}</dd>
           <dt>Last checked</dt>
           <dd>{d.last_checked_at ? `${shortDate(d.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</dd>
         </dl>
