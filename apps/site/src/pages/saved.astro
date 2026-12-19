@@ -55,7 +55,9 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   </section>
   </div>
   <script>
-    import { shortlist } from '../lib/shortlist';
+    import { watchListings } from '../scripts/deadline-updates';
+    import { watchViewer } from '../lib/viewer';
+    import { shortlist, type SavedItem } from '../lib/shortlist';
     import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { supabase } from '../lib/supabase';
     import { randomToken } from '../../../../packages/platform/src/index.ts';
@@ -76,10 +78,11 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
     const summary = document.getElementById('filter-summary')!;
     const noResults = document.getElementById('no-results')!;
     const reset = document.getElementById('reset-filter')!;
-    const stages = new Map<string, string>();
+    const bookmarks = new Map<string, SavedItem>();
     let docs: PublicDoc[] = [];
     let active = 'all';
     let deleting = false;
+    let updateAfterDelete = false;
     let viewer: string | undefined;
     function clearFeed() {
       output.textContent = feedback.textContent = '';
@@ -163,7 +166,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           item.dataset.type = d.type;
           const body = document.createElement('div');
           const label = document.createElement('span');
-          const stage = stages.get(d.cycle_id) ?? 'considering';
+          const { stage, created } = bookmarks.get(d.cycle_id)!;
           const progress = stage === 'preparing' ? 'Preparing' : stage === 'submitted' ? 'Submitted' : '';
           label.textContent = (TYPE_LABEL[d.type] ?? d.type) + (progress ? ' · ' + progress : '');
           const link = document.createElement('a');
@@ -192,9 +195,10 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
             remove.textContent = 'Removing…';
             try {
               // A tracker edit in another tab must not be deleted without the appropriate warning.
+              if (!created) throw new Error('Missing save timestamp');
               const { data, error } = await supabase.from('save').delete()
                 .eq('member_id', viewer)
-                .eq('cycle_id', d.cycle_id).eq('application_stage', stage).select('cycle_id');
+                .eq('cycle_id', d.cycle_id).eq('created_at', created).eq('application_stage', stage).select('cycle_id');
               if (!viewer) return;
               if (error) throw error;
               if (!data?.length) {
@@ -203,6 +207,8 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
               }
               const index = [...list.querySelectorAll('button')].indexOf(remove);
               docs = docs.filter(doc => doc.cycle_id !== d.cycle_id);
+              bookmarks.delete(d.cycle_id);
+              updateAfterDelete = false;
               render();
               if (index >= 0) {
                 const controls = list.querySelectorAll('button');
@@ -212,6 +218,12 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
               if (viewer) summary.textContent = 'Could not remove. Please try again.';
             } finally {
               deleting = false;
+              if (viewer && updateAfterDelete) {
+                updateAfterDelete = false;
+                const error = summary.textContent;
+                render();
+                summary.textContent = error;
+              }
               remove.disabled = false;
               remove.textContent = 'Remove';
             }
@@ -229,28 +241,30 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
         if (!user) state.innerHTML = signedOut;
         else {
           viewer = user.id;
-          supabase.auth.onAuthStateChange((event, session) => {
-            if (event === 'SIGNED_OUT' || (session && session.user.id !== user.id)) {
-              viewer = undefined;
-              clearFeed();
-              cal.hidden = tools.hidden = noResults.hidden = true;
-              docs = [];
-              stages.clear();
-              list.replaceChildren();
-              summary.textContent = '';
-              state.innerHTML = session
-                ? '<a class="btn secondary" href="/saved">Load saved opportunities for this account</a>'
-                : signedOut;
-            }
+          watchViewer(user.id, switched => {
+            viewer = undefined;
+            clearFeed();
+            cal.hidden = tools.hidden = noResults.hidden = true;
+            docs = [];
+            bookmarks.clear();
+            list.replaceChildren();
+            summary.textContent = '';
+            state.innerHTML = switched
+              ? '<a class="btn secondary" href="/saved">Load saved opportunities for this account</a>'
+              : signedOut;
           });
           const {items, missing} = await shortlist(user.id);
           if (viewer !== user.id) return;
           state.textContent = '';
           docs = items.map(({doc}) => doc);
-          for (const {doc, stage} of items) stages.set(doc.cycle_id, stage);
+          for (const item of items) bookmarks.set(item.doc.cycle_id, item);
           const visit = returningVisit();
           if (visit && filters.some(button => button.dataset.filter === visit.view)) active = visit.view;
           render();
+          watchListings(list, docs, () => {
+            if (deleting) updateAfterDelete = true;
+            else if (viewer && docs.length) render();
+          }, true);
           restoreListing(list, visit);
           if (missing) {
             const notice = document.createElement('p');

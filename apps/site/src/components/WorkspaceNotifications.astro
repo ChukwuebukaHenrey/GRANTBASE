@@ -49,6 +49,7 @@ const {remindersPaused,digestPaused} = availability(Astro.site);
 </div>
 
 <script>
+  import { watchListings } from '../scripts/deadline-updates';
   import { supabase } from '../lib/supabase';
   import { consentVersion } from '../lib/auth-flow';
   import type { PublicDoc } from '../lib/data';
@@ -138,6 +139,12 @@ const {remindersPaused,digestPaused} = availability(Astro.site);
       return;
     }
     if (changed) void loadSettings();
+    showDeadlines(items);
+    watchListings(upcoming, items.map(item => item.doc), () => showDeadlines(items));
+  });
+
+  function showDeadlines(items: Workspace['items']) {
+    upcoming.replaceChildren();
 
     const now = new Date().toISOString();
     const eligible = items.map(item => item.doc)
@@ -160,7 +167,7 @@ const {remindersPaused,digestPaused} = availability(Astro.site);
       row.append(link);
       upcoming.append(row);
     }
-  });
+  }
 </script>
 
 <style>

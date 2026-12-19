@@ -55,6 +55,7 @@ test('hackathons does not read a warm cache until Auth and the staff role are bo
         auth++;
         return invalid ? new Response('PRIVATE', { status: 401 }) : Response.json({ id: user });
       }
+      if (url.endsWith('/rpc/latest_hack_club')) return Response.json(null);
       checks++;
       assert.equal(url, project + '/rest/v1/staff?select=user_id,role&user_id=eq.' + user + '&limit=1');
       return Response.json(staff);
@@ -94,4 +95,29 @@ test('hackathons fails closed when Auth cannot be checked', async t => {
   const response = await call();
   assert.equal(response.status, 503);
   assert.doesNotMatch(await response.text(), /PRIVATE/);
+});
+
+test('staff receive the daily review snapshot privately without another request to the publisher', async t => {
+  let now = new Date().toISOString();
+  let fallback = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, opts: RequestInit) => {
+    if (url.endsWith('/auth/v1/user')) return Response.json({id:user});
+    if (url.includes('/rest/v1/staff?')) return Response.json([{user_id:user,role:'admin'}]);
+    if (url.endsWith('/rpc/latest_hack_club')) {
+      assert.equal(new Headers(opts.headers).get('authorization'),token);
+      return Response.json({checked_at:now,leads:[{title:'Workshop'}]});
+    }
+    fallback++;
+    return Response.json([]);
+  });
+  const res=await call();
+  assert.equal(res.headers.get('cache-control'),'private, no-store');
+  const data=await res.json();
+  assert.equal(data.checked_at,now);
+  assert.equal(data.attribution.url,'https://hackathons.hackclub.com/');
+  assert.equal(data.leads[0].title,'Workshop');
+  assert.equal(fallback,0);
+  now=new Date(Date.now()-27*3600000).toISOString();
+  assert.equal((await (await call()).json()).leads.length,0);
+  assert.equal(fallback,1);
 });

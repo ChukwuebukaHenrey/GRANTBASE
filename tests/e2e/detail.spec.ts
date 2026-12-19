@@ -198,7 +198,7 @@ test.describe('S3 report a problem', () => {
 
   test('success 202, 429 and other-error copy; body carries cycle id and field', async ({ page }) => {
     let body: any;
-    const answer = (status: number) => page.route('**/api/report', async (r) => { body = r.request().postDataJSON(); await r.fulfill({ status, json: {} }); });
+    const answer = (status: number) => page.route('**/api/report', async (r) => { body = r.request().postDataJSON(); await r.fulfill({ status, json: status === 202 ? {status:'received'} : {} }); });
     await answer(202);
     await page.getByLabel('This looks like a scam or asks for money').check();
     await page.getByRole('button', { name: 'Send report' }).click();

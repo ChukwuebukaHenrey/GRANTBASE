@@ -43,7 +43,7 @@ test.describe('S6 /saved signed in (mocked API)', () => {
   });
   test('list item, calendar card', async ({ page }) => {
     const d = doc('fixture-open-scholarship');
-    await rest(page, [{ cycle_id: d.cycle_id, remind_days: [7, 2] }], 200, [{ cycle_id: d.cycle_id, programme_slug: d.programme_slug, status: 'published', deadline_at: d.deadline_at, doc: d }]);
+    await rest(page, [{ cycle_id: d.cycle_id, created_at: '2026-12-01T10:00:12.123456Z', remind_days: [7, 2] }], 200, [{ cycle_id: d.cycle_id, programme_slug: d.programme_slug, status: 'published', deadline_at: d.deadline_at, doc: d }]);
     await page.goto('/saved');
     const li = page.locator('#list li');
     await expect(li.locator('a')).toHaveText(`${d.programme_name} (${d.label})`);

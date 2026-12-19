@@ -67,6 +67,12 @@ test('Apply return: another tab signing out clears the prompt', async ({ page, c
   await isolate(other);
   await other.goto('/');
   await other.evaluate(() => localStorage.removeItem('sb-fixture-test-auth-token'));
+  await expect(page.locator('[data-save]')).toHaveAttribute('aria-label', 'Save');
+  const signIn = new URL(await page.locator('[data-save]').evaluate(link => (link as HTMLAnchorElement).href));
+  expect(signIn.origin).toBe(new URL(page.url()).origin);
+  expect(signIn.pathname).toBe('/account');
+  expect(signIn.searchParams.get('next')).toBe(path);
+  expect(signIn.searchParams.get('save')).toBe(listing.cycle_id);
   await expect(page.locator('#apply-return')).toBeHidden();
   expect(writes).toEqual([]);
 });

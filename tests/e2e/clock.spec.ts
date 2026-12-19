@@ -32,3 +32,27 @@ test('discover: the "Closes tomorrow" label is not frozen at build time', async 
   const badge = page.locator('article.card', { hasText: 'Closing Tomorrow Internship' }).locator('[data-countdown]');
   await expect(badge).toHaveText('Closes today');
 });
+
+test('the open listing closes and removes its actions at the deadline without reloading', async ({ page }) => {
+  const listing = doc('fixture-closing-tomorrow');
+  await page.clock.install({time:new Date(Date.parse(listing.deadline_at) - 30_000)});
+  await page.goto('/p/' + listing.programme_slug);
+  await expect(page.locator('[data-save]')).toBeVisible();
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('.availability')).toHaveText('Closed');
+  await expect(page.locator('[data-save]')).toBeHidden();
+  await expect(page.locator('.actions .cta')).toBeHidden();
+});
+
+test('a listing expiring while Discover is open leaves filtered results and totals', async ({ page }) => {
+  const listing = doc('fixture-closing-tomorrow');
+  await page.clock.install({time:new Date(Date.parse(listing.deadline_at) - 30_000)});
+  await page.goto('/discover?type=internship');
+  const card = page.locator('article[data-slug=fixture-closing-tomorrow]');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#count')).toHaveText('1 open');
+  await page.clock.fastForward(31_000);
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('#count')).toHaveText('0 open');
+  expect(new URL(page.url()).searchParams.get('type')).toBe('internship');
+});

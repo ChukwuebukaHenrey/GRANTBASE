@@ -11,7 +11,8 @@ const choices: Record<string,Record<string,string>> = {
 
 export function eligibilityPanel(viewer: string, onEdit: () => void,
   submit: (verify: boolean, payload: Proposal) => void) {
-  const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const root = document.getElementById('app')!;
+  const get = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const controls = get<HTMLFieldSetElement>('rule-controls');
   const field = get<HTMLSelectElement>('rule-field');
   const quote = get<HTMLSelectElement>('rule-evidence');

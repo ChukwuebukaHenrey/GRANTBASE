@@ -36,25 +36,29 @@ const catalogue = ['calendar','preferences'].includes(current) ? DOCS.map(d=>({
   </div>
   <script type="application/json" id="catalogue" set:html={safeJson(catalogue)}/>
   <script>
-    import { shortlist } from '../lib/shortlist';
+    import { protectView } from '../lib/viewer';
+    import { shortlist, type SavedItem } from '../lib/shortlist';
     import { supabase } from '../lib/supabase';
     import type { PublicDoc } from '../lib/data';
     const catalogue = JSON.parse(document.getElementById('catalogue')!.textContent!) as PublicDoc[];
     const state = document.getElementById('desk-load')!;
     const failed = document.getElementById('desk-error')!;
+    let active: (() => boolean) | undefined;
     async function load() {
       failed.hidden = true;
       state.hidden = false;
       state.textContent = 'Loading your workspace…';
-      const items: Array<{doc:PublicDoc;stage:string}> = [];
+      const items: SavedItem[] = [];
       let userId:string|null=null;
       try {
         const { data, error } = await supabase.auth.getUser();
         if (error && error.name !== 'AuthSessionMissingError') throw error;
         userId = data.user?.id ?? null;
+        if (userId) active ??= protectView(userId);
         if (userId && location.pathname !== '/preferences') {
           items.push(...(await shortlist(userId)).items);
         }
+        if (active && !active()) return;
         state.hidden = true;
         document.dispatchEvent(new CustomEvent('gb:workspace',{detail:{items,userId,catalogue}}));
       } catch {

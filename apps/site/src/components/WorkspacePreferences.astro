@@ -84,6 +84,7 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
 </section>
 
 <script>
+  import { watchListings } from '../scripts/deadline-updates';
   import { readLocalObject, readSuggestions, matchesSuggestion } from '../lib/suggestions';
   import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
   import { browse, TYPE_LABEL, type PublicDoc } from '../../../../packages/catalogue/src/index.ts';
@@ -179,6 +180,7 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
       saveChoices();
     });
     preview();
+    watchListings(root, catalogue, preview);
     root.hidden = false;
     restoreListing(list, returningVisit());
   }, { once: true });

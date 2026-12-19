@@ -99,6 +99,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     </div>
   </section>
   <script>
+    import { protectView } from '../lib/viewer';
     import { supabase } from '../lib/supabase';
     import { safeNextPath } from '../../../../packages/catalogue/src/web.ts';
     import { bindPreferences, cancelIntent, clearPreferences, consentVersion, finishIntent, googleAvailable, memberState, rememberIntent } from '../lib/auth-flow';
@@ -108,9 +109,12 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     const status = document.getElementById('account-status')!;
     const loading = document.getElementById('nojs')!;
     status.textContent = 'Checking whether you’re signed in…';
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-    if (!user) {
+    if (authError && authError.name !== 'AuthSessionMissingError') {
+      status.textContent = 'We couldn’t check your account. Check your connection and ';
+      status.append(Object.assign(document.createElement('a'), {href:location.href, textContent:'try again'}));
+    } else if (!user) {
       loading.hidden = true;
       document.getElementById('signin')!.hidden = false;
       const save = pendingSave(next, new URLSearchParams(location.search).get('save'));
@@ -226,8 +230,9 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         }
       };
     } else {
+      const active = protectView(user.id);
       const member = await memberState(user);
-      if (member === 'unknown') {
+      if (!active() || member === 'unknown') {
         status.textContent = 'We couldn’t load your account. Refresh this page to try again.';
       } else if (member === 'pending') {
         loading.hidden = true;
@@ -266,17 +271,20 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         document.getElementById('me')!.hidden = false;
         document.getElementById('who')!.textContent = `Signed in as ${user.email}`;
         void supabase.from('staff').select('role').eq('user_id', user.id).maybeSingle().then(({ data: staff }) => {
-          if (staff) document.getElementById('editor-console')!.hidden = false;
+          if (staff && active()) document.getElementById('editor-console')!.hidden = false;
         });
         const rem = document.getElementById('rem') as HTMLInputElement;
         const remMsg = document.getElementById('rem-msg')!;
-        const { data: settings, error: settingsError } = await supabase.rpc('my_settings');
-        if (settingsError || typeof settings?.reminders !== 'boolean') {
-          remMsg.textContent = 'Could not load preferences. Retry in notification settings.';
-        } else {
-          rem.checked = settings.reminders;
-          rem.disabled = false;
-        }
+        // A slow settings lookup must not delay Sign out or device controls.
+        void supabase.rpc('my_settings').then(({ data: settings, error: settingsError }) => {
+          if (!active()) return;
+          if (settingsError || typeof settings?.reminders !== 'boolean') {
+            remMsg.textContent = 'Could not load preferences. Retry in notification settings.';
+          } else {
+            rem.checked = settings.reminders;
+            rem.disabled = false;
+          }
+        });
         rem.onchange = async () => {
           const requested = rem.checked;
           rem.disabled = true;

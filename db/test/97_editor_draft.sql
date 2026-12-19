@@ -116,3 +116,37 @@ begin
     'GB080','E25 repeated withdrawals cannot change the original reason');
 end $withdraw$;
 rollback;
+
+-- Isolated tests only. Synthetic organisation, time, user and cycle.
+begin;
+select t.as_owner();
+select t.mk8(1626,null);
+update public.organisation set verified_at=now() where id=t.u8('0a');
+update public.cycle set open_when_checked=true where id=t.c8(1626);
+update public.cycle_evidence set field='open_status', quote='Applications are open.' where cycle_id=t.c8(1626);
+select t.as_user('authenticated', t.u8('a1'));
+do $transition$
+declare
+  cid uuid:=t.c8(1626);
+  current_draft jsonb:=public.load_editor_draft(cid);
+  result jsonb;
+  ev jsonb;
+begin
+  perform public.publish_editor_draft(cid,current_draft->>'revision',true);
+  current_draft:=public.load_editor_draft(cid);
+  result:=public.save_editor_draft(cid,current_draft->>'revision',current_draft#>'{cycle,programme}',
+     (current_draft->'cycle') || '{"deadline_on":"2037-01-22","deadline_at":null,"open_when_checked":false}',current_draft->'evidence');
+  perform t.ok((select (doc->>'open_when_checked')::boolean and deadline_at is null and doc->>'deadline_on' is null
+       from public.v_public_cycle where cycle_id=cid),'E26 saving a date-only correction preserves the previously approved registration');
+  perform t.refused(format('select public.publish_editor_draft(%L,%L)',cid,result->>'revision'),
+    'GB024','E27 date-only corrections require a deadline quote');
+  current_draft:=public.load_editor_draft(cid);
+  ev:=jsonb_build_array(jsonb_build_object('field','deadline','url',current_draft#>>'{cycle,official_url}',
+     'quote','Applications close on 22 January 2037.'));
+  result:=public.save_editor_draft(cid,current_draft->>'revision',current_draft#>'{cycle,programme}',current_draft->'cycle',ev);
+  perform public.publish_editor_draft(cid,result->>'revision',false);
+  perform t.ok((select not (doc->>'open_when_checked')::boolean and deadline_at is null
+     and doc->>'deadline_on'='2037-01-22' and doc#>>'{evidence,0,field}'='deadline'
+     from public.v_public_cycle where cycle_id=cid),'E28 date-only correction changes the approved snapshot without a time');
+end $transition$;
+rollback;

@@ -13,7 +13,7 @@ export async function checkBrevo(key: string, sender: string, fetcher: typeof fe
     origin: 'https://grantbase-staging.pages.dev',
     unsubscribeSecret: 'fixture-only',
     loadCycle: async () => ({
-      programme_name: 'Sample opportunity', label: 'Test only', page_url: 'https://example.invalid/test',
+      programme_name: 'Sample opportunity', status: 'published', rolling: true, label: 'Test only', page_url: 'https://example.invalid/test',
     }),
   });
   // Brevo expects this field inside the JSON payload. Never use a real recipient.

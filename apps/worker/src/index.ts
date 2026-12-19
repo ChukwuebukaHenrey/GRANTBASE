@@ -73,6 +73,7 @@ export async function verifyTurnstile(env: Env, token: unknown, ip: string, fetc
     if (!r.ok) return 'unavailable';
     res = (await r.json()) as typeof res;
   } catch { return 'unavailable'; }
+  if (!res || typeof res.success !== 'boolean') return 'unavailable';
   if (res.success !== true) return 'failed';
   // a token minted on another site that shares the sitekey, or for another form, is refused
   const hosts = new Set([new URL(env.SITE_ORIGIN).hostname.toLowerCase(), ...(env.TURNSTILE_HOSTNAMES ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)]);
@@ -101,9 +102,34 @@ export function redactRoute(pathname: string): string {
 }
 
 async function readJson(req: Request, maxBytes = 8_192): Promise<Record<string, unknown> | null> {
-  const text = await req.text();
-  if (text.length > maxBytes) return null;
-  try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null; } catch { return null; }
+  if (!req.body || Number(req.headers.get('Content-Length')) > maxBytes) return null;
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal:true });
+  let bytes = 0, text = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      text += decoder.decode(value, {stream:true});
+    }
+    const v = JSON.parse(text + decoder.decode());
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch { return null; }
+  finally { reader.releaseLock(); }
+}
+
+// A suggestion is only a lead. Verify the shape here, leave ownership checks to the editor.
+function listingUrl(value: string) {
+  if (!/^https:\/\/[^/\\?#]/.test(value) || /[\\\s]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.hostname.includes('.') && !url.username && !url.password && !url.port;
+  } catch { return false; }
 }
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : null);
 const optStr = (v: unknown, max: number) => (v == null || v === '' ? '' : typeof v === 'string' && v.length <= max ? v.trim() : null);
@@ -180,10 +206,15 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
   // ------------------------------------------------------------------ public forms (Turnstile + rate limit)
   if (req.method === 'POST' && ['/api/report', '/api/submit', '/api/subscribe', '/api/enquiry'].includes(path)) {
     const rate = await rateCheck(env, `${path}:${ip}`);
-    if (rate === 'limited') return err(429, 'rate_limited', 'Too many requests. Try again in a minute.');
-    if (rate === 'unavailable') return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');   // fail closed
+    if (rate === 'limited') return json(429,
+      {error:{code:'rate_limited', message:'Too many requests. Try again in a minute.'}}, {'Retry-After':'60'});
+    const needsHash = path === '/api/report' || path === '/api/subscribe';
+    if (rate === 'unavailable' || !env.TURNSTILE_SECRET?.trim() || (needsHash && !env.IP_HASH_SECRET?.trim()) ||
+        (path === '/api/subscribe' && !env.UNSUBSCRIBE_SECRET?.trim())) {
+      return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');
+    }
     const body = await readJson(req);
-    if (!body) return err(400, 'invalid_body', 'Send a JSON object under 8 KB.');
+    if (!body) return err(400, 'invalid_body', 'Please shorten your answers and try again.');
     const ts = await verifyTurnstile(env, body.turnstile, ip, fetcher, TURNSTILE_ACTIONS[path]);
     if (ts === 'unavailable') return err(503, 'unavailable', 'The verification check is unavailable right now. Please try again shortly.');
     if (ts !== 'ok') return err(403, 'challenge_failed', 'Please complete the verification check.');
@@ -191,18 +222,21 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
       if (path === '/api/report') {
         const cycle = str(body.cycle_id, 36), field = str(body.field, 20), note = optStr(body.note, 1000);
         if (!cycle || !UUID.test(cycle) || !field || !['deadline', 'link', 'eligibility', 'scam', 'other'].includes(field) || note === null)
-          return err(422, 'validation', 'cycle_id (uuid), field (deadline|link|eligibility|scam|other) and an optional note (≤1000 chars) are required.');
+          return err(422, 'validation', 'Select a problem and limit the details to 1,000 characters.');
         const r = await db.rpc<{ status: string }>('submit_report', { p_cycle: cycle, p_field: field, p_note: note,
           p_reporter_hash: await ipHash(ip, env.IP_HASH_SECRET, today()) });
-        return json(r.status === 'unknown_cycle' ? 404 : 202, { status: r.status === 'unknown_cycle' ? 'not_found' : 'received' });
+        if (r?.status === 'unknown_cycle') return json(404, {status:'not_found'});
+        if (r?.status !== 'received' && r?.status !== 'duplicate') throw new DbError('Invalid report receipt');
+        return json(202, {status:'received'});
       }
       if (path === '/api/submit') {
-        const kind = str(body.kind, 20) ?? 'public', org = str(body.org_name, 160), official = str(body.official_url, 500),
+        const kind = body.kind === undefined ? 'public' : str(body.kind, 20), org = str(body.org_name, 160), official = str(body.official_url, 500),
           email = str(body.contact_email, 254), title = str(body.title, 200), deadline = optStr(body.deadline_text, 100), notes = optStr(body.notes, 2000);
-        if (!['organiser', 'ambassador', 'public'].includes(kind) || !org || !official || !/^https:\/\//.test(official) || !email || !EMAIL.test(email) || !title || deadline === null || notes === null)
-          return err(422, 'validation', 'org_name, title, an https official_url and a valid contact_email are required.');
+        if (!kind || !['organiser', 'ambassador', 'public'].includes(kind) || !org || !official || !listingUrl(official) || !email || !EMAIL.test(email) || !title || deadline === null || notes === null)
+          return err(422, 'validation', 'Check the organisation, opportunity name and email. Use a complete HTTPS link to the official website.');
         const id = await db.rpc<number>('submit_listing', { p_kind: kind, p_org_name: org, p_official_url: official, p_contact_email: email,
           p_title: title, p_deadline_text: deadline, p_notes: notes });
+        if (!Number.isSafeInteger(id) || id < 1) throw new DbError('Invalid submission receipt');
         return json(202, { reference: `S-${id}` });
       }
       if (path === '/api/subscribe') {
@@ -212,14 +246,16 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
           p_text_version: env.CONSENT_TEXT_VERSION, p_ip_hash: await ipHash(ip, env.IP_HASH_SECRET, today()),
           p_confirm_token: randomToken(), p_unsubscribe_token: await unsubscribeToken(email, env.UNSUBSCRIBE_SECRET) });
         // identical response for every outcome: never reveal whether an address is subscribed or suppressed
-        void r; return json(202, { status: 'check_your_email' });
+        if (!['pending_confirmation', 'already_active', 'suppressed'].includes(r?.status)) throw new DbError('Invalid subscription receipt');
+        return json(202, { status: 'check_your_email' });
       }
       // /api/enquiry
       const org = str(body.org_name, 160), name = str(body.contact_name, 120), email = str(body.contact_email, 254),
         product = str(body.product, 40), message = optStr(body.message, 2000);
       if (!org || !name || !email || !EMAIL.test(email) || !product || !['featured_event', 'sponsored_listing', 'newsletter_slot', 'board', 'other'].includes(product) || message === null)
-        return err(422, 'validation', 'org_name, contact_name, contact_email and product are required.');
+        return err(422, 'validation', 'Enter the organisation, your name and a valid work email, then choose a placement.');
       const id = await db.rpc<number>('submit_enquiry', { p_org_name: org, p_contact_name: name, p_contact_email: email, p_product: product, p_message: message });
+      if (!Number.isSafeInteger(id) || id < 1) throw new DbError('Invalid enquiry receipt');
       return json(202, { reference: `E-${id}` });
     } catch {
       return err(503, 'unavailable', 'We could not save that right now. Please try again shortly.');

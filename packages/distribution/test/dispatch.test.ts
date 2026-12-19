@@ -72,3 +72,39 @@ test('D-09 without a handoff dependency the dispatcher behaves as before', async
   const { d, sentTo } = deps({ email: [row(1, 'P1')] });
   await dispatchOnce(d); assert.equal(sentTo.length, 1);
 });
+
+test('D-10 uncertain delivery does not schedule another send or stop the next row', async () => {
+  const { d, completed, logs } = deps({ email: [row(1, 'P1'), row(2, 'P1', 'b@c.co')] }, {
+    handoff: async () => true,
+    sendEmail: async to => {
+      if (to === 'a@b.co') throw new Error('connection lost after provider accepted message');
+      return { ok: true };
+    },
+  });
+  assert.deepEqual(await dispatchOnce(d), { sent: 1, failed: 1, builds: 0 });
+  assert.deepEqual(completed, [[2, true, undefined]]);
+  assert.ok(logs.includes('delivery_unknown'));
+});
+
+test('D-11 a lost success response never becomes a failure completion', async () => {
+  const calls: [number, boolean][] = [];
+  const { d, logs } = deps({ email: [row(1, 'P1'), row(2, 'P1')] }, {
+    handoff: async () => true,
+    complete: async (id, ok) => {
+      calls.push([id, ok]);
+      if (id === 1) throw new Error('database timeout');
+      return 'sent';
+    },
+  });
+  assert.deepEqual(await dispatchOnce(d), { sent: 2, failed: 0, builds: 0 });
+  assert.deepEqual(calls, [[1, true], [2, true]]);
+  assert.ok(logs.includes('completion_failed'));
+});
+
+test('D-12 an unavailable deploy hook does not delay transactional email', async () => {
+  const { d, completed } = deps({
+    build: [{ ...row(8, 'P1', null, 'site_build'), channel: 'build' }], email: [row(1, 'P1')]
+  }, { triggerBuild: async () => { throw new Error('hook unavailable'); } });
+  assert.deepEqual(await dispatchOnce(d), { sent: 1, failed: 1, builds: 0 });
+  assert.deepEqual(completed, [[8, false, 'build request failed'], [1, true, undefined]]);
+});

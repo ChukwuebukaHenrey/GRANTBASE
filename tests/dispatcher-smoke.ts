@@ -237,3 +237,38 @@ assert.deepEqual(deliveries, ["sandbox", "live"]);
 console.log(
   "PASS: isolated reminder check, sandbox, sender binding and replay prevention",
 );
+
+// No network permissions. A source ticket can update a review snapshot only.
+let used = false, providerCalls=0, stores=0;
+globalThis.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  if (request.url === root + '/rest/v1/rpc/consume_dispatch_ticket') {
+    const {p_digest} = await request.json();
+    assert.match(p_digest,/^hack-club:[a-f0-9]{64}$/);
+    if (used) return Response.json(false);
+    used = true;
+    return Response.json(true);
+  }
+  if (request.url === 'https://hackathons.hackclub.com/api/events/upcoming/') {
+    providerCalls++;
+    assert.equal(request.headers.get('authorization'),null);
+    assert.equal(request.headers.get('apikey'),null);
+    return Response.json([{id:'nic1',name:'Workshop',virtual:true,start:'2099-01-01T00:00:00Z',
+      end:'2099-01-02T00:00:00Z',website:'https://example.org',contact:'secret@example.org'}]);
+  }
+  if (request.url === root + '/rest/v1/rpc/store_hack_club') {
+    stores++;
+    const {p_leads} = await request.json();
+    assert.equal(p_leads.length,1);
+    assert.equal(p_leads[0].title,'Workshop');
+    assert.equal(p_leads[0].contact,undefined);
+    return Response.json(true);
+  }
+  throw Error('unexpected target');
+};
+const refresh = () => serveHandler(new Request('https://test.local?source=hack-club',
+  {method:'POST',headers:{Authorization:'Bearer '+'d'.repeat(64)}}));
+assert.deepEqual(await (await refresh()).json(),{saved:true,count:1});
+assert.equal((await refresh()).status,403);
+assert.deepEqual([providerCalls,stores],[1,1]);
+console.log('PASS daily Hack Club review and replay checks');

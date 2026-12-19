@@ -83,3 +83,24 @@ test('E-12 a correction for a cycle withdrawn before sending is skipped and neve
   const rollingFinal = await buildEmail(row('cycle_corrected', 'P1', { cycle_id: 'x' }), { ...deps, loadCycle: async () => ({ ...cyc.a, rolling: true }) });
   assert.match(rollingFinal.text, /final date; applications reviewed as they arrive/);
 });
+
+test('E-13 a delayed digest drops expired listings even before the database expiry job runs', async () => {
+  const records: Record<string, CycleCtx> = {
+    timed: { ...cyc.a, deadline_at: deps.now.toISOString() },
+    dated: { ...cyc.a, deadline_at: null, deadline_on: '2027-02-09' },
+    stale: { ...cyc.a, deadline_at: null, open_when_checked: true, last_checked_at: '2027-02-03T09:00:00Z' },
+    recent: { ...cyc.a, deadline_at: null, open_when_checked: true, last_checked_at: '2027-02-09T09:00:00Z' },
+    today: { ...cyc.a, deadline_at: null, deadline_on: '2027-02-10' },
+  };
+  const env = { ...deps, loadCycle: async (id: string) => records[id] };
+  const stale = ['timed', 'dated', 'stale'];
+  await assert.rejects(buildEmail(row('weekly_digest', 'P3', { new: stale }), env), /skip: digest has no live items/);
+  const m = await buildEmail(row('weekly_digest', 'P3', { new: [...stale, 'recent', 'today'] }), env);
+  assert.equal(m.subject, '2 new opportunities, 0 closing this week');
+  assert.match(m.text, /Deadline not listed/);
+  assert.match(m.text, /2027-02-10 \(time not stated\)/);
+});
+
+test('E-14 a delayed removal notice cannot announce a listing that has since been restored', async () => {
+  await assert.rejects(buildEmail(row('cycle_withdrawn', 'P1', { cycle_id: 'a' }), deps), /skip: listing is public again/);
+});

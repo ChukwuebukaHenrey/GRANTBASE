@@ -115,3 +115,19 @@ The Pages host has no custom Worker route. Its [staging handler](../functions/go
 > May Grantbase check your RSS or Atom feed once daily and store each item's title, link, ID and discovery date for private editorial review? We verify opportunities with organisers and write our own public listings. Please confirm permission in writing, the exact feed URL and any attribution, retention or usage conditions.
 
 Until permission is documented, leave these feeds disabled. Once the terms are compatible, record written permission in **Source feeds** and set the identical URL in the staging Worker's `SOURCE_FEED_URLS`. Check the first run before approving any lead.
+
+## Staging reliability update, 19 December 2026
+
+See the [release protocol](org/STAGING_RELEASE.md). Apply migrations 0018 and 0019 for delivery and report handling. Deploy the staging Worker with its existing secret bindings, rate limits and schedule. Bundle the dispatcher and run its offline smoke tests before deploying it with the existing one-use ticket checks.
+
+### Scheduled editorial review
+
+Apply [staging-hack-club.sql](../db/staging-hack-club.sql) after staging dispatch. At 06:15 WAT daily the staging dispatcher reads the documented [Hack Club Hackathons API](https://hackathons.hackclub.com/data/) and replaces a single private snapshot. Staff can open **Hackathons** to review upcoming online, hybrid and Nigerian events. The console links the required credit. Event dates never supply application deadlines. The API requires a separate purpose-bound ticket and cannot trigger deliveries. The staff route falls back to an on-demand check after 26 hours. To pause polling use `select cron.alter_job(jobid, active := false) from cron.job where jobname='hack-club-review';`. Keep Devpost disabled. Its reply declined automated access.
+
+### Health and release checks
+
+Apply [staging-health.sql](../db/staging-health.sql) after the source setup. A single scheduled GET every 15 minutes checks the public catalogue metadata. To check now run `select app.probe_staging();` and then in a new transaction `select app.staging_health();`. A pending response needs time to arrive. Monitoring is separate from provider delivery and external alerts. Pages staging runs type checks and unit tests before building. Empty catalogues are blocked.
+
+### Controlled form checks
+
+Use the same one-time public selector procedure described above for submissions. Keep the general forms flag off. With the digest configured in `PUBLIC_STAGING_SUBMISSION_CHECK`, use `/advertise#check=<uuid>` and `/p/<published-slug>#check=<uuid>`. The selector loads a sample. The normal Turnstile, action and hostname checks still run. Verify the exact QA marker and reference in the enquiry queue and the matching **other** report. Clear only the matching test records after review. Remove the selector, enable the general forms flag only after both checks and confirm the digest and reminders remain separately gated.

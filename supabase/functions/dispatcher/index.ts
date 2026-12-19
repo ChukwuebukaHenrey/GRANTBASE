@@ -7,6 +7,7 @@ import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { reserveFor } from './lib/distribution/src/index.ts';
 import { consumeTicket, pagesHook, stagingCycleLinks, STAGING_ORIGIN, STAGING_URL } from './staging.ts';
 import { authorise } from './auth.ts';
+import { fetchHackClub } from './lib/platform/src/hack-club.ts';
 import { checkReminder } from './reminder-check.ts';
 
 Deno.serve(async (req) => {
@@ -15,6 +16,22 @@ Deno.serve(async (req) => {
   const staging = url.replace(/\/$/, '') === STAGING_URL;
   const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const params = new URL(req.url).searchParams;
+  // The editorial source check has its own purpose-bound ticket. Never drain
+  // the outbox or forward staff or database credentials to the public API.
+  if (params.has('source')) {
+    if (!staging || params.get('source') !== 'hack-club') return new Response('not found', {status:404});
+    const valid = await consumeTicket(req.headers.get('Authorization'), async digest => {
+      const { data, error } = await db.rpc('consume_dispatch_ticket', {p_digest: 'hack-club:' + digest});
+      return !error && data === true;
+    });
+    if (!valid) return new Response('forbidden', { status: 403 });
+    try {
+      const {leads} = await fetchHackClub();
+      const {data, error} = await db.rpc('store_hack_club', {p_leads: leads});
+      if (error || !data) return Response.json({saved:false}, {status:503});
+      return Response.json({saved:true, count:leads.length});
+    } catch { return Response.json({saved:false}, {status:502}); }
+  }
   if (params.has('reminder')) {
     if (!staging) return new Response('not found', {status:404});
     return checkReminder(req, params, {

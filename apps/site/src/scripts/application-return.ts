@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { watchViewer } from '../lib/viewer';
 
 // Keep the return marker on this history entry only. No progress, tracking
 // parameters or personal details go to the organiser. A fresh owner-only read
@@ -13,14 +14,14 @@ function markReturn(value: ReturnVisit | null) {
   } catch { /* The ordinary outbound link still works without history access. */ }
 }
 
-export async function checkSaved(cycle: string, previous?: ReturnVisit): Promise<boolean> {
+export async function checkSaved(cycle: string, clear: () => void, previous?: ReturnVisit): Promise<boolean> {
   const { data, error } = await supabase.from('save')
     .select('member_id,cycle_id,created_at,application_stage').eq('cycle_id', cycle).limit(1);
   const row = data?.[0];
   if (error || !row) return false;
 
   const { member_id: owner, created_at: created, application_stage: stage } = row;
-  if (!owner || !created || row.cycle_id !== cycle || !['considering', 'preparing'].includes(stage)) return true;
+  if (!owner || !created || row.cycle_id !== cycle) return false;
   const panel = document.getElementById('apply-return')!;
   const apply = document.querySelector<HTMLAnchorElement>('.actions .cta')!;
   const question = panel.querySelector<HTMLElement>('[data-question]')!;
@@ -35,16 +36,12 @@ export async function checkSaved(cycle: string, previous?: ReturnVisit): Promise
     status.textContent = '';
     markReturn(null);
   }
-  function signOut() {
+  watchViewer(owner, () => {
     active = false;
     close();
-  }
-  supabase.auth.onAuthStateChange((event, session) => {
-    if (event === 'SIGNED_OUT' || session?.user.id !== owner) signOut();
+    clear();
   });
-  window.addEventListener('storage', event => {
-    if (!event.key || (/^sb-.+-auth-token$/.test(event.key) && !event.newValue)) signOut();
-  });
+  if (!['considering', 'preparing'].includes(stage)) return true;
   window.addEventListener('pagehide', () => { panel.hidden = true; });
 
   apply.addEventListener('click', event => {

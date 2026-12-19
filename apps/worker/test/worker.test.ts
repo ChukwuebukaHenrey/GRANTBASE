@@ -194,7 +194,7 @@ test('W-17 logs never contain tokens, keys, IPs or emails (SEC-13)', async () =>
   await handle(req(`/u/${T}`, { method: 'POST' }), env, { db, log });
   await handle(req(`/confirm?token=${T}`), env, { db, log });
   await handle(req(`/webhooks/email?key=${K}`, { method: 'POST', body: JSON.stringify({ event: 'hard_bounce', email: 'secret.person@b.co' }) }), env, { db, log });
-  await handle(post('/api/subscribe', { email: 'secret.person@b.co', consent: true, turnstile: 'x' }), env, { db: fakeDb({ subscribe_request: {} }), fetcher: turnstileOk, log });
+  await handle(post('/api/subscribe', { email: 'secret.person@b.co', consent: true, turnstile: 'x' }), env, { db: fakeDb({ subscribe_request: {status:'pending_confirmation'} }), fetcher: turnstileOk, log });
   assert.equal(lines.length, 5);
   const all = lines.join('\n');
   for (const secret of [T, 'key=', 'token=', 'secret.person', '102.89.1.1']) assert.ok(!all.includes(secret), `log leaked ${secret}`);

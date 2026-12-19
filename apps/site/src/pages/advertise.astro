@@ -48,7 +48,9 @@ import Form from '../components/TurnstileForm.astro';
     const product = document.querySelector<HTMLSelectElement>('#enq select[name=product]')!;
     for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-product]')) {
       link.addEventListener('click', () => {
+        if (product.disabled || product.form?.dataset.trial === 'true') return;
         product.value = link.dataset.product!;
+        product.dispatchEvent(new Event('input', { bubbles: true }));
         document.querySelector<HTMLInputElement>('#enq input[name=org_name]')?.focus({preventScroll:true});
       });
     }

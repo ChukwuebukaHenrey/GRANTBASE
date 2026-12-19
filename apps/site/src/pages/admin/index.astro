@@ -34,6 +34,7 @@ const confirmations = [
       <label class="mobile-queues"><span class="visually-hidden">Choose queue</span><select id="queue-picker"></select></label>
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
+      <button class="btn secondary" data-q="published" data-admin-only hidden>Published</button>
       <button class="btn secondary" data-q="rules">Eligibility reviews</button>
       <button class="btn secondary" data-q="registrations" data-admin-only hidden>Weekly registration checks</button>
       <button class="btn secondary" data-q="stale">Needs re-check (30+ days)</button>
@@ -104,6 +105,10 @@ const confirmations = [
         <div class="review-footer">
           <a id="source-page" target="_blank" rel="noopener noreferrer nofollow" hidden>Open source in a new tab</a>
           <button type="button" data-jump="checklist-h">Go to publishing checklist</button>
+        </div>
+        <div id="org-review" hidden data-required={String(Astro.site?.hostname === 'grantbase-staging.pages.dev')}>
+          <p id="org-status" role="status"></p>
+          <button type="button" class="btn secondary small" id="verify-org" aria-describedby="org-status" hidden>Verify domain</button>
         </div>
       </section>
       <section id="rule-panel" aria-labelledby="rule-title">
@@ -205,13 +210,16 @@ const confirmations = [
     </div>
   </div>
   <script>
+    import { protectView } from '../../lib/viewer';
     import { supabase } from '../../lib/supabase';
     import { riskScore, slugify, host } from '../../../../../packages/catalogue/src/index.ts';
     import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
     import { safeTarget } from '../../../../../packages/platform/src/index.ts';
     import { eligibilityPanel } from '../../lib/editorEligibility';
     import type { RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
-    const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
+    const main = document.getElementById('main')!;
+    const $ = <T extends HTMLElement = HTMLElement>(s: string) => main.querySelector<T>(s)!;
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
     async function start() {
     function failed(box: HTMLElement, message: string, retry: () => void) {
       const warning = document.createElement('p');
@@ -222,6 +230,7 @@ const confirmations = [
       box.replaceChildren(warning, button);
     }
     const { data: u, error: authError } = await supabase.auth.getUser();
+    const activeViewer = u.user ? protectView(u.user.id) : () => false;
     const { data: me, error: roleError } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null, error: null };
     if (roleError || (authError && authError.name !== 'AuthSessionMissingError')) {
       return failed($('#gate'), 'Could not confirm your access.', () => location.reload());
@@ -234,7 +243,8 @@ const confirmations = [
 
     // reference data
     const [types, disc, orgs] = await Promise.all([supabase.from('opp_type').select('code,label').order('label'),
-      supabase.from('discipline').select('code,label').order('label'), supabase.from('organisation').select('id,name,official_domain').order('name')]);
+      supabase.from('discipline').select('code,label').order('label'), supabase.from('organisation').select('id,name,official_domain,verified_at').order('name')]);
+    if (!activeViewer()) return;
     if (types.error || disc.error || orgs.error) {
       return failed($('#gate'), 'Could not load editor settings.', () => location.reload());
     }
@@ -279,10 +289,10 @@ const confirmations = [
       return !busy && (!(dirty || rules.editing) || confirm('Discard the unsaved changes to this listing? Cancel to keep editing.'));
     }
     window.addEventListener('beforeunload', e => {
-      if (dirty || rules.editing || busy) { e.preventDefault(); e.returnValue = true; }
+      if (activeViewer() && (dirty || rules.editing || busy)) { e.preventDefault(); e.returnValue = true; }
     });
     async function writing(operation: () => Promise<unknown>) {
-      if (busy) return;
+      if (busy || !activeViewer()) return;
       busy = true;
       f.setAttribute('aria-busy','true');
       // Keep fields readable by FormData and reportValidity, but prevent duplicate writes.
@@ -327,12 +337,70 @@ const confirmations = [
       $('#evidence .ev:last-child select').focus();
     };
 
+    const orgPanel = $('#org-review');
+    const orgStatus = $('#org-status');
+    const verifyOrg = $<HTMLButtonElement>('#verify-org');
+    type Organisation = {id:string; name:string; official_domain:string|null; verified_at:string|null};
+    const organisations: Organisation[] = orgs.data ?? [];
+    function draftOrg() {
+      if (!current.cycle_id || !['draft','in_review'].includes(current.status ?? '')) return;
+      return organisations.find(o => o.id === field('org_id').value);
+    }
+    function requiresVerification() {
+      return orgPanel.dataset.required === 'true' && draftOrg()?.verified_at === null;
+    }
+    function domainReview() {
+      const org = draftOrg();
+      orgPanel.hidden = !org;
+      verifyOrg.hidden = true;
+      if (!org) return;
+      const domain = org.official_domain;
+      if (!domain) { orgStatus.textContent = 'Ask an admin to register the organiser’s official domain.'; return; }
+      if (org.verified_at) { orgStatus.textContent = 'Verified domain · ' + domain; return; }
+      const matches = safeTarget(field('official_url').value, { orgDomain:domain }).ok;
+      const advice = !isAdmin ? 'Ask an admin to verify the domain.' :
+        !matches ? 'The official source must match the organiser’s domain.' :
+        dirty || rules.editing ? 'Save or discard edits before checking this domain.' :
+        'Check the official source and confirm the organiser owns this domain.';
+      orgStatus.textContent = org.name + ' · ' + domain + ' · Unverified. ' + advice;
+      verifyOrg.hidden = !isAdmin;
+      verifyOrg.disabled = !matches || dirty || rules.editing;
+    }
+    verifyOrg.onclick = () => writing(async () => {
+      const id = current.cycle_id;
+      const org = draftOrg();
+      const domain = org?.official_domain;
+      if (!id || !isAdmin || dirty || rules.editing || !org || org.verified_at !== null || !domain ||
+          !safeTarget(field('official_url').value, { orgDomain:domain }).ok) return;
+      if (!confirm('Have you checked that ' + org.name + ' owns ' + domain + '? This verifies the domain for every listing from this organiser.')) return;
+      // The database checks the live admin role, records the actor and sets server time.
+      // Never replace a parallel verification or confirm a renamed or changed domain.
+      verifyOrg.disabled = true;
+      orgStatus.textContent = 'Checking ' + domain + '…';
+      try {
+        const {data,error} = await supabase.from('organisation').update({verified_at:new Date().toISOString()})
+          .eq('id',org.id).eq('name',org.name).eq('official_domain',domain).is('verified_at',null)
+          .select('id,official_domain,verified_at,verified_by').single();
+        if (!activeViewer()) return;
+        if (error || data?.id !== org.id || data.official_domain !== domain || !data.verified_at || data.verified_by !== u.user!.id) {
+          orgStatus.textContent = 'Could not confirm ' + domain + '. Reload the page to recheck the organisation and your access.';
+          return;
+        }
+        org.verified_at = data.verified_at;
+        // Organisation edits are part of the saved draft revision.
+        await open(id,true);
+        if (activeViewer() && !$('#editor').hidden) $('#review-h').focus();
+      } catch {
+        if (activeViewer()) orgStatus.textContent = 'Verification uncertain. Reload the page before continuing.';
+      }
+    });
+
     const checks = [...f.querySelectorAll<HTMLInputElement>('.checklist input')];
     function progress() {
       const count = checks.filter(box => box.checked).length;
       $('#check-total').textContent = count + ' of ' + checks.length + ' reviewed';
       $<HTMLProgressElement>('#check-progress').value = count;
-      $<HTMLButtonElement>('#publish').disabled = count < checks.length;
+      $<HTMLButtonElement>('#publish').disabled = count < checks.length || requiresVerification();
     }
     function jump(target: HTMLElement) {
       target.focus({ preventScroll:true });
@@ -357,7 +425,9 @@ const confirmations = [
     }
 
     function review(score: number) {
+      domainReview();
       const notes: string[] = [];
+      if (requiresVerification()) notes.push('An admin must verify the organiser’s domain before publishing.');
       const mark = (id: string, value: string, note?: string) => {
         const item = $('[data-review="' + id + '"]');
         item.querySelector('strong')!.textContent = value;
@@ -390,6 +460,7 @@ const confirmations = [
         open && !ready.some(q => q.field === 'open_status' && q.text.length >= 5) ? 'Add an open_status quote from the organiser.' : undefined;
       mark('quotes', ready.length + ' of ' + quotes.length + ' quotes entered', missing);
       if (open) notes.push('An admin must recheck registration and record fresh evidence within 24 hours of publishing.');
+      if (current.status === 'published' && open && isAdmin) notes.push('If the organiser now lists a date without a time, clear Open when checked, enter the closing date only and add a deadline quote.');
       const supported = ready.some(q => q.field === 'eligibility' || q.field.startsWith('eligibility.'));
       mark('rules', (dirty ? 'Unsaved listing' : rules.label) + (supported ? ' · quote entered' : ' · no quote'),
         !$('#rule-problems').hidden ? 'Review the eligibility issues below.' : supported ? undefined : 'Check eligibility against the official source.');
@@ -490,6 +561,7 @@ const confirmations = [
       }
       current = { programme_id:data.programme_id, cycle_id:data.cycle_id, status:current.status ?? 'draft', revision:data.revision, deadline_at, disciplines, risk_score:cycle.risk_score };
       markDirty(false);
+      progress();
       $('#lead-origin').hidden = true;
       $('#ed-title').textContent = programme.name + ' (' + cycle.label + ')';
       const hasRuleEvidence = ev.some(e => e.field === 'eligibility' || e.field.startsWith('eligibility.'));
@@ -498,7 +570,8 @@ const confirmations = [
       }));
       if (hasRuleEvidence || rules.blocked) void rules.coverage();
       void deployment();
-      msg('Saved as draft. Not public until you publish.'); return true;
+      msg(current.status === 'published' ? 'Changes saved. The existing version stays public until you publish changes.' :
+        'Saved as draft. Not public until you publish.'); return true;
     }
     function draftError(message: string) {
       if (message.includes('GB080')) return 'This listing changed elsewhere. Copy your edits, then reopen the latest version before saving.';
@@ -517,14 +590,22 @@ const confirmations = [
       box.append(h, ul);
     }
     $('#publish').onclick = () => writing(async () => {
-      if (!checks.every(box => box.checked)) return;
+      if (!checks.every(box => box.checked) || requiresVerification()) return;
+      if (field('deadline_on').value && ![...f.querySelectorAll<HTMLElement>('.ev')].some(row =>
+        row.querySelector('select')!.value === 'deadline' && row.querySelector('textarea')!.value.trim() &&
+        sourceUrl(row.querySelector('input')!.value))) {
+        msg('Add an official deadline quote before publishing a date-only closing date.', true);
+        return;
+      }
       if (field('open_when_checked').checked && !confirm('Have you just checked that registration is open on the official site and confirmed the open_status quote?')) return;
-      if (!(await save())) return;
+      if (current.status === 'published' && !confirm('Publish these changes to the live listing? Students who saved it may receive a correction.')) return;
+      if (!(await save()) || requiresVerification()) return;
       if (rules.blocked) return msg('Draft saved. Resolve the eligibility review before publishing.', true);
       const r = await supabase.rpc('publish_editor_draft', { p_cycle_id: current.cycle_id, p_revision: current.revision, p_confirm_open: field('open_when_checked').checked });
       if (r.error) return msg(draftError(r.error.message), true);
       current.revision = r.data.revision;
       current.status = 'published';
+      $('#publish').textContent = 'Publish changes';
       showProblems(await rules.read(current.cycle_id!,current.revision!));
       void rules.coverage();
       $('#withdraw').hidden = false;
@@ -736,6 +817,11 @@ const confirmations = [
         const count = cards.childElementCount;
         status.textContent = count ? count + (count === 1 ? ' event to review' : ' events to review') :
           'No matching events right now. Check back later.';
+        if (typeof batch.checked_at === 'string' && Number.isFinite(Date.parse(batch.checked_at))) {
+          status.textContent += ' · Updated ' + new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Africa/Lagos', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit',
+          }).format(Date.parse(batch.checked_at)) + ' WAT';
+        }
         box.append(cards);
       } catch {
         status.textContent = 'Could not load events. Check your connection and try again.';
@@ -763,7 +849,9 @@ const confirmations = [
     let lastQueue = { key: active, page: 0, accepted: false };
     $('#close-editor').onclick = () => show(lastQueue.key, true, lastQueue.page, lastQueue.accepted);
     async function show(q: string, fromNav = false, page = 0, accepted = false): Promise<void> {
+      if (q === 'published' && !isAdmin) return;
       if (!canLeave()) { picker.value = active; return; }
+      if (fromNav && location.search.includes('cycle=')) history.replaceState(history.state, '', location.pathname);
       selection++;
       active = q;
       if (q !== 'new') lastQueue = { key:q, page, accepted };
@@ -785,7 +873,11 @@ const confirmations = [
       previous.replaceWith(box);
       box.addEventListener('click', e => {
         const link = (e.target as Element).closest<HTMLAnchorElement>('[data-open]');
-        if (link) { e.preventDefault(); void open(link.dataset.open!); }
+        if (link) {
+          if (q === 'published' && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+          e.preventDefault();
+          void open(link.dataset.open!, false, q === 'published');
+        }
       });
       $<HTMLDetailsElement>('#summary-card').open = false;
       $('#ed-msg').textContent = '';
@@ -801,6 +893,7 @@ const confirmations = [
       if (q === 'source_leads') return showCollectedLeads(box, accepted, page);
       if (q === 'hackathons') return showHackathons(box);
       if (q === 'new') {
+        $('#publish').textContent = 'Publish';
         current = {}; f.reset(); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
         $('#evidence').replaceChildren(); addEvidence();
         $('#ed-title').textContent = 'New listing'; box.replaceChildren();
@@ -851,19 +944,22 @@ const confirmations = [
         const p = c.programme as unknown as { name: string; slug: string };
         d.innerHTML = `<a href="#" data-open="${c.id}"></a> <span class="muted"></span>${c.risk_score >= 40 ? ' <span class="badge danger">admin</span>' : c.risk_score >= 20 ? ' <span class="badge urgent">2nd review</span>' : ''}`;
         const date = c.deadline_at ? new Date(c.deadline_at).toLocaleString('en-GB', {timeZone:'Africa/Lagos',dateStyle:'medium',timeStyle:'short'}) + ' WAT' : c.deadline_on ?? (c.rolling ? 'rolling' : 'not listed');
-        d.querySelector('a')!.textContent = `${p.name} (${c.label})`;
+        const entry = d.querySelector('a')!;
+        entry.textContent = `${p.name} (${c.label})`;
+        if (q === 'published') entry.href = '/admin?cycle=' + encodeURIComponent(c.id);
         d.querySelector('span')!.textContent = ' ' + c.status.replaceAll('_',' ') + ' · deadline ' + date;
         if (c.open_when_checked && c.last_checked_at) d.querySelector('span')!.textContent += ' · recheck by ' + new Date(Date.parse(c.last_checked_at) + 7 * 864e5).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }) + ' WAT';
         box.append(d); }
       pager(box, page, data.length, count, refreshPage);
     }
-    async function open(id: string, afterChange = false) {
+    async function open(id: string, afterChange = false, publishedOnly = false) {
+      if (publishedOnly && !isAdmin) return;
       if (!afterChange && !canLeave()) return;
       const snapshot = changes;
       const request = ++selection;
       $('#review-load').textContent = 'Loading listing and evidence…';
       const { data, error } = await supabase.rpc('load_editor_draft', { p_cycle_id:id });
-      if (request !== selection) return;
+      if (!activeViewer() || request !== selection) return;
       if (snapshot !== changes || (busy && !afterChange)) {
         $('#review-load').textContent = 'Your changes were kept. Save or discard them before switching.';
         return;
@@ -872,7 +968,11 @@ const confirmations = [
       const ev = data?.evidence;
       if (error || !c?.programme || !data?.revision || !Array.isArray(ev)) {
         if (afterChange) { $('#editor').hidden = true; $('#review-load').scrollIntoView({block:'center'}); }
-        return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id));
+        return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id, false, publishedOnly));
+      }
+      if (publishedOnly && (c.id !== id || c.status !== 'published')) {
+        $('#review-load').textContent = 'That listing is no longer published. Check the other queues.';
+        return;
       }
       const hasOption = (selector: string, value: string) => [...$<HTMLSelectElement>(selector).options].some(o => o.value === value);
       if (!hasOption('#types', c.programme.type) || (c.programme.org_id && !hasOption('#orgs', c.programme.org_id)) ||
@@ -881,6 +981,8 @@ const confirmations = [
       }
       $('#review-load').textContent = '';
       $('#ed-msg').textContent = '';
+      if (publishedOnly) history.replaceState(history.state, '', '/admin?cycle=' + encodeURIComponent(c.id));
+      $('#publish').textContent = c.status === 'published' ? 'Publish changes' : 'Publish';
       $('#slug-preview').textContent = c.programme.slug;
       $('#rule-problems').hidden = true;
       current = { status:c.status, programme_id: c.programme_id, cycle_id: c.id, risk_score: c.risk_score ?? 0, revision:data.revision, deadline_at:c.deadline_at, disciplines:c.programme.disciplines }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
@@ -907,7 +1009,13 @@ const confirmations = [
     picker.add(new Option('Choose queue', 'new'));
     picker.querySelector<HTMLOptionElement>('[value="new"]')!.disabled = true;
     picker.onchange = () => show(picker.value, true);
-    void show('in_review');
+    // A copied queue link is read-only on arrival, even for an authenticated administrator.
+    const linked = new URLSearchParams(location.search).get('cycle');
+    if (isAdmin && linked && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(linked)) {
+      const request = selection + 1;
+      await show('published');
+      if (activeViewer() && request === selection) await open(linked.toLowerCase(), false, true);
+    } else void show('in_review');
     }
     void start();
   </script>
@@ -975,6 +1083,9 @@ const confirmations = [
   #review-load:not(:empty) {margin:14px 0}
   .review,.checklist {border-radius:20px;padding:clamp(14px,2vw,24px);margin-top:18px}
   .review {background:#e8f5ff}
+  #org-review {margin-top:12px;padding-top:12px;border-top:1px solid currentColor;overflow-wrap:anywhere}
+  #org-status {margin:0;font-size:.95rem}
+  #verify-org {margin-top:10px;min-height:44px;max-width:100%;white-space:normal}
   .review header,.checklist header,.deployment,.review-footer,.publishing-actions {display:flex;align-items:center;justify-content:space-between;gap:10px}
   .review header>div {min-width:0}
   .review header :global(.stamp) {width:100px;flex:none}

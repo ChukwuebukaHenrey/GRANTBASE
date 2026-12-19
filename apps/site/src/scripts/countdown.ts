@@ -4,10 +4,17 @@
 // (the daily rebuild keeps it close).
 import { countdownLabel, countdownTone } from '../../../../packages/catalogue/src/index.ts';
 
-export function refreshCountdowns(root: ParentNode = document): void {
+import { deadlineTimer, nextMidnightWAT } from './deadline-updates';
+
+const schedule = deadlineTimer(document.documentElement, () => refreshCountdowns());
+export function refreshCountdowns(): void {
   const now = new Date().toISOString();
-  for (const el of root.querySelectorAll<HTMLElement>('[data-countdown]')) {
+  const ms = Date.parse(now);
+  let due = Infinity;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-countdown]')) {
     const deadline = el.dataset.countdown || null;
+    const expiry = Date.parse(el.dataset.reviewExpires || deadline || '');
+    if (expiry > ms) due = Math.min(due, expiry, nextMidnightWAT(ms));
     el.textContent = countdownLabel(deadline, now, el.dataset.rolling === 'true');
     el.dataset.tone = countdownTone(deadline, now);
     const card = el.closest<HTMLElement>('[data-cycle]');
@@ -23,4 +30,5 @@ export function refreshCountdowns(root: ParentNode = document): void {
       if (status) status.textContent = el.dataset.reviewExpires ? 'Check expired' : 'Closed';
     }
   }
+  schedule(due);
 }

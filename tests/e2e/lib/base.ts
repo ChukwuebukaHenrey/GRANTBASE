@@ -43,6 +43,17 @@ export function known(id: string, why: string) {
 const SUPABASE = /fixture-test\.supabase\.co/;
 export async function isolate(page: Page, signedIn = false) {
   await page.route(/challenges\.cloudflare\.com/, (r) => r.abort());
+  // Fixture-only challenge script. No Cloudflare traffic, no production bypass.
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js', r => r.fulfill({
+    contentType: 'application/javascript',
+    body: `const widget = document.querySelector('.cf-turnstile');
+      const verification = document.createElement('input');
+      verification.type = 'hidden';
+      verification.name = 'cf-turnstile-response';
+      widget.append(verification);
+      window.turnstile = { reset() { verification.value = 'fixture-' + widget.dataset.action; } };
+      window.turnstile.reset();`,
+  }));
   await page.route(SUPABASE, (r) => supabaseDefault(r, signedIn));
 }
 function supabaseDefault(route: Route, signedIn: boolean) {

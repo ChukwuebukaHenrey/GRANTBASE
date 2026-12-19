@@ -1,5 +1,5 @@
-// Staging-only, on-demand discovery. No service credential, database writes or publication.
-import { fetchHackClub } from '../../apps/worker/src/hack-club.ts';
+// Staging-only daily discovery with on-demand fallback. No service credential, database writes or publication.
+import { fetchHackClub, reviewHackClub } from '../../apps/worker/src/hack-club.ts';
 
 const origin = 'https://grantbase-staging.pages.dev';
 const project = 'https://gucafmihsysrqftdeico.supabase.co';
@@ -48,6 +48,22 @@ export async function onRequest(ctx: Context) {
   } catch { return fail(503, 'Staff check unavailable.'); }
 
   // Only share the public fields of the provider feed. Auth responses and private requests never enter this cache.
+  // This read also checks staff rights in the database. Never put an authenticated response into shared cache.
+  try {
+    const snapshot = await fetch(project + '/rest/v1/rpc/latest_hack_club', {
+      method:'POST', body:'{}', redirect:'manual', signal:AbortSignal.timeout(3000),
+      headers: { apikey:ctx.env.PUBLIC_SUPABASE_ANON_KEY, Authorization:ctx.request.headers.get('Authorization')!,
+        'Content-Type':'application/json', 'Cache-Control':'no-store' },
+    });
+    if (snapshot.ok) {
+      const data = await snapshot.json() as {checked_at: string; leads: unknown[]}|null;
+      const age = data && Date.now() - Date.parse(data.checked_at);
+      if (data && age !== null && age >= -60000 && age < 26*3600000 && Array.isArray(data.leads)) {
+        return Response.json({ ...reviewHackClub([]), checked_at: data.checked_at, leads: data.leads },
+          { headers:noStore });
+      }
+    }
+  } catch { /* Use the existing on-demand API when scheduled checks are unavailable. */ }
   const cache = (globalThis.caches as (CacheStorage & { default?: Cache }) | undefined)?.default;
   const cached = await cache?.match(cacheKey).catch(() => undefined);
   if (cached?.ok) return new Response(cached.body, { headers: { ...noStore, 'Content-Type': 'application/json' } });

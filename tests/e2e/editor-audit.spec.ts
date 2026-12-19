@@ -146,3 +146,18 @@ test('a draft never drops an unavailable organisation', async ({ page }) => {
   await expect(page.locator('#review-load')).toContainText('unavailable editor settings');
   await expect(page.locator('#editor')).toBeHidden();
 });
+
+test('an account switch removes an open draft and allows leaving the old session', async ({ page }) => {
+  await staff(page, () => undefined);
+  await queue(page, 'new');
+  await page.locator('#ed input[name=name]').fill('Private draft');
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('sb-fixture-test-auth-token');
+    channel.postMessage({event:'SIGNED_IN',session:{user:{id:'u2'}}});
+    channel.close();
+  });
+  await expect(page.locator('#session-ended')).toContainText('switched accounts');
+  await expect(page.locator('#app')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Grantbase home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+});

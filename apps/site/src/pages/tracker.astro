@@ -40,6 +40,7 @@ const stages = [
     </template>
   </section>
   <script>
+    import { watchListings } from '../scripts/deadline-updates';
     import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { supabase } from '../lib/supabase';
     import { TYPE_LABEL,listingBoundary,type PublicDoc } from '../../../../packages/catalogue/src/index.ts';
@@ -53,7 +54,7 @@ const stages = [
         lanes.classList.toggle('as-list',button.dataset.layout==='list');
       };
     }
-    type Item = {doc: PublicDoc;stage:string};
+    import type { SavedItem as Item } from '../lib/shortlist';
     document.addEventListener('gb:workspace',event=>{
       const {items,userId} = (event as CustomEvent<{items:Item[];userId:string|null}>).detail;
       root.hidden=false;
@@ -63,6 +64,9 @@ const stages = [
         link.textContent='Sign in to track';
         note.textContent='Sign in to see your saved opportunities and update your progress.';
       } else if(!items.length) note.textContent='Start by saving an opportunity. It will appear under Considering.';
+      const dateLabel = (d: PublicDoc, now: string) => isOpen(d, now) ? deadlineText(d) :
+        d.open_when_checked && d.status === 'published' ? 'Registration needs rechecking' : 'Closed';
+      const labels = new Map<PublicDoc, HTMLElement>();
       const render = (focus?:string) => {
         const now = new Date().toISOString();
         for (const lane of lanes.querySelectorAll<HTMLElement>('[data-stage]')) {
@@ -80,8 +84,9 @@ const stages = [
             link.href='/p/'+encodeURIComponent(d.programme_slug);
             link.textContent=d.programme_name;
             rememberListing(link, () => lanes.classList.contains('as-list') ? 'list' : 'board');
-            card.querySelector('.date')!.textContent= isOpen(d,now) ? deadlineText(d) :
-              d.open_when_checked && d.status==='published' ? 'Registration needs rechecking' : 'Closed';
+            const date = card.querySelector<HTMLElement>('.date')!;
+            date.textContent = dateLabel(d, now);
+            labels.set(d, date);
             const select = card.querySelector('select')!;
             select.setAttribute('aria-label','Stage for '+d.programme_name);
             select.value=item.stage;
@@ -91,8 +96,9 @@ const stages = [
               note.textContent='Saving your progress…';
               for (const el of lanes.querySelectorAll('select')) el.disabled=true;
               try {
+                if (!item.created) throw new Error('Missing save timestamp');
                 const {error,data}=await supabase.from('save').update({application_stage:stage})
-                  .eq('member_id',userId).eq('cycle_id',d.cycle_id).eq('application_stage',item.stage)
+                  .eq('member_id',userId).eq('cycle_id',d.cycle_id).eq('created_at',item.created).eq('application_stage',item.stage)
                   .select('application_stage').single();
                 if(error || data?.application_stage!==stage) throw new Error('Save failed');
                 item.stage=stage;
@@ -115,6 +121,10 @@ const stages = [
       const visit = returningVisit();
       if (visit?.view === 'list') root.querySelector<HTMLButtonElement>('[data-layout=list]')!.click();
       render();
+      watchListings(root, items.map(item => item.doc), () => {
+        const now = new Date().toISOString();
+        for (const [doc, label] of labels) label.textContent = dateLabel(doc, now);
+      });
       restoreListing(lanes, visit);
     });
   </script>

@@ -71,7 +71,20 @@ Rules: secrets never in the repo (`.gitignore` covers `.env*`); a secret pasted 
 
 **Paystack paid but campaign not active.** Find the reference in Paystack, then `select * from payment where reference = '…'`. If missing, replay the webhook from the Paystack dashboard (recording is idempotent).
 
-**A member asks for their data / deletion.** They can delete in Account. For an export request, run the saved query `member_export(uuid)` (to add) and send within 30 days; log the request.
+**A member asks for their data or deletion.** Members can delete their account in Account. Log the request date and case number. Verify the requester through the signed-in account, confirm the member UUID and respond within 30 days.
+
+For an access request, use a private `psql` session as the owner of `public.member` from the repository root. Disable terminal recording and use a protected workspace. Run the following in a single session, replacing the UUID with the verified member ID.
+
+```sql
+begin;
+\i db/member-export.sql
+select jsonb_pretty(pg_temp.member_export('00000000-0000-0000-0000-000000000000'::uuid));
+rollback;
+```
+
+The temporary helper disappears on rollback. A null result requires manual review of identity and account status. The result covers the confirmed account, directly linked profile fields, saves, stages, reminders, consent, calendar dates and activity history. Review separately any relevant private fields such as grade data, provider records, subscriptions, forms and enquiries. An email match alone cannot prove ownership. Browser-only preferences stay on the member's device. Remove third-party information before delivery.
+
+Return the reviewed copy through a secure channel to the verified requester. Record completion against the case number and remove working copies. Keep the export out of logs, tickets and source control.
 
 ## Static site headers
 

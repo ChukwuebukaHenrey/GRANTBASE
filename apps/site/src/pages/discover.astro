@@ -118,6 +118,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     import { matchesSuggestion, readSuggestions } from '../lib/suggestions';
     import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { resultCard } from '../scripts/directory-card';
+    import { deadlineTimer } from '../scripts/deadline-updates';
     import { refreshCountdowns } from '../scripts/countdown';
 
     const form = document.getElementById('filters') as HTMLFormElement;
@@ -135,6 +136,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     let currentPage = Number(data.dataset.page);
     let suggested = false;
     let choices = readSuggestions();
+    // Expiry affects result counts and paging even when the card isn't on this page.
+    const schedule = deadlineTimer(list, () => {
+      if (rows) apply(read(), currentPage);
+      else void update(0, currentPage);
+    });
+    schedule(Number(data.dataset.expires));
 
     function loadIndex() {
       return loading ??= (async () => {
@@ -248,7 +255,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       const query = { discipline: s.discipline || undefined, level: s.level || undefined, closing: s.closing || undefined, noFee: s.nofee, fullyFunded: s.funded };
       const totals = new Map<string, number>();
       const nowMs = Date.parse(now);
+      const days = s.closing === 'week' ? 7 : s.closing === 'month' ? 31 : 0;
+      let due = Infinity;
       const matching = rows.filter(row => {
+        if (row.expires > nowMs) due = Math.min(due, row.expires);
+        const enters = row.expires - days * 86_400_000;
+        if (days && enters > nowMs) due = Math.min(due, enters);
         if (row.expires <= nowMs || (suggested && !matchesSuggestion(row.doc, choices))) return false;
         if (s.q && !matchesQuery(row.search, s.q) && !searchHits?.has(row.doc.programme_slug)) return false;
         if (!matchesFilters(row, query, now)) return false;
@@ -273,7 +285,8 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         return card;
       });
       if (nodes.length !== list.children.length || nodes.some((node, i) => node !== list.children[i])) list.replaceChildren(...nodes);
-      refreshCountdowns(list);
+      schedule(due);
+      refreshCountdowns();
       pages.hidden = last <= 1;
       prev.hidden = currentPage <= 1;
       next.hidden = currentPage >= last;

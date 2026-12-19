@@ -3,11 +3,12 @@
 import { escapeHtml, render } from './index.ts';
 import { TEMPLATES, EMAIL_TOKENS } from './templates.ts';
 import { formatDeadline, daysLeft } from '../../catalogue/src/index.ts';
+import { isOpen } from '../../catalogue/src/display.ts';
 import { unsubscribeToken } from '../../platform/src/index.ts';
 import type { OutboxRow, Rendered } from './dispatch.ts';
 
 export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_on?: string | null; deadline_tz?: string;
-  rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string }
+  open_when_checked?: boolean; last_checked_at?: string | null; rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string }
 export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
 
 /** Reminder headline from the REAL time left at send time (Lagos calendar days), never from the planned offset:
@@ -20,6 +21,7 @@ export function reminderPhrase(deadlineIso: string, now: Date): string {
 export function deadlineText(c: CycleCtx): string {
   if (c.deadline_at) return c.rolling ? `${formatDeadline(c.deadline_at)} (final date; applications reviewed as they arrive)` : formatDeadline(c.deadline_at);
   if (c.deadline_on) return c.deadline_on + ' (time not stated)';
+  if (c.open_when_checked) return 'Deadline not listed. Check with the organiser before applying.';
   return c.rolling ? 'Rolling (no fixed deadline)' : 'See the official page';
 }
 
@@ -68,13 +70,20 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
       }
       // a correction for a listing that is no longer public would describe a page nobody can open (LOG-20)
       if (row.template === 'cycle_corrected' && c.status && c.status !== 'published' && c.status !== 'closed') throw new Error(`skip: cycle is ${c.status}`);
+      if (row.template === 'cycle_withdrawn' && (c.status === 'published' || c.status === 'closed')) {
+        throw new Error('skip: listing is public again');
+      }
       Object.assign(vars, { title: c.programme_name, label: c.label, deadline: deadlineText(c), page_url: c.page_url, go_url: c.go_url ?? c.page_url,
         days_phrase: daysPhrase });
       break;
     }
     case 'weekly_digest': {
+      // Status can lag the clock between runs of the expiry job. Use the
+      // same WAT date and seven-day review cutoffs as the live catalogue.
+      const now = (d.now ?? new Date()).toISOString();
       const load = async (ids: unknown) => (await Promise.all((ids as string[] ?? []).slice(0, 10).map((id) => d.loadCycle(id))))
-        .filter((c): c is CycleCtx => !!c && (!c.status || c.status === 'published'));
+        .filter((c): c is CycleCtx => !!c && c.status === 'published'
+          && isOpen({ ...c, status: c.status, deadline_at: c.deadline_at ?? null }, now));
       const fresh = await load(row.payload.new), closing = await load(row.payload.closing);
       if (fresh.length + closing.length === 0) throw new Error('skip: digest has no live items');
       const none = `<p style="margin:0 0 12px;color:${EMAIL_TOKENS.muted}">Nothing this week.</p>`;

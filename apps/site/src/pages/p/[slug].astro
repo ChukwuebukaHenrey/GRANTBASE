@@ -1,4 +1,5 @@
 ---
+import Form from '../../components/TurnstileForm.astro';
 import { availability } from '../../lib/availability';
 // S3 Listing detail. Carries gb-version/gb-hash markers that scripts/verify-deploy.ts reads after each deploy.
 // Every statement about the listing comes from packages/catalogue display rules; embedded JSON goes through safeJson (SEC-08).
@@ -137,22 +138,20 @@ const statusBadge = closed
 
   <section id="report" class="panel report" aria-labelledby="report-h" data-pagefind-ignore>
     <h2 id="report-h">Report a problem</h2>
-    {reportPaused ? <p>Reports are paused on staging. Check the <a href={d.official_url} rel="noopener nofollow">organiser’s page</a> before applying.</p> :
-    <form data-report={d.cycle_id} novalidate>
+    {reportPaused && <p data-report-paused>Reports are paused on staging. Check the <a href={d.official_url} rel="noopener nofollow">organiser’s page</a> before applying.</p>}
+    {(!reportPaused || import.meta.env.PUBLIC_STAGING_SUBMISSION_CHECK) &&
+    <Form id="report-form" action="report" cycle={d.cycle_id} endpoint="/api/report" submitLabel="Send report"
+      success="Thank you. An editor will check this within 2 working days.">
       <fieldset><legend>What's wrong?</legend>
         {[['deadline','The deadline is wrong'],['link','The link is broken or goes somewhere else'],['eligibility','Who can apply is wrong'],['scam','This looks like a scam or asks for money'],['other','Something else']].map(([v, l]) =>
           <label class="check"><input type="radio" name="field" value={v} required /> <span>{l}</span></label>)}
       </fieldset>
       <label class="field"><span>Details (optional)</span><textarea name="note" maxlength="1000" rows="3"></textarea></label>
-      <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action="report"></div>
-      <button class="btn" type="submit">Send report</button>
-      <p class="form-msg" role="status" data-report-msg></p>
-    </form>}
+    </Form>}
   </section>
 
   <script type="application/json" id="gb-eligibility" set:html={safeJson(fitData)} />
   <script>
-    import { postForm, loadTurnstile, resetTurnstile, FORM_COPY } from '../../scripts/forms';
     // Keep the same search and filters on a trip back to the directory.
     if (document.referrer) {
       const source = new URL(document.referrer);
@@ -172,6 +171,15 @@ const statusBadge = closed
     // Save: a plain link to sign-in without JavaScript; with it, saves directly when a session exists (RLS: own rows only).
     import { takeSave } from '../../lib/save-intent';
     const save = document.querySelector<HTMLAnchorElement>('[data-save]');
+    const signInHref = save?.href;
+    function clearSaved() {
+      if (!save || !signInHref) return;
+      save.classList.remove('is-saved');
+      save.replaceChildren(save.querySelector('svg')!, 'Save');
+      save.href = signInHref;
+      save.setAttribute('aria-label', 'Save');
+      document.getElementById('save-msg')!.textContent = '';
+    }
     function saved(a: HTMLAnchorElement) {
       a.classList.add('is-saved');
       a.replaceChildren(a.querySelector('svg')!, 'Saved');
@@ -212,7 +220,7 @@ const statusBadge = closed
         if (gbApply) history.replaceState(state, '');
         if (!save || !Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key))) return;
         const { checkSaved } = await import('../../scripts/application-return');
-        if (await checkSaved(save.dataset.save!, gbApply) && !save.hasAttribute('aria-busy')) saved(save);
+        if (await checkSaved(save.dataset.save!, clearSaved, gbApply) && !save.hasAttribute('aria-busy')) saved(save);
       } catch { /* Keep the sign-in link usable if storage is blocked. */ }
     }
     const member = takeSave(save?.dataset.save);
@@ -220,24 +228,6 @@ const statusBadge = closed
     else void syncSaved();
     // A cached history entry can outlive a removal, sign-out or deadline.
     window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
-    // Report form: Turnstile loads only when the form comes into view or is used (keeps it off first load).
-    const report = document.querySelector<HTMLFormElement>('[data-report]');
-    if (report) {
-      const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { loadTurnstile(); io.disconnect(); } }, { rootMargin: '400px' });
-      io.observe(report); report.addEventListener('focusin', () => loadTurnstile(), { once: true });
-      report.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!report.checkValidity()) { report.reportValidity(); return; }
-        const fd = new FormData(report); const out = report.querySelector<HTMLElement>('[data-report-msg]')!; const btn = report.querySelector<HTMLButtonElement>('button[type=submit]')!;
-        btn.disabled = true; btn.setAttribute('aria-busy', 'true'); out.textContent = FORM_COPY.sending;
-        const r = await postForm('/api/report', { cycle_id: report.dataset.report, field: fd.get('field'), note: fd.get('note'), turnstile: fd.get('cf-turnstile-response') });
-        out.textContent = r.ok ? 'Thank you. An editor will check this within 2 working days.'
-          : r.message === FORM_COPY[429] ? 'Too many reports from your connection. Try again in a minute.'
-          : r.message === FORM_COPY.offline || r.message === FORM_COPY[403] ? r.message : 'We could not send that. Please try again.';
-        if (r.ok) report.reset();
-        btn.disabled = false; btn.removeAttribute('aria-busy'); resetTurnstile();
-      });
-    }
   </script>
   <script>
     // Check my fit: the eligibility engine runs in the browser against a profile kept on this device (localStorage
@@ -357,7 +347,6 @@ const statusBadge = closed
   #fit summary,.sources summary {cursor:pointer;padding:12px 0;font-weight:600}
   .evidence,.report {padding:clamp(20px,3vw,40px);border-radius:26px;background:white;margin-top:18px}
   .report {max-width:none}
-  .report form {max-width:46rem}
   .quotes {margin-top:12px}
   .quotes li {border:0;background:var(--canvas)}
   .quotes a {overflow-wrap:anywhere}

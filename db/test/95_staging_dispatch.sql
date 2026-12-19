@@ -71,3 +71,34 @@ begin
   end;
 end $$;
 rollback;
+
+begin;
+\ir ../staging-dispatch.sql
+\ir ../staging-hack-club.sql
+\ir ../staging-hack-club.sql
+select t.ok((select count(*) = 1 from cron.jobs where name='hack-club-review'), 'HC1 one daily schedule');
+select t.ok(not has_function_privilege('anon','public.latest_hack_club()','execute')
+   and not has_function_privilege('authenticated','public.store_hack_club(jsonb)','execute')
+   and not has_function_privilege('service_role','app.enqueue_hack_club()','execute'),
+   'HC2 storage and scheduler permissions');
+select app.enqueue_hack_club();
+select digest as issued from app.dispatch_ticket where digest like 'hack-club:%' \gset
+set local role service_role;
+select public.consume_dispatch_ticket(split_part(:'issued',':',2)) as wrong_mode \gset
+select public.consume_dispatch_ticket(:'issued') as accepted \gset
+select public.consume_dispatch_ticket(:'issued') as replay \gset
+select public.store_hack_club('[{"title":"new"}]');
+reset role;
+select t.ok(not :'wrong_mode'::boolean and :'accepted'::boolean and not :'replay'::boolean,
+ 'HC3 one-use source ticket does not authorize a normal dispatch');
+select t.as_user('authenticated',gen_random_uuid());
+select t.ok(public.latest_hack_club() is null, 'HC4 member cannot read the snapshot');
+reset role;
+select t.as_user('authenticated',(select user_id from public.staff limit 1));
+select t.ok(public.latest_hack_club()#>>'{leads,0,title}'='new','HC5 staff can read fresh leads');
+reset role;
+update app.hack_club_snapshot set checked_at=now()-interval '27 hours';
+select t.as_user('authenticated',(select user_id from public.staff limit 1));
+select t.ok(public.latest_hack_club() is null,'HC6 stale snapshots stay hidden');
+reset role;
+rollback;

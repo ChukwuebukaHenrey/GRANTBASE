@@ -70,6 +70,7 @@ import Stamp from './Stamp.astro';
 </section>
 
 <script>
+  import { watchListings } from '../scripts/deadline-updates';
   import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
   import type { PublicDoc } from '../lib/data';
   import { listingBoundary } from '../../../../packages/catalogue/src/index.ts';
@@ -247,6 +248,7 @@ import Stamp from './Stamp.astro';
     if (!data.catalogue) all = false;
     calendar.hidden = false;
     update(reset && !restoreDate);
+    watchListings(calendar, [...data.items.map(item => item.doc), ...data.catalogue ?? []], () => update(false));
     restoreListing(calendar, visit);
   });
   el('mine').onclick = () => { all = false; update(true); };

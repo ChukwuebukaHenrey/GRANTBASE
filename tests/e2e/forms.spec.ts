@@ -46,7 +46,7 @@ for (const F of FORMS) {
     });
 
     test('success shows the spec copy in role=status and clears the form', async ({ page }) => {
-      let body: any; await page.route(F.endpoint, (r) => { body = r.request().postDataJSON(); r.fulfill({ status: 202, json: F.ref ? { reference: F.ref } : {} }); });
+      let body: any; await page.route(F.endpoint, (r) => { body = r.request().postDataJSON(); r.fulfill({ status: 202, json: F.ref ? { reference: F.ref } : { status: 'check_your_email' } }); });
       const expected = await F.fill(page);
       await page.locator(`${F.id} button[type=submit]`).click();
       await expect(page.locator(`${F.id} [data-msg]`)).toHaveText(F.success);
@@ -150,6 +150,8 @@ test.describe('forms without JavaScript', () => {
     await page.goto(F.path);
     await expect(page.locator('h1')).toHaveText(F.h1);
     await expect(page.locator(`${F.id} button[type=submit]`)).toBeVisible();
+    await expect(page.locator(`${F.id} button[type=submit]`)).toBeDisabled();
+    await expect(page.locator(F.id)).toHaveAttribute('method', 'post');
   });
 });
 

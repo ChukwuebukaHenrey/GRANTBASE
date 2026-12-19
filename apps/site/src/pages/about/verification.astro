@@ -3,6 +3,7 @@
 import Base from '../../layouts/Base.astro';
 import Stamp from '../../components/Stamp.astro';
 import { DOCS } from '../../lib/data';
+import { availability } from '../../lib/availability';
 import { isOpen } from '../../../../../packages/catalogue/src/display.ts';
 type Quote = { field: string; quote: string; url: string };
 const now = new Date().toISOString();
@@ -11,12 +12,16 @@ const examples = DOCS.filter(d => isOpen(d, now)).map(d => ({
 }));
 const example = examples.find(item => item.quote);
 const icons = ['eye','shield','clock','flag','bin'] as const;
+const {formsPaused, remindersPaused} = availability(Astro.site);
+const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
 const steps = [
   ['Official source only.', "Every listing links to the organiser's own website. We record the organiser’s wording on eligibility and deadlines. If there’s no deadline, we check for rolling admission or evidence that registration is open."],
   ['Risk checks.', "Listings that ask for a fee, use a free email address, link away from the organiser's domain or look like another organisation's name get a second review. High-risk listings need a senior editor."],
   ['Re-checks.', 'Each listing shows when we last checked it. Saved opportunities are re-checked before reminders go out.'],
-  ['Reports.', 'Anyone can report a problem. When two different people report the same listing, we stop sending people to it until an editor has looked.'],
-  ['Removal.', 'If we remove something you saved, we email you straight away and tell you not to pay anyone about it.'],
+  ['Reports.', formsPaused ? 'Reports are paused on staging. Check the organiser’s own website before applying.'
+    : 'Anyone can report a problem. Independent scam reports can pause an application link until an editor reviews the listing.'],
+  ['Removal.', remindersPaused ? 'Email alerts are paused on staging. If a saved listing disappears, check with the organiser before applying.'
+    : 'If we remove something you saved, we email you straight away and tell you not to pay anyone about it.'],
 ];
 ---
 <Base title="How we check listings" current="verification">
@@ -43,7 +48,10 @@ const steps = [
   </ol>
   <section class="service-end report-box" aria-labelledby="report">
     <h2 id="report">Report a scam or a wrong listing</h2>
-    <p>Use <strong>Report a problem</strong> on the listing page. If someone contacted you directly claiming to be from Grantbase, email <a href="mailto:safety@grantbase.ng">safety@grantbase.ng</a>. We will never ask you for money, your BVN, or your bank details.</p>
+    <p>{formsPaused ? 'Reports are paused on staging. If a listing looks suspicious, stop and contact the organiser directly through its official website.'
+      : <>Use <strong>Report a problem</strong> on the listing page.</>}{' '}
+      {!staging && <>If someone contacted you directly claiming to be from Grantbase, email <a href="mailto:safety@grantbase.ng">safety@grantbase.ng</a>.{' '}</>}
+      We will never ask you for money, your BVN or your bank details.</p>
   </section>
   <section class="prose fit-note">
     <h2>What "Check my fit" means</h2>
