@@ -41,7 +41,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
     </div>
   <section class="card cal" id="cal" hidden>
     <h2>Add deadlines to your calendar</h2>
-    {calendarPaused ? <p>Calendar sync is paused. You can still <a href="/calendar">download individual deadlines</a>.</p> : <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>}
+    {calendarPaused ? <p>Calendar sync is paused. You can still <a href="/calendar">download individual deadlines</a>.</p> : <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it. Calendar sync includes deadlines with a confirmed time. A new link replaces the previous one.</p>}
     <button class="btn secondary" id="mkcal" type="button" disabled={calendarPaused}>Create calendar link</button>
     <p id="calout" class="form-msg muted" role="status"></p>
   </section>
@@ -216,10 +216,33 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           state.prepend(notice);
         }
         cal.hidden = docs.length === 0;
-        document.getElementById('mkcal')!.onclick = async () => {
-          const t = randomToken(); const { error: e } = await supabase.rpc('create_calendar_token', { p_token: t });
-          document.getElementById('calout')!.textContent = e ? 'Could not create a link. Try again.' : `Your calendar link (any older link stops working): ${location.origin}/cal/${t}.ics`;
+        const create = document.getElementById('mkcal') as HTMLButtonElement;
+        const output = document.getElementById('calout')!;
+        create.onclick = async () => {
+          if (create.disabled) return;
+          create.disabled = true;
+          try {
+            const { data: settings, error } = await supabase.rpc('my_settings');
+            if (error || typeof settings?.calendar !== 'boolean') throw new Error('Calendar status unknown');
+            if (settings.calendar && !confirm('Replace your calendar link? Apps using the old link will stop receiving deadlines.')) return;
+            const token = randomToken();
+            output.textContent = 'Creating link…';
+            const result = await supabase.rpc('create_calendar_token', { p_token: token });
+            if (result.error) throw result.error;
+            output.textContent = `Your private calendar link is ${location.origin}/cal/${token}.ics`;
+            create.textContent = 'Replace calendar link';
+          } catch {
+            output.textContent = 'Could not confirm your calendar link. Please try again.';
+          } finally {
+            create.disabled = false;
+          }
         };
+        supabase.auth.onAuthStateChange((event, session) => {
+          if (event === 'SIGNED_OUT' || (session && session.user.id !== user.id)) {
+            output.textContent = '';
+            cal.hidden = true;
+          }
+        });
       }
     } catch {
       state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p><a class="btn secondary" href="/saved">Try again</a>';

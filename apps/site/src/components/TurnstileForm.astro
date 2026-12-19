@@ -6,12 +6,15 @@ import Arrow from './Arrow.astro';
 interface Props { id: string; endpoint: string; action: 'subscribe' | 'submit' | 'enquiry' | 'report'; success: string; submitLabel: string }
 const { id, endpoint, action, success, submitLabel } = Astro.props;
 const services = availability(Astro.site);
-const paused = action === 'subscribe' ? services.digestPaused : services.formsPaused;
+const paused = action === 'subscribe' ? services.digestPaused
+  : action === 'submit' ? services.submissionsPaused : services.formsPaused;
+const check = action === 'submit' && paused && Astro.site?.hostname === 'grantbase-staging.pages.dev'
+  ? import.meta.env.PUBLIC_STAGING_SUBMISSION_CHECK : undefined;
 ---
-<form id={id} class="gb-form" data-endpoint={endpoint} data-success={success} novalidate>
+<form id={id} class="gb-form" data-endpoint={endpoint} data-success={success} data-check={check} data-sitekey={check ? import.meta.env.PUBLIC_TURNSTILE_SITE_KEY : undefined} novalidate>
   {paused && <p class="paused" role="status">This form is paused on staging.</p>}
   <slot />
-  {!paused && <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action}></div>}
+  {!paused && <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action} data-size="flexible"></div>}
   <button class="btn has-icon cta" type="submit" disabled={paused}>{submitLabel} <Arrow /></button>
   <p class="form-msg" role="status" data-msg></p>
 </form>
@@ -19,6 +22,9 @@ const paused = action === 'subscribe' ? services.digestPaused : services.formsPa
   import { postForm, loadTurnstile, resetTurnstile, FORM_COPY } from '../scripts/forms';
   if (document.querySelector('.cf-turnstile')) loadTurnstile();
   for (const f of document.querySelectorAll<HTMLFormElement>('form[data-endpoint]')) {
+    if (f.dataset.check && f.id === 'submit' && location.hash.startsWith('#check=')) {
+      void import('../scripts/check-submission').then(({prepare}) => prepare(f));
+    }
     f.addEventListener('input', () => {
       if (f.hasAttribute('data-complete')) {
         f.removeAttribute('data-complete');
@@ -37,7 +43,7 @@ const paused = action === 'subscribe' ? services.digestPaused : services.formsPa
       f.toggleAttribute('data-complete', r.ok);
       if (r.ok) { out.textContent = f.dataset.success!.replace('{ref}', r.reference ?? ''); f.reset(); }
       else out.textContent = r.message;
-      btn.disabled = false; btn.removeAttribute('aria-busy'); resetTurnstile();
+      btn.disabled = r.ok && f.dataset.trial === 'true'; btn.removeAttribute('aria-busy'); resetTurnstile();
     });
   }
 </script>
