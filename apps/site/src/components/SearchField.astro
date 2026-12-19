@@ -11,15 +11,15 @@ const { label } = Astro.props as { label: string };
 </div>
 <style>
   label { font-size: .875rem; font-weight: 600; margin-bottom: 8px; }
-  .search-row { display: flex; align-items: center; gap: 12px; background: white; padding: 6px 6px 6px 20px; border-radius: 36px; border: 1px solid #93a096; box-shadow: 0 4px 0 #142c2510; }
+  .search-row { display: flex; align-items: center; gap: 12px; background: var(--ivory); padding: 10px 18px; border-radius: 14px; }
   .search-row:focus-within { outline: 3px solid var(--forest); outline-offset: 2px; }
   svg { flex: none; color: var(--muted); }
-  .search-row input { flex: 1; max-width: none; min-width: 0; padding: 0; border: none; outline: none; font-size: 1rem; }
+  .search-row input { flex: 1; max-width: none; min-width: 0; padding: 0; border: none; background: transparent; outline: none; font-size: 1rem; }
   .search-row input::placeholder { color: var(--muted); }
-  .search-row .btn { background: var(--forest); font-weight: 600; border: none; padding-inline: 26px; }
-  .search-row .btn:hover { background: #285443; }
+  .search-row .btn { background: var(--citron); color: var(--ink); min-height: 44px; border: none; padding-inline: 26px; }
+  .search-row .btn:hover { background: #b6e34b; }
   @media (max-width: 600px) {
-    .search-row { gap: 7px; padding: 4px 4px 4px 12px; }
+    .search-row { gap: 7px; padding: 8px 10px; }
     .search-row .btn { padding-inline: 14px; min-height: 44px; font-size: .875rem; }
     svg { width: 18px; }
   }

@@ -61,17 +61,18 @@ Homepage contract (approved design, Dec 2026). Listing previews never exceed 6; 
 │ │ discipline. …            │ │
 │ │ [Explore opportunities ↗]│ │  → /discover
 │ │ [How it works]           │ │  → /about/verification
-│ │ Search opportunities     │ │  visible label
-│ │ [ e.g. engineering… ][Search] │  GET /discover?q=
 │ └──────────────────────────┘ │
 │ ┌ What are you looking for? ┐ │  category browser 2×2 → /discover?type=scholarship|grant|internship|fellowship
 │ │ [Browse all opportunities]│ │
 │ └──────────────────────────┘ │
 │ ┌ Opportunity spotlight ───┐ │  forest panel: the open listing closing soonest
 │ └──────────────────────────┘ │
+│ Search opportunities         │  visible label
+│ [ e.g. law scholarship ][Search] │  GET /discover?q=
 │ [Sponsored] card             │  only when a home_featured placement is active; labelled, never in organic order
 │ Featured opportunities       │  H2, up to 3 cards (mix of types), spotlight not repeated
 │ [View all opportunities ↗]   │  → /discover
+│ Browse by discipline         │  /discover?discipline=… for fields in the open catalogue
 │ Get the weekly digest [Sub]  │  card → /subscribe (link, not a form)
 └──────────────────────────────┘
 ```

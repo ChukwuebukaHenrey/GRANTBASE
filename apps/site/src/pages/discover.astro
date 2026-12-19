@@ -19,23 +19,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   <form id="filters" action="/discover" method="get" novalidate>
     <div class="page-head">
       <div class="directory-intro">
-        <div>
-          <h1>Find your next opportunity.</h1>
-          <div class="searchbar" role="search">
-            <SearchField label="Search opportunities, topics or organisations" />
-          </div>
+        <p class="eyebrow">Explore what’s possible</p>
+        <h1>Find your next opportunity.</h1>
+        <p class="lead">Scholarships, grants, internships, fellowships and more. Start with your goals, not a crowded inbox.</p>
+        <div class="searchbar" role="search">
+          <SearchField label="Search opportunities, topics or organisations" />
         </div>
-        <svg class="flight" aria-hidden="true" viewBox="0 0 360 160" fill="none" stroke="#142c25" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
-          <circle cx="220" cy="80" r="68" stroke="none" fill="#f5bfa6"/>
-          <path d="M8 132C85 150 133 68 94 58S38 178 207 72" stroke-dasharray="6 7"/>
-          <path d="M180 58 320 12 266 117 237 88 209 106 216 71Z" fill="#142c25" transform="translate(0 4)"/>
-          <path d="M180 58 320 12 266 117 237 88 209 106 216 71Z" fill="#c9f36b"/>
-          <path d="M216 71 320 12 226 81 209 106Z" fill="#4c7651"/>
-          <path d="M226 81 209 106 237 88Z" fill="#142c25"/>
-          <path d="M226 81 320 12 266 117Z" fill="#e0f99f"/>
-          <path d="M147 16q1 14 12 16-11 1-12 16-2-15-13-16 11-2 13-16M312 96q1 14 12 16-11 1-12 16-2-15-13-16 11-2 13-16" fill="#142c25"/>
-          <path d="M183 105q1 17 15 19-14 1-15 19-2-18-16-19 14-2 16-19" fill="#fff"/>
-        </svg>
       </div>
       <fieldset class="chips">
         <legend class="visually-hidden">Opportunity type</legend>
@@ -265,23 +254,14 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
 </Base>
 
 <style>
-  .page-head { padding-top: 12px; }
-  .directory-intro { background: var(--ivory); border-radius: 26px; padding: 30px 40px; display: grid; grid-template-columns: minmax(0, 1fr) 32%; align-items: center; }
-  .directory-intro h1 { font-size: clamp(2rem,3.6vw,3.1rem); line-height: 1.1; letter-spacing: -.03em; color: var(--forest); margin-bottom: 20px; }
-  .searchbar { max-width: 40rem; }
-  .flight { width: 100%; }
-  @media (max-width: 810px) {
-    .directory-intro { display: block; padding: 22px 16px; border-radius: 20px; }
-    .directory-intro h1 { font-size: clamp(1.8rem,7vw,2.5rem); margin-bottom: 14px; }
-    .flight { display: none; }
-    .page-head { padding-bottom: 12px; }
-  }
-  .chips { position: relative; display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 22px 0 0; }
-  .chip { position: relative; flex: none; }
-  @media (max-width: 899px) { .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: var(--space-2); margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); scrollbar-width: thin; } }
+  .page-head { padding-top: 20px; }
+  .directory-intro h1 { font-size: clamp(2.4rem,6.4vw,5rem); line-height: 1.15; letter-spacing: -.022em; margin: 4px 0 14px; }
+  .directory-intro .lead { max-width: none; margin: 0 0 24px; font-size: 1rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 22px 0 0; }
+  .chip { position: relative; display: flex; align-items: center; min-height: var(--tap-min); cursor: pointer; }
   .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .chip span { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 14px; gap: 8px; border-radius: var(--radius-pill); background: white;
-    font-size: var(--text-sm); cursor: pointer; border: 1px solid #d6ded5; }
+  .chip span { display: inline-flex; align-items: center; min-height: 34px; padding: 0 13px; gap: 7px; border-radius: var(--radius-pill); background: var(--ivory);
+    font-size: var(--text-sm); cursor: pointer; border: 1px solid transparent; }
   .chip input:checked + span { background: var(--citron); font-weight: 600; }
   .chip small { font-size: .8rem; font-variant-numeric: tabular-nums; color: #395143; }
   .chip input:focus-visible + span { outline: 3px solid var(--forest); outline-offset: 2px; }
@@ -297,7 +277,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
   :global(body.no-scroll) { overflow: hidden; }
   @media (min-width: 900px) {
-    .layout { grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+    .layout { grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
     .filters-toggle { display: none; }
     .filter-panel { display: block; position: static; background: var(--ivory); border-radius: var(--radius); padding: var(--space-5); }
     .close-filters, .show-results { display: none; }
@@ -313,8 +293,13 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   #active :global(button) { display: inline-flex; align-items: center; gap: 10px; background: #ecf5e3; border: 0; border-radius: 24px; padding: 0 16px; min-height: 44px; color: var(--forest); font: inherit; font-size: .9rem; cursor: pointer; overflow-wrap: anywhere; }
   #active :global(button)::after { content: '×'; font-size: 1.2rem; }
   #active :global(button:hover) { background: var(--citron); }
-  @media (min-width: 1100px), (min-width: 710px) and (max-width: 899px) {
-    #results { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sort select { background-color: var(--ivory); border-color: transparent; border-radius: var(--radius-pill); }
+  @media (max-width: 660px) {
+    .directory-intro h1 { font-size: clamp(2.1rem,11.8vw,3.3rem); text-wrap: initial; }
+    .directory-intro .lead { margin-bottom: 16px; }
+    .chips { gap: 0 5px; }
+    .chip span { padding-inline: 9px; font-size: .82rem; gap: 5px; }
+    .page-head { padding-bottom: 14px; }
   }
   @media (max-width: 899px) {
     .layout { gap: 10px; }

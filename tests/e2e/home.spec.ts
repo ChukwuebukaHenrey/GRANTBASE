@@ -11,7 +11,7 @@ test.describe('S1 home', () => {
   test.beforeEach(async ({ page }) => { await page.goto('/'); });
 
   test('H1, hero actions and trust line copy', async ({ page }) => {
-    await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
+    await expect(page.locator('h1')).toHaveText('Find the next opportunity that moves your future forward.');
     await expect(page.locator('main').getByRole('link', { name: 'Explore opportunities' }).first()).toHaveAttribute('href', '/discover');
     await expect(page.locator('main').getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/about/verification');
     await expect(page.locator('footer')).toContainText('Grantbase never charges you to find or apply for an opportunity.');
@@ -62,6 +62,18 @@ test.describe('S1 home', () => {
     expect(OPEN.filter((d) => d.type === 'grant').length).toBe(0);
     await expect(page.locator('#results article:visible')).toHaveCount(0);
     await expect(page.locator('#empty-body')).toContainText('No open opportunities match these filters.');
+  });
+
+  test('field shortcuts match live Discover options and open a filtered list', async ({ page }) => {
+    const fields = page.locator('section[aria-labelledby=fields-h]');
+    const links = fields.locator('a[href^="/discover?discipline="]');
+    const expected = [...new Set(OPEN.flatMap((d) => d.disciplines))].filter((field) => field !== 'general');
+    const values = await links.evaluateAll((anchors: HTMLAnchorElement[]) => anchors.map((a) => new URL(a.href).searchParams.get('discipline')));
+    expect(values.sort()).toEqual(expected.sort());
+    await fields.locator('a[href="/discover?discipline=computing"]').click();
+    await expect(page.locator('select[name=discipline]')).toHaveValue('computing');
+    const matches = OPEN.filter((d) => d.disciplines.includes('computing') || d.disciplines.includes('general'));
+    await expect(page.locator('#results article:visible')).toHaveCount(matches.length);
   });
 
   test('spotlight shows the open listing that closes soonest', async ({ page }) => {
@@ -115,6 +127,7 @@ test.describe('S1 home states', () => {
     await expect(spotlightSection(page)).toContainText("New opportunities appear here once an editor has checked them against the organiser's official page. Get the weekly digest to hear when they do.".replace("'", '’'));
     await expect(featuredSection(page)).toContainText('There are no open listings right now. We only show opportunities an editor has checked; new ones are added every week.');
     await expect(page.locator('article')).toHaveCount(0);
+    await expect(page.locator('section[aria-labelledby=fields-h]')).toHaveCount(0);
     expect(await page.locator('body').innerText()).not.toMatch(FORBIDDEN_TEXT);
     await expect(page.locator('main')).not.toContainText(/sponsored/i);
   });

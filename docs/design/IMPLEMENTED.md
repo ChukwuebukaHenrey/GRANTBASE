@@ -2,9 +2,10 @@
 
 ## Staging redesign, 19 December 2026
 
-The current homepage, Discover and listing pages use the palette and wordmark from the design handoff below. Stack Sans Headline now covers headings and body text. The Framer project link identifies the same project as the handoff. Direct preview access was unavailable during this revision.
+The homepage and Discover now follow the desktop and phone layouts reviewed directly in the Grantbase Framer project (`PoIh9qwfE4lTIa3Wtzbq`). We used the project as a read-only reference. The site keeps its locally hosted Stack Sans Headline, accessible controls, real navigation and catalogue data.
 
-- Home leads with “Find your next opportunity.”, a custom book illustration and search. Featured opportunities come before the category browser and deadline spotlight.
+- Home uses a centred ivory hero, inline arrow, highlighted subtitle, category tiles and the soonest-closing spotlight above the search and featured cards. Field shortcuts below the cards use the same open-listing options as Discover. Empty catalogues omit those shortcuts.
+- Discover uses a full-width search bar, wrapping type filters and one column of results. The desktop sidebar becomes a filter dialog on phones so listings stay within reach. Save remains on the detail page.
 - Discover updates results and counts as the visitor types. Each type total includes all other filters. The fully funded filter (`funded=1`) requires an explicit full award. The fee filter remains independent. The level selector appears when there are known levels.
 - Remove individual filters without losing search or sort. The Discover breadcrumb restores same-origin search parameters when the browser sends a referrer.
 - Each open listing groups the deadline, Apply and Save actions. Date-only and undated listings never imply a precise cutoff.

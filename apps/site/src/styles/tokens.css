@@ -188,18 +188,14 @@ details > summary { display: flex; align-items: center; min-height: var(--tap-mi
 .opp h3 a { color: var(--forest); text-decoration: none; }
 .opp .badges { margin: 0 0 8px; }
 .opp .badge { font-size: .8rem; }
-.opp .type { background: none; border: 0; padding: 0; gap: 10px; font-weight: 600; color: var(--forest); font-size: .9rem; }
-.opp .symbol { border-radius: 13px; width: 44px; height: 44px; display: grid; place-items: center; background: #dcf5a3; }
-.opp[data-type=competition] .symbol, .opp[data-type=grant] .symbol { background: #f8d1bb; }
-.opp[data-type=fellowship] .symbol, .opp[data-type=training] .symbol { background: #d8e7fd; }
-.opp[data-type=internship] .symbol, .opp[data-type=research] .symbol { background: #e5dcfa; }
+.opp .type { font-size: .875rem; min-height: 30px; }
 .opp .btn-icon { display: grid; place-items: center; margin-left: auto; border-radius: 50%; width: 32px; height: 32px; border: 1px solid #dde1d9; }
 .opp:hover .btn-icon, .opp:focus-within .btn-icon { background: var(--citron); border-color: var(--citron); }
 .opp .badge.outline { background: #e7f6e7; border-color: transparent; }
 .opp .summary { font-size: .945rem; color: #415249; margin-bottom: 6px; }
 .opp .deadline { margin: auto 0 0; padding-top: 14px; border-top: 1px solid #e3e7e0; }
 .opp .deadline .meta { color: var(--forest); font-weight: 600; }
-.opp-foot { margin: 0; font-size: .8rem; padding: 4px 0 0; background: transparent; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.opp-foot { margin: 0; font-size: .8rem; padding: 8px 12px; border-radius: 10px; background: var(--ivory); color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .opp-foot svg { flex: none; }
 @media (max-width: 380px) { .opp .btn-icon { display: none; } }
 

@@ -1,7 +1,6 @@
 ---
 // Opportunity card (docs/05 Card). Renders only; every rule comes from packages/catalogue.
 // The title link covers the whole card; there is no second interactive control inside it.
-import CategoryIcon from './CategoryIcon.astro';
 import Arrow from './Arrow.astro';
 import { freeToApply, countdownLabel, countdownTone, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
 import { deadlineText, levelsText, statesText, fundingText, shortDate, disciplineLabel, levelLabel, stateLabel } from '../../../../packages/catalogue/src/display.ts';
@@ -22,7 +21,7 @@ const search = [doc.programme_name, doc.org_name, doc.summary, doc.label, doc.be
   data-levels={doc.levels.join(' ')} data-states={doc.eligible_states.join(' ')} data-deadline={listingBoundary(doc) ?? ''} data-fee={String(freeToApply(doc) !== true)}
   data-version={String(doc.version_id)} data-slug={doc.programme_slug} data-search={search} data-sponsored={sponsored ? 'true' : undefined}>
   {sponsored && <p class="sponsored-label">Sponsored</p>}
-  <p class="badges"><span class="badge type"><span class="symbol"><CategoryIcon type={doc.type} /></span>{TYPE_LABEL[doc.type] ?? doc.type}</span>
+  <p class="badges"><span class="badge type">{TYPE_LABEL[doc.type] ?? doc.type}</span>
     {doc.fee_required && <span class="badge danger">Application fee</span>}
     {funding && <span class="badge outline">{funding}</span>}
     <Arrow /></p>
