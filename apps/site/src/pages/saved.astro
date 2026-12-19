@@ -26,9 +26,12 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
         </button>
       )}
     </div>
-    <a class="track-link" href="/tracker">Track applications
-      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h14m-6-6 6 6-6 6"/></svg>
-    </a>
+    <div class="saved-actions">
+      <a class="track-link" href="/tracker">Track applications
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h14m-6-6 6 6-6 6"/></svg>
+      </a>
+      {!calendarPaused && <a class="track-link cal-jump" href="#cal">Sync calendar</a>}
+    </div>
     <p id="filter-summary" role="status" aria-atomic="true"></p>
   </div>
   <div class="agenda">
@@ -39,15 +42,21 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
         <button type="button" class="btn secondary" id="reset-filter">Show all saved</button>
       </div>
     </div>
-  <section class="card cal" id="cal" hidden>
-    <h2>Add deadlines to your calendar</h2>
+  <section class="card cal" id="cal" aria-labelledby="calendar-title" tabindex="-1" hidden>
+    <h2 id="calendar-title">Add deadlines to your calendar</h2>
     {calendarPaused ? <p>Calendar sync is paused. You can still <a href="/calendar">download individual deadlines</a>.</p> : <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it. Calendar sync includes deadlines with a confirmed time. A new link replaces the previous one.</p>}
     <button class="btn secondary" id="mkcal" type="button" disabled={calendarPaused}>Create calendar link</button>
-    <p id="calout" class="form-msg muted" role="status"></p>
+    <div id="calendar-result" hidden>
+      <p>In your calendar app, choose Subscribe by URL and paste this link.</p>
+      <p id="calout" dir="ltr"></p>
+      <button type="button" class="btn" id="copy-calendar">Copy private link</button>
+    </div>
+    <p id="cal-feedback" role="status"></p>
   </section>
   </div>
   <script>
     import { shortlist } from '../lib/shortlist';
+    import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { supabase } from '../lib/supabase';
     import { randomToken } from '../../../../packages/platform/src/index.ts';
     import { browse, formatDeadline, listingBoundary, TYPE_LABEL } from '../../../../packages/catalogue/src/index.ts';
@@ -57,6 +66,11 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
     window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
     const signedOut = state.innerHTML;
     const cal = document.getElementById('cal')!;
+    const feed = document.getElementById('calendar-result')!;
+    const output = document.getElementById('calout')!;
+    const feedback = document.getElementById('cal-feedback')!;
+    const copy = document.querySelector<HTMLButtonElement>('#copy-calendar')!;
+    const create = document.querySelector<HTMLButtonElement>('#mkcal')!;
     const tools = document.getElementById('saved-tools')!;
     const filters = [...tools.querySelectorAll<HTMLButtonElement>('button[data-filter]')];
     const summary = document.getElementById('filter-summary')!;
@@ -66,9 +80,15 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
     let docs: PublicDoc[] = [];
     let active = 'all';
     let deleting = false;
+    let viewer: string | undefined;
+    function clearFeed() {
+      output.textContent = feedback.textContent = '';
+      feed.hidden = true;
+    }
     function empty() {
       state.innerHTML = '<p>You haven&#39;t saved anything yet. Tap <strong>Save</strong> on any open listing.</p><p><a class="btn" href="/discover">Browse opportunities</a></p>';
       cal.hidden = true;
+      clearFeed();
       tools.hidden = noResults.hidden = true;
       list.replaceChildren();
     }
@@ -148,6 +168,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           label.textContent = (TYPE_LABEL[d.type] ?? d.type) + (progress ? ' · ' + progress : '');
           const link = document.createElement('a');
           link.href = '/p/' + d.programme_slug;
+          rememberListing(link, () => active);
           link.textContent = d.programme_name + ' (' + d.label + ')';
           const meta = document.createElement('p');
           meta.textContent = d.status !== 'published' ? 'Closed'
@@ -164,7 +185,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           remove.textContent = 'Remove';
           remove.setAttribute('aria-label', 'Remove ' + d.programme_name);
           remove.onclick = async () => {
-            if (deleting) return;
+            if (deleting || !viewer) return;
             if (progress && !confirm('Remove “' + d.programme_name + '” from Saved? You will also lose your “' + progress + '” progress in the application tracker.')) return;
             deleting = true;
             remove.disabled = true;
@@ -172,7 +193,9 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
             try {
               // A tracker edit in another tab must not be deleted without the appropriate warning.
               const { data, error } = await supabase.from('save').delete()
+                .eq('member_id', viewer)
                 .eq('cycle_id', d.cycle_id).eq('application_stage', stage).select('cycle_id');
+              if (!viewer) return;
               if (error) throw error;
               if (!data?.length) {
                 summary.textContent = 'Your saved list changed. Refresh before removing this opportunity.';
@@ -186,7 +209,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
                 (controls[index] ?? controls[index-1] ?? (docs.length ? reset : state.querySelector('a')))?.focus();
               }
             } catch {
-              summary.textContent = 'Could not remove. Please try again.';
+              if (viewer) summary.textContent = 'Could not remove. Please try again.';
             } finally {
               deleting = false;
               remove.disabled = false;
@@ -198,55 +221,86 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
         }
       }
     }
-    state.innerHTML = '<p class="muted">Loading your saved opportunities…</p>';
-    try {
-      const { data: {user}, error: sessionError } = await supabase.auth.getUser();
-      if (sessionError && sessionError.name !== 'AuthSessionMissingError') throw sessionError;
-      if (!user) state.innerHTML = signedOut;
-      else {
-        const {items, missing} = await shortlist(user.id);
-        state.textContent = '';
-        docs = items.map(({doc}) => doc);
-        for (const {doc, stage} of items) stages.set(doc.cycle_id, stage);
-        render();
-        if (missing) {
-          const notice = document.createElement('p');
-          notice.textContent = missing === 1 ? 'One saved listing is no longer available.' : missing + ' saved listings are no longer available.';
-          if (!docs.length) state.querySelector('p')?.remove();
-          state.prepend(notice);
+    async function loadSaved() {
+      state.innerHTML = '<p class="muted">Loading your saved opportunities…</p>';
+      try {
+        const { data: {user}, error: sessionError } = await supabase.auth.getUser();
+        if (sessionError && sessionError.name !== 'AuthSessionMissingError') throw sessionError;
+        if (!user) state.innerHTML = signedOut;
+        else {
+          viewer = user.id;
+          supabase.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT' || (session && session.user.id !== user.id)) {
+              viewer = undefined;
+              clearFeed();
+              cal.hidden = tools.hidden = noResults.hidden = true;
+              docs = [];
+              stages.clear();
+              list.replaceChildren();
+              summary.textContent = '';
+              state.innerHTML = session
+                ? '<a class="btn secondary" href="/saved">Load saved opportunities for this account</a>'
+                : signedOut;
+            }
+          });
+          const {items, missing} = await shortlist(user.id);
+          if (viewer !== user.id) return;
+          state.textContent = '';
+          docs = items.map(({doc}) => doc);
+          for (const {doc, stage} of items) stages.set(doc.cycle_id, stage);
+          const visit = returningVisit();
+          if (visit && filters.some(button => button.dataset.filter === visit.view)) active = visit.view;
+          render();
+          restoreListing(list, visit);
+          if (missing) {
+            const notice = document.createElement('p');
+            notice.textContent = missing === 1 ? 'One saved listing is no longer available.' : missing + ' saved listings are no longer available.';
+            if (!docs.length) state.querySelector('p')?.remove();
+            state.prepend(notice);
+          }
+          cal.hidden = docs.length === 0;
+          copy.onclick = async () => {
+            const link = output.textContent;
+            if (!link || !viewer || feed.hidden) return;
+            try {
+              await navigator.clipboard.writeText(link);
+              if (output.textContent === link) feedback.textContent = 'Private link copied.';
+            } catch {
+              if (output.textContent !== link) return;
+              window.getSelection()?.selectAllChildren(output);
+              feedback.textContent = 'Copy the selected link manually. On a phone, touch and hold the link to copy it.';
+            }
+          };
+          create.onclick = async () => {
+            if (create.disabled || !viewer || cal.hidden) return;
+            create.disabled = true;
+            try {
+              const { data: settings, error } = await supabase.rpc('my_settings');
+              if (!viewer || cal.hidden) return;
+              if (error || typeof settings?.calendar !== 'boolean') throw new Error('Calendar status unknown');
+              if (settings.calendar && !confirm('Replace your calendar link? Apps using the old link will stop receiving deadlines.')) return;
+              const token = randomToken();
+              clearFeed();
+              feedback.textContent = 'Creating link…';
+              const result = await supabase.rpc('create_calendar_token', { p_token: token });
+              if (!viewer || cal.hidden) return;
+              if (result.error) throw result.error;
+              output.textContent = `${location.origin}/cal/${token}.ics`;
+              feedback.textContent = 'Your private link is ready.';
+              feed.hidden = false;
+              create.textContent = 'Replace calendar link';
+            } catch {
+              if (viewer && !cal.hidden) feedback.textContent = 'Could not confirm your calendar link. Please try again.';
+            } finally {
+              create.disabled = false;
+            }
+          };
         }
-        cal.hidden = docs.length === 0;
-        const create = document.getElementById('mkcal') as HTMLButtonElement;
-        const output = document.getElementById('calout')!;
-        create.onclick = async () => {
-          if (create.disabled) return;
-          create.disabled = true;
-          try {
-            const { data: settings, error } = await supabase.rpc('my_settings');
-            if (error || typeof settings?.calendar !== 'boolean') throw new Error('Calendar status unknown');
-            if (settings.calendar && !confirm('Replace your calendar link? Apps using the old link will stop receiving deadlines.')) return;
-            const token = randomToken();
-            output.textContent = 'Creating link…';
-            const result = await supabase.rpc('create_calendar_token', { p_token: token });
-            if (result.error) throw result.error;
-            output.textContent = `Your private calendar link is ${location.origin}/cal/${token}.ics`;
-            create.textContent = 'Replace calendar link';
-          } catch {
-            output.textContent = 'Could not confirm your calendar link. Please try again.';
-          } finally {
-            create.disabled = false;
-          }
-        };
-        supabase.auth.onAuthStateChange((event, session) => {
-          if (event === 'SIGNED_OUT' || (session && session.user.id !== user.id)) {
-            output.textContent = '';
-            cal.hidden = true;
-          }
-        });
+      } catch {
+        state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p><a class="btn secondary" href="/saved">Try again</a>';
       }
-    } catch {
-      state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p><a class="btn secondary" href="/saved">Try again</a>';
     }
+    void loadSaved();
   </script>
 </Base>
 <style>
@@ -269,6 +323,8 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   .saved-filters button span {display:inline-grid;place-items:center;border-radius:18px;min-width:25px;height:25px;padding-inline:5px;font-size:.86rem;color:var(--forest);background:var(--ivory);font-variant-numeric:tabular-nums}
   .saved-filters button[aria-pressed=true] span {background:var(--citron)}
   .track-link {text-underline-offset:4px}
+  .saved-actions {display:flex;align-items:center;flex-wrap:wrap;gap:0 18px}
+  @media(min-width:900px){.cal-jump {display:none}}
   #filter-summary {margin:0;flex-basis:100%;font-size:.94rem;color:var(--muted);font-variant-numeric:tabular-nums}
   #no-results {background:white;border-radius:24px;padding:clamp(22px,4vw,48px);text-align:center}
   #no-results h2 {margin:0 0 20px;text-wrap:balance}
@@ -282,10 +338,13 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   .saved-list :global(span) {font-size:.83rem;color:var(--muted)}
   .saved-list :global(a) {display:flex;min-height:44px;align-items:center;padding:6px 0;font-size:1.32rem;font-weight:600;line-height:1.17;text-decoration:none;letter-spacing:-.027em}
   .saved-list :global(p) {font-size:.92rem;margin:0;color:var(--muted);font-variant-numeric:tabular-nums}
-  .cal {padding:28px;background:var(--citron);border:0;border-radius:24px}
+  .cal {padding:clamp(18px,5vw,28px);background:var(--citron);border:0;border-radius:24px;scroll-margin-top:88px;min-width:0}
   .cal p {font-size:.95rem}
-  .cal #calout {overflow-wrap:anywhere;color:var(--forest)}
-  .cal #calout:empty {display:none}
+  .cal #calout {overflow-wrap:anywhere;color:var(--forest);background:var(--paper);padding:12px;border-radius:12px;user-select:all;-webkit-user-select:all}
+  #calendar-result {margin-top:16px}
+  #cal-feedback {margin:12px 0 0}
+  #cal-feedback:empty {display:none}
+  @media(max-width:480px){.cal .btn {padding-inline:14px;width:100%;white-space:normal}.saved-actions {width:100%;justify-content:space-between;gap:0 10px}.saved-actions a {font-size:.9rem}}
   @media(hover:hover){.saved-list :global(a:hover){text-decoration:underline}.saved-filters button[aria-pressed=false]:hover {background:var(--ivory)}}
   @media(min-width:900px){.agenda {grid-template-columns:minmax(0,1fr) 320px}.cal {position:sticky;top:24px}}
   @media(max-width:680px){

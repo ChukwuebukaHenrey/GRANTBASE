@@ -51,3 +51,26 @@ test('journey: returning from a tracked opportunity keeps list view and focus', 
   await expect(list).toHaveAttribute('aria-pressed', 'true');
   await expect(first).toBeFocused();
 });
+
+test('returning to Saved preserves the chosen filter and listing focus', async ({page}) => {
+  await isolate(page,true);
+  await seedSession(page);
+  const saved=[doc('fixture-open-scholarship'),doc('fixture-closed-grant')];
+  await page.route(/fixture-test\.supabase\.co\/rest\/v1\/v_public_cycle\?/, r => r.fulfill({json:saved.map(doc=>({doc}))}));
+  await page.route(/fixture-test\.supabase\.co\/rest\/v1\/save\?/, r => r.fulfill({json:saved.map(d=>({cycle_id:d.cycle_id,application_stage:'considering'}))}));
+  await page.goto('/saved');
+  const archived=page.locator('#saved-tools [data-filter=archived]');
+  const link=page.locator('#list a[href="/p/fixture-closed-grant"]');
+  await archived.click();
+  await link.click();
+  await page.locator('.crumbs a').first().click();
+  await expect(archived).toHaveAttribute('aria-pressed','true');
+  await expect(link).toBeFocused();
+  await expect(page.locator('#list li')).toHaveCount(1);
+  await link.click();
+  await page.waitForURL('**/p/fixture-closed-grant');
+  await page.goBack();
+  await expect(archived).toHaveAttribute('aria-pressed','true');
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+});

@@ -67,8 +67,9 @@ const year = new Date().getFullYear();
         <nav aria-label="Main">
           <ul>
             {nav.map((n) => <li><a href={n.href} aria-current={current === n.key ? 'page' : undefined}>{n.key === 'saved' && <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 3q0-1.5 1.5-1.5h9Q14 1.5 14 3v13L8 12l-6 4Z" stroke-linejoin="round"/></svg>}{n.label}</a></li>)}
-            <li><a href="/account" data-auth-link>Sign in</a></li>
-            <li><a href="/subscribe">{digestPaused ? 'Weekly digest (paused)' : 'Weekly digest'}</a></li>
+            <li><a href="/account" data-auth-link aria-current={current === 'account' ? 'page' : undefined}>Sign in</a></li>
+            <li><a href="/submit" aria-current={current === 'submit' ? 'page' : undefined}>Submit an opportunity</a></li>
+            <li><a href="/subscribe" aria-current={current === 'subscribe' ? 'page' : undefined}>{digestPaused ? 'Weekly digest (paused)' : 'Weekly digest'}</a></li>
           </ul>
         </nav>
       </details>
@@ -136,7 +137,19 @@ const year = new Date().getFullYear();
       document.addEventListener('keydown', (e) => {
         if (menu.open && e.key === 'Escape') { menu.open = false; menu.querySelector('summary')?.focus(); }
       });
-      document.addEventListener('click', (e) => { if (!menu.contains(e.target as Node)) menu.open = false; });
+      const closeOutside = (event: Event) => {
+        if (menu.open && !event.composedPath().includes(menu)) menu.open = false;
+      };
+      document.addEventListener('click', closeOutside);
+      document.addEventListener('focusin', closeOutside);
+      matchMedia('(min-width: 900px)').addEventListener('change', () => { menu.open = false; });
+      // History navigation can restore the page with a focused link in the open menu.
+      window.addEventListener('pageshow', (event) => {
+        if (!event.persisted || !menu.open) return;
+        const hadFocus = menu.contains(document.activeElement);
+        menu.open = false;
+        if (hadFocus) menu.querySelector('summary')?.focus({preventScroll: true});
+      });
     }
     markSignedIn();
     refreshCountdowns();
@@ -201,16 +214,22 @@ const year = new Date().getFullYear();
 .journey .topbar .nav-desktop a[data-auth-link] {background:var(--citron);color:var(--forest);border-bottom-right-radius:7px;font-weight:600;padding:0 22px;margin-left:6px}
 .journey .nav-desktop a:focus-visible {outline:2px solid white;outline-offset:1px}
 .journey .topbar .nav-mobile summary {display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom-right-radius:11px}
-.journey .topbar .nav-mobile nav {inset:calc(100% + 8px) var(--gutter) auto;background:white;border-radius:24px;padding:8px;box-shadow:0 16px 42px #142c2521;overflow:auto;overscroll-behavior:contain;max-height:75dvh;transform-origin:top}
+.journey .topbar .nav-mobile nav {inset:calc(100% + 8px) var(--gutter) auto;background:white;border-radius:24px;padding:8px;box-shadow:0 16px 42px #142c2521;overflow:auto;overscroll-behavior:contain;max-height:calc(100dvh - 86px - env(safe-area-inset-bottom));transform-origin:top}
 @media (scripting:enabled) and (prefers-reduced-motion:no-preference) {
   .journey .topbar .nav-mobile[open] nav {animation:unfold .25s var(--drawer)}
 }
 .journey .nav-mobile nav ul {display:grid;gap:4px}
-.journey .nav-mobile nav a {background:var(--ivory);border:0;border-radius:18px;padding:0 20px;gap:7px;font-weight:600}
+.journey .nav-mobile nav a {background:var(--ivory);border:0;border-radius:18px;padding:0 20px;gap:7px;font-weight:600;overflow-wrap:anywhere}
+.journey .nav-mobile nav a[aria-current=page] {text-decoration:underline;text-underline-offset:.2em}
 .journey .nav-mobile li:first-child a {background:var(--citron)}
 .journey .nav-mobile li:nth-child(2) a {background:#93cefa;justify-content:flex-end}
 .journey .nav-mobile li:nth-child(3) a {background:#cdb8f7}
 .journey .nav-mobile li:nth-child(4) a {background:#ffa77c;justify-content:flex-end}
+.journey .nav-mobile a[href="/submit"] {background:var(--butter)}
+@media (min-width:540px) and (max-height:460px) {
+  .journey .nav-mobile nav ul {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .journey .nav-mobile nav a {height:100%;padding:5px 14px}
+}
 @media(max-width:899px){
   .journey .topbar {padding-top:16px}
   .journey .topbar .logo,.journey .topbar .nav-mobile summary {min-height:50px}

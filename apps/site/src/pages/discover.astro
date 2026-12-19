@@ -116,6 +116,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
 
     import { indexRows, PAGE_SIZE, type DirectoryRow } from '../lib/directory';
     import { matchesSuggestion, readSuggestions } from '../lib/suggestions';
+    import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { resultCard } from '../scripts/directory-card';
     import { refreshCountdowns } from '../scripts/countdown';
 
@@ -154,12 +155,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       return '/discover' + (params.size ? '?' + params.toString() : '');
     }
 
-    // Restore the same result when returning via the listing breadcrumb.
-    list.addEventListener('click', (event) => {
-      const card = (event.target as Element).closest<HTMLElement>('article[data-slug]');
-      if (!card) return;
-      try { sessionStorage.setItem('gb.directory', JSON.stringify({ url: location.pathname + location.search, slug: card.dataset.slug, y: scrollY })); } catch { /* storage disabled */ }
-    });
+    // History Back can recreate the page with its original referrer. Track
+    // each link on its own history entry, including cards created after paging.
+    function trackResult(card: HTMLElement) {
+      rememberListing(card.querySelector<HTMLAnchorElement>('h3 a')!, () => location.search);
+    }
+    for (const card of cards.values()) trackResult(card);
     const panel = document.getElementById('filter-panel')!;
     const openBtn = document.getElementById('filters-open') as HTMLButtonElement;
     const el = <T extends Element>(name: string) => form.elements.namedItem(name) as T | null;
@@ -264,6 +265,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         let card = cards.get(doc.cycle_id);
         if (!card) {
           card = resultCard(template!, doc, marks.find(m => m.dataset.mark === doc.type));
+          trackResult(card);
           // Keep memory bounded even after paging through an entire catalogue.
           if (cards.size >= 3 * PAGE_SIZE) cards.delete(cards.keys().next().value!);
           cards.set(doc.cycle_id, card);
@@ -329,13 +331,22 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         heading.focus({ preventScroll: true });
         heading.scrollIntoView({ block: 'start' });
       }
-      if (s.q) timer = window.setTimeout(async () => {
-        const hits = await pagefindSlugs(s.q);
-        if (hits && id === request) { searchHits = hits; apply(s, requested); }
-      }, delay);
+      if (s.q) {
+        const search = async () => {
+          const hits = await pagefindSlugs(s.q);
+          if (hits && id === request) { searchHits = hits; apply(s, requested); }
+        };
+        // Debounce typing, but wait for full-text-only results on Back before
+        // restoring their focus. A newer search always wins.
+        if (delay) timer = window.setTimeout(search, delay);
+        else await search();
+      }
+      return id === request;
     }
 
     async function restore() {
+      // Read the entry marker before normalising the URL in apply().
+      const visit = returningVisit();
       const params = new URLSearchParams(location.search);
       const state = parseDiscover(params);
       suggested = params.get('suggested') === '1';
@@ -346,17 +357,8 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       // Page one already works offline. Defer the larger index until a query or page change.
       if (!loading && error.hidden && !rows && !suggested && !discoverQuery(state) && requested === currentPage && Date.now() < Number(data.dataset.expires)) {
         history.replaceState(null, '', url(state, requested));
-      } else await update(0, requested);
-      try {
-        const previous = JSON.parse(sessionStorage.getItem('gb.directory') ?? 'null');
-        if (previous && previous.url === location.pathname + location.search && document.referrer &&
-            new URL(document.referrer).origin === location.origin && new URL(document.referrer).pathname === '/p/' + previous.slug) {
-          requestAnimationFrame(() => {
-            scrollTo(0, previous.y);
-            [...list.querySelectorAll<HTMLElement>('[data-slug]')].find(c => c.dataset.slug === previous.slug)?.querySelector('a')?.focus({ preventScroll: true });
-          });
-        }
-      } catch { /* the URL still restores filters */ }
+      } else if (!await update(0, requested)) return;
+      if (visit?.view === location.search && document.activeElement === document.body) restoreListing(list, visit);
     }
     document.getElementById('index-retry')!.onclick = () => { void update(0, retryPage, true); };
     for (const link of [prev, next]) link.addEventListener('click', e => {
