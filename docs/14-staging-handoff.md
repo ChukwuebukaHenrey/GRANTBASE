@@ -40,6 +40,15 @@ select channel, status, count(*) from public.outbox group by 1,2;
 
 HTTP 200 confirms authenticated invocation. Check `buildsEnabled` and `emailEnabled` independently. A paused response means neither channel will claim rows. Never log the queue headers.
 
+### Check one reminder before enabling regular delivery
+
+The authenticated staging dispatcher reports `readiness` booleans for the provider key, sender, unsubscribe secret and delivery switch. These indicate configuration only. Keep `STAGING_ENABLE_EMAIL` off for this check.
+
+1. Apply [staging-reminder-check.sql](../db/staging-reminder-check.sql) after staging dispatch and deploy the bundled dispatcher. The function is private to the database owner. It selects the next published, timed deadline. The administrator must be confirmed, unsuppressed and have the same address as the verified `MAIL_FROM`.
+2. In the staging SQL editor run `select app.enqueue_staging_reminder_check('<approved-admin-id>'::uuid, false)`. This creates a single-use ticket valid for 60 seconds. Only the sandbox receives the request. The regular queue and account preferences are untouched.
+3. Look up the returned number with `select status_code, content::jsonb ->> 'check' as mode, content::jsonb ->> 'accepted' as accepted from net._http_response where id = <request-id>`. Expect 200, sandbox and true. A 403 can indicate that the sender does not match the administrator.
+4. With that administrator's permission, use `true` once for one labelled test to the sender's own inbox. Verify receipt and the listing and settings links. Provider acceptance alone does not confirm delivery. Check the inbox and provider logs before repeating a request with an uncertain result.
+
 ### Staging email prerequisites
 
 The scheduled dispatcher and Worker are separate. Before enabling email, configure the Worker service key, IP hash, Turnstile, unsubscribe and email webhook secrets from `.env.example`. Pages forwards form posts, confirmation, unsubscribe and calendar requests to `grantbase-edge-staging` through the `STAGING_EDGE` binding. Unconfigured routes return 503. Keep public forms and recurring private calendar links paused until verified.

@@ -29,7 +29,7 @@ export const layout = (body: string, footer: string) => `<!doctype html><html la
 <p style="margin:8px 0 0">Grantbase · Owerri, Imo State, Nigeria</p></td></tr>
 </table></td></tr></table></body></html>`;
 
-const serviceFooter = `<p style="margin:0">You are getting this because you saved this opportunity on Grantbase and turned on reminders.
+const serviceFooter = `<p style="margin:0">{{service_reason}}
 <a href="{{manage_url}}" style="color:${T.muted}">Manage reminders</a>.</p>`;
 const marketingFooter = `<p style="margin:0">You subscribed to the Grantbase weekly digest. <a href="{{unsubscribe_url}}" style="color:${T.muted}">Unsubscribe</a> in one click.</p>`;
 const textFooter = '\n\n—\nGrantbase never charges you to find or apply for an opportunity. If anyone asks you to pay to apply, report it to us.\nGrantbase · Owerri, Imo State, Nigeria';

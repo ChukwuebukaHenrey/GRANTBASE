@@ -39,3 +39,35 @@ select count(*) as repeated from public.outbox_claim('build',1000,0,5) \gset
 reset role;
 select t.ok(:claimed = 1 and :repeated = 0, 'D06 the dispatcher claims the queued build only once across calls');
 rollback;
+
+begin;
+\ir ../staging-dispatch.sql
+\ir ../staging-reminder-check.sql
+select t.ok(not has_function_privilege('anon','app.enqueue_staging_reminder_check(uuid,boolean)','execute')
+  and not has_function_privilege('authenticated','app.enqueue_staging_reminder_check(uuid,boolean)','execute')
+  and not has_function_privilege('service_role','app.enqueue_staging_reminder_check(uuid,boolean)','execute'),
+  'D07 staging checks cannot be issued from the browser or by the dispatcher');
+do $$
+declare admin_id uuid;
+begin
+  select user_id into strict admin_id from public.staff s join public.member m on m.id=s.user_id
+    where role='admin' and m.deleted_at is null order by user_id limit 1;
+  update auth.users set email_confirmed_at=now(),email='delivery-check@example.invalid' where id=admin_id;
+  begin
+    perform app.enqueue_staging_reminder_check(gen_random_uuid(),true);
+    raise exception 'unverified admin should not be accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'Eligible confirmed staging administrator required' then raise; end if;
+  end;
+  perform app.enqueue_staging_reminder_check(admin_id);
+  perform t.ok((select count(*)=1 from app.dispatch_ticket where digest ~ '^reminder:[0-9a-f]{64}$'),
+    'D08 dedicated ticket is distinct from all normal dispatches');
+  insert into public.suppression(email,reason) values('delivery-check@example.invalid','manual');
+  begin
+    perform app.enqueue_staging_reminder_check(admin_id,true);
+    raise exception 'suppressed recipient should not be accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'Eligible confirmed staging administrator required' then raise; end if;
+  end;
+end $$;
+rollback;

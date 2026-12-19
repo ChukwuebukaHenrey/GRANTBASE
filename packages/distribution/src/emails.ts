@@ -8,7 +8,7 @@ import type { OutboxRow, Rendered } from './dispatch.ts';
 
 export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_on?: string | null; deadline_tz?: string;
   rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string }
-export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date }
+export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
 
 /** Reminder headline from the REAL time left at send time (Lagos calendar days), never from the planned offset:
  *  a reminder planned late, or delayed in the queue, still tells the truth (LOG-11). */
@@ -33,6 +33,9 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
   const tpl = TEMPLATES[row.template];
   if (!tpl) throw new Error(`unknown template ${row.template}`);
   const vars: Record<string, string> = { site_origin: d.origin, manage_url: `${d.origin}/account#reminders` };
+  vars.service_reason = d.reminderCheck && row.template === 'deadline_reminder'
+    ? 'You requested a one-time staging check. Your reminder preferences have not changed.'
+    : 'You are getting this because you saved this opportunity on Grantbase and turned on reminders.';
   const headers: Record<string, string> = {};
   const marketing = row.priority === 'P3' || row.priority === 'P4';
   if (marketing) {
@@ -61,7 +64,7 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
         if (typeof planned === 'string' && Date.parse(planned) !== Date.parse(c.deadline_at)) throw new Error('skip: deadline changed since planning');
         const now = d.now ?? new Date();
         if (Date.parse(c.deadline_at) <= now.getTime()) throw new Error('skip: deadline has passed');
-        daysPhrase = reminderPhrase(c.deadline_at, now);
+        daysPhrase = (d.reminderCheck ? '[Grantbase staging test] ' : '') + reminderPhrase(c.deadline_at, now);
       }
       // a correction for a listing that is no longer public would describe a page nobody can open (LOG-20)
       if (row.template === 'cycle_corrected' && c.status && c.status !== 'published' && c.status !== 'closed') throw new Error(`skip: cycle is ${c.status}`);

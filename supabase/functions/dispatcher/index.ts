@@ -7,12 +7,30 @@ import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { reserveFor } from './lib/distribution/src/index.ts';
 import { consumeTicket, pagesHook, stagingCycleLinks, STAGING_ORIGIN, STAGING_URL } from './staging.ts';
 import { authorise } from './auth.ts';
+import { checkReminder } from './reminder-check.ts';
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
   const url = Deno.env.get('SUPABASE_URL')!;
   const staging = url.replace(/\/$/, '') === STAGING_URL;
   const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const params = new URL(req.url).searchParams;
+  if (params.has('reminder')) {
+    if (!staging) return new Response('not found', {status:404});
+    return checkReminder(req, params, {
+      sender: Deno.env.get('MAIL_FROM')?.trim().toLowerCase(),
+      key: Deno.env.get('BREVO_API_KEY'),
+      liveEnabled: Deno.env.get('STAGING_ENABLE_EMAIL') === 'true',
+      consume: async p_digest => {
+        const {data, error} = await db.rpc('consume_dispatch_ticket', {p_digest});
+        return !error && data === true;
+      },
+      loadCycle: async p_cycle => {
+        const {data, error} = await db.rpc('email_context', {p_cycle});
+        return !error && data ? stagingCycleLinks(data as CycleCtx) : null;
+      },
+    });
+  }
   if (staging) {
     const valid = await consumeTicket(req.headers.get('Authorization'), async p_digest => {
       const { data, error } = await db.rpc('consume_dispatch_ticket', { p_digest });
@@ -27,10 +45,18 @@ Deno.serve(async (req) => {
   const origin = staging ? STAGING_ORIGIN : Deno.env.get('SITE_ORIGIN') ?? 'https://grantbase.ng';
   const hook = pagesHook(Deno.env.get('STAGING_PAGES_HOOK'));
   const buildsEnabled = staging ? !!hook : !!(Deno.env.get('GITHUB_REPO') && Deno.env.get('GITHUB_DISPATCH_TOKEN'));
-  const emailEnabled = !!(Deno.env.get('BREVO_API_KEY') && Deno.env.get('MAIL_FROM') && Deno.env.get('UNSUBSCRIBE_SECRET'))
-    && (!staging || Deno.env.get('STAGING_ENABLE_EMAIL') === 'true');
+  // Only the authenticated staging scheduler sees these booleans. Never log
+  // secrets, addresses or provider response bodies in the pg_net history.
+  const readiness = {
+    provider: !!Deno.env.get('BREVO_API_KEY')?.trim(),
+    sender: !!Deno.env.get('MAIL_FROM')?.trim(),
+    unsubscribe: !!Deno.env.get('UNSUBSCRIBE_SECRET')?.trim(),
+    delivery: !staging || Deno.env.get('STAGING_ENABLE_EMAIL') === 'true',
+  };
+  const emailEnabled = Object.values(readiness).every(Boolean);
+  const channels = { buildsEnabled, emailEnabled, ...(staging ? { readiness } : {}) };
   // Leave rows pending until their channel is configured. Never spend retries on missing credentials.
-  if (!buildsEnabled && !emailEnabled) return Response.json({ buildsEnabled, emailEnabled, paused: true });
+  if (!buildsEnabled && !emailEnabled) return Response.json({ ...channels, paused: true });
   const dailyCap = Number(Deno.env.get('EMAIL_DAILY_CAP') ?? '300');
   const cache = new Map<string, CycleCtx | null>();
   const loadCycle = async (id: string) => {
@@ -79,5 +105,5 @@ Deno.serve(async (req) => {
     },
     log: (event, detail) => console.log(JSON.stringify({ event, ...detail })),
   });
-  return Response.json({ ...result, buildsEnabled, emailEnabled });
+  return Response.json({ ...result, ...channels });
 });
