@@ -34,6 +34,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
 
   <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
     <section class="detail-head" data-cycle={d.cycle_id}>
+      <div class="overview">
       <p class="badges"><span class="badge ok">{TYPE_LABEL[d.type] ?? d.type}</span>
         <span class:list={['badge', closed ? 'danger' : 'outline']}>{statusBadge}</span>
         {!closed && <span class="badge" data-tone={countdownTone(listingBoundary(d), now)} data-countdown={listingBoundary(d) ?? ''} data-rolling={String(d.rolling)} data-review-expires={reviewExpiry(d)}>{d.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(d), now, d.rolling)}</span>}
@@ -41,6 +42,9 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
       <h1>{d.programme_name}</h1>
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
       <p class="summary">{d.summary}</p>
+      </div>
+      <div class="decision">
+      {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
           <a class="btn has-icon cta" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply on the official site <Arrow /></a>
@@ -49,6 +53,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
       )}
       {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
       <p id="save-msg" class="form-msg" role="status"></p>
+      </div>
     </section>
 
     <div class="detail-grid">
@@ -106,6 +111,13 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
   <script type="application/json" id="gb-eligibility" set:html={safeJson(fitData)} />
   <script>
     import { postForm, loadTurnstile, resetTurnstile, FORM_COPY } from '../../scripts/forms';
+    // Keep the same search and filters on a trip back to the directory.
+    if (document.referrer) {
+      const source = new URL(document.referrer);
+      if (source.origin === location.origin && source.pathname === '/discover' && source.search) {
+        document.querySelector<HTMLAnchorElement>('.crumbs a')!.href = '/discover' + source.search;
+      }
+    }
     // Save: a plain link to sign-in without JavaScript; with it, saves directly when a session exists (RLS: own rows only).
     document.querySelector<HTMLAnchorElement>('[data-save]')?.addEventListener('click', async (e) => {
       const a = e.currentTarget as HTMLAnchorElement; const msg = document.getElementById('save-msg')!;
@@ -174,9 +186,19 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
   .crumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); }
   .closed-banner { background: var(--clay); border: 0; margin: var(--space-2) 0 var(--space-4); }
   .closed-banner a { color: var(--ink); }
-  .detail-head { background: var(--white); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); }
+  .detail-head { display: grid; grid-template-columns: minmax(0,1fr); gap: 22px; background: var(--ivory); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); }
   @media (min-width: 810px) { .detail-head { padding: var(--space-8); } }
-  .detail-head h1 { font-size: var(--text-h2); margin: var(--space-3) 0 var(--space-2); }
+  @media (min-width: 970px) {
+    .detail-head:has(.actions) { grid-template-columns: minmax(0,1fr) 330px; align-items: center; gap: 40px; }
+  }
+  .decision:has(.actions) { background: white; padding: clamp(14px,2vw,24px); border-radius: 18px; }
+  .decision:not(:has(.actions)) { display: none; }
+  .cutoff { color: var(--forest); font-weight: 600; font-size: 1.1rem; }
+  .cutoff span { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; margin-bottom: 4px; }
+  .actions a { width: 100%; padding-inline: 10px; font-size: 1rem; box-shadow: none; }
+  .actions :global(.btn-icon) { background: var(--citron); }
+  .detail-head h1 { font-size: clamp(1.75rem,3.3vw,2.8rem); color: var(--forest); margin: var(--space-3) 0 var(--space-2); }
+  .detail-head .badge[data-tone=neutral] { background: white; }
   .detail-head .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
   .sub { color: var(--muted); margin-bottom: var(--space-3); }
   .summary { font-size: 1.0625rem; max-width: 44rem; }
@@ -189,7 +211,11 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
   dt { font-weight: 600; font-size: var(--text-sm); margin-top: var(--space-3); }
   dd { margin: 0; color: var(--ink); }
   .badge.unsure { background: var(--ivory); border: 1px dashed var(--clay); margin-left: var(--space-2); font-size: var(--text-xs); vertical-align: middle; }
-  .fit-card { background: var(--white); }
+  .fit-card { background: #f1f7ec; border-color: #dbe5d4; }
+  .card h2 { font-size: 1.35rem; color: var(--forest); font-weight: 600; }
+  .facts dd { padding-bottom: 10px; }
+  .facts dd:not(:last-child) { border-bottom: 1px solid #e1e4de; }
+  .quotes li { padding-left: 14px; border-left: 3px solid #9ac655; }
   #fit > summary { font-weight: 600; }
   :global(.fit-list-title) { font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
   :global([data-fit] ul) { margin: 0 0 var(--space-3); padding-left: 1.2em; }

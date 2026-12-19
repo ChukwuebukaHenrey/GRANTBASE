@@ -31,8 +31,8 @@ test.describe('S2 discover', () => {
 
   test('header copy and labelled search', async ({ page }) => {
     await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
-    await expect(page.locator('main')).toContainText('Explore what’s possible');
-    await expect(page.locator('main')).toContainText('Scholarships, grants, internships, fellowships and more. Start with your goals, not a crowded inbox.');
+    await expect(page.getByRole('search')).toBeVisible();
+    await expect(page.locator('input[name=q]')).toHaveAttribute('maxlength', '200');
     const lab = page.locator('label[for=q]');
     await expect(lab).toHaveText('Search opportunities, topics or organisations');
     const box = await lab.boundingBox();
@@ -294,3 +294,34 @@ test.describe('S2 without JavaScript', () => {
   });
 });
 void known; void doc;
+
+test('live search, funding and individual removal preserve the rest of the query', async ({ page }) => {
+  await page.goto('/discover?funded=1&sort=recent');
+  const fully = OPEN.filter(d => d.funding_level === 'full');
+  expect(fully.length).toBeGreaterThan(0);
+  expect(await shown(page)).toEqual(fully.map(d => d.programme_name).sort());
+  await page.locator('#q').fill('scholarships');
+  await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('scholarships');
+  await expect(page.locator('#results article[data-type=scholarship]:visible').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Fully funded' }).click();
+  await expect(page.locator('#q')).toHaveValue('scholarships');
+  await expect(page.locator('[name=sort]')).toHaveValue('recent');
+  expect(new URL(page.url()).searchParams.has('funded')).toBe(false);
+  await page.locator('#q').fill('');
+  await expect(page.locator('#count')).toHaveText(OPEN.length + ' open');
+});
+
+test('category totals respond to search and the detail breadcrumb restores the result set', async ({ page }) => {
+  await page.goto('/discover?type=scholarship&sort=recent');
+  const title = doc('fixture-open-scholarship').programme_name;
+  await page.locator('#q').fill(title);
+  const selected = chip(page, 'scholarship');
+  await expect(selected.locator('small')).toHaveText('1');
+  await expect(page.locator('#results article:visible')).toHaveCount(1);
+  const previous = page.url();
+  await page.locator('#results article:visible h3 a').click();
+  await page.locator('.crumbs a').first().click();
+  await expect(page).toHaveURL(previous);
+  await expect(page.locator('#q')).toHaveValue(title);
+  await expect(page.locator('#results article:visible h3')).toHaveText(title);
+});

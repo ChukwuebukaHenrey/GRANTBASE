@@ -1,6 +1,8 @@
 ---
 // S1 Home (homepage contract, docs/05-screens.md). Spotlight and featured cards come only from open, published,
 // organic catalogue rows (homeSelection); fewer rows → fewer cards, never filler.
+import SearchField from '../components/SearchField.astro';
+import CategoryIcon from '../components/CategoryIcon.astro';
 import Base from '../layouts/Base.astro';
 import Card from '../components/OpportunityCard.astro';
 import Arrow from '../components/Arrow.astro';
@@ -15,21 +17,36 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
 <Base title="Scholarships, internships and fellowships for Nigerian students">
   <p id="flash" class="flash" role="status" hidden></p>
   <section class="hero" aria-labelledby="hero-h">
-    <p class="hero-pill">Free for students, always</p>
-    <h1 id="hero-h">Find the next opportunity that moves your future forward.</h1>
-    <p class="hero-sub"><span class="hl clay">Scholarships,</span> <span class="hl white">internships,</span> and <span class="hl ink">grants</span> across every discipline.
-      Find your fit, save it, apply confidently. Every listing is checked against the organiser’s official page.</p>
-    <div class="hero-actions">
-      <a class="btn has-icon cta" href="/discover">Explore opportunities <Arrow /></a>
-      <a class="btn secondary" href="/about/verification">How it works</a>
-    </div>
-    <form action="/discover" method="get" role="search" class="hero-search">
-      <label for="q">Search opportunities</label>
-      <div class="search-row">
-        <input id="q" name="q" type="search" placeholder="e.g. law scholarship" autocomplete="off" />
-        <button class="btn" type="submit">Search</button>
+    <div class="intro">
+      <p class="hero-pill"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19"><path fill="#142c25" d="M12 1 15 3 19 3.5 20 7 23 10 22 14 22 17 18 19 16 22 12 21 8 22 6 19 2 17 2 13 1 10 4 7 5 3.5 9 3Z"/><path fill="none" stroke="#c9f36b" stroke-width="2.3" d="m7 12 3 3 7-7"/></svg>Free for students, always</p>
+      <h1 id="hero-h">Find your next <span>opportunity.<svg viewBox="0 0 400 18" aria-hidden="true"><path fill="#b1e955" d="M1 11Q133-8 395 7L397 15Q174 5 4 18Z"/></svg></span></h1>
+      <p class="hero-sub">Explore verified scholarships, internships and grants for Nigerian students and graduates.</p>
+      <form action="/discover" method="get" role="search" class="hero-search">
+        <SearchField label="Search opportunities" />
+      </form>
+      <div class="hero-actions">
+        <a href="/discover">Explore opportunities <span aria-hidden="true">→</span></a>
+        <a href="/about/verification">How it works</a>
       </div>
-    </form>
+    </div>
+    <img class="book" src="/brand/open-book.svg" alt="" width="560" height="430" fetchpriority="high" />
+  </section>
+
+  {sponsored.length > 0 && (
+    <section class="sponsored-slot" aria-labelledby="sp-h">
+      <h2 id="sp-h" class="visually-hidden">Sponsored</h2>
+      <div class="opp-grid">{sponsored.map((d) => <Card doc={d} now={now} sponsored />)}</div>
+    </section>
+  )}
+
+  <section class="featured" aria-labelledby="feat-h">
+    <div class="section-head">
+      <h2 id="feat-h">Featured opportunities</h2>
+      <a href="/discover">View all opportunities <Arrow /></a>
+    </div>
+    {featured.length > 0
+      ? <div class="opp-grid cols-3">{featured.map((d) => <Card doc={d} now={now} />)}</div>
+      : <p class="lead">{spotlight ? 'The spotlight below is the only open listing right now.' : 'There are no open listings right now.'} We only show opportunities an editor has checked; new ones are added every week.</p>}
   </section>
 
   <div class="home-panels">
@@ -39,7 +56,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
       <p class="muted">Choose a starting point. Discover more in the full directory.</p>
       <ul class="tiles">
         {HOME_CATEGORIES.map((c) => (
-          <li><a class="tile" href={`/discover?type=${c.type}`}><span class="tile-title">{c.title}</span><span class="tile-hint">{c.hint}</span>
+          <li><a class="tile" href={`/discover?type=${c.type}`}><CategoryIcon type={c.type}/><span class="tile-title">{c.title}</span><span class="tile-hint">{c.hint}</span>
             <svg class="tile-arrow" aria-hidden="true" viewBox="0 0 14 14" width="16" height="16" fill="none"><path d="M3 11L11 3M4.5 3H11v6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
         ))}
       </ul>
@@ -67,23 +84,6 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
     </section>
   </div>
 
-  {sponsored.length > 0 && (
-    <section class="sponsored-slot" aria-labelledby="sp-h">
-      <h2 id="sp-h" class="visually-hidden">Sponsored</h2>
-      <div class="opp-grid">{sponsored.map((d) => <Card doc={d} now={now} sponsored />)}</div>
-    </section>
-  )}
-
-  <section class="featured" aria-labelledby="feat-h">
-    <p class="eyebrow">Explore the directory</p>
-    <h2 id="feat-h">Featured opportunities</h2>
-    {featured.length > 0
-      ? <><p class="lead">A small preview of what is open now, soonest deadline first. Browse the full directory for more.</p>
-          <div class="opp-grid cols-3">{featured.map((d) => <Card doc={d} now={now} />)}</div></>
-      : <p class="lead">{spotlight ? 'The spotlight above is the only open listing right now.' : 'There are no open listings right now.'} We only show opportunities an editor has checked; new ones are added every week.</p>}
-    <a class="btn has-icon cta" href="/discover">View all opportunities <Arrow /></a>
-  </section>
-
   <section class="card digest" aria-labelledby="digest-h">
     <h2 id="digest-h">Get the weekly digest</h2>
     <p>New opportunities and what closes soon, every Thursday morning. One email a week. Unsubscribe in one click.</p>
@@ -96,19 +96,42 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
 
 <style>
   .flash { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--citron); }
-  .hero { margin-top: var(--space-4); background: var(--ivory); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4) var(--space-6); text-align: center; }
-  @media (min-width: 810px) { .hero { padding: var(--space-8) var(--space-8) var(--space-8); margin-top: var(--space-6); } }
-  .hero-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 14px; border-radius: var(--radius-pill); background: var(--white); font-size: var(--text-sm); margin: 0 0 var(--space-4); }
-  .hero-pill::before, .hero-pill::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); }
-  .hero h1 { font-size: var(--text-display); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; max-width: 19ch; margin: 0 auto var(--space-4); }
-  .hero-sub { max-width: 38rem; margin: 0 auto var(--space-6); color: var(--muted); font-size: 1.0625rem; line-height: 1.6; }
-  .hl { display: inline-block; padding: 0 8px; border-radius: 10px; color: var(--ink); line-height: 1.5; }
-  .hl.clay { background: var(--clay); } .hl.white { background: var(--white); } .hl.ink { background: var(--ink); color: var(--white); }
-  .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin-bottom: var(--space-6); }
-  .hero-search { max-width: 36rem; margin: 0 auto; text-align: left; }
-  .hero-search label { font-weight: 600; font-size: var(--text-sm); margin-bottom: var(--space-1); }
-  .search-row { display: flex; gap: var(--space-2); }
-  .search-row input { flex: 1 1 auto; min-width: 0; max-width: none; border-radius: var(--radius-pill); padding-left: 18px; min-height: 48px; }
+  .hero { display: grid; align-items: center; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 12px; margin: 12px 0 0;
+    padding: clamp(30px,3.4vw,50px) clamp(24px,4.5vw,64px) clamp(22px,2.6vw,38px); background: var(--ivory); border-radius: 32px; }
+  .hero-pill { display: flex; align-items: center; gap: 7px; color: var(--forest); font-size: .9rem; font-weight: 600; margin-bottom: 18px; }
+  .hero h1 { color: var(--forest); font-size: clamp(3rem,5.8vw,4.9rem); font-weight: 600; line-height: 1.01; letter-spacing: -.035em; margin: 0 0 26px; text-wrap: initial; }
+  .hero h1 span { position: relative; display: block; width: fit-content; }
+  .hero h1 svg { position: absolute; left: 1%; bottom: -.11em; width: 92%; z-index: -1; }
+  .hero h1 { isolation: isolate; }
+  .hero-sub { max-width: 29rem; font-size: clamp(1rem,1.45vw,1.2rem); line-height: 1.48; color: #3b5146; margin: 0 0 22px; }
+  .hero-search { max-width: 32rem; }
+  .hero-actions { display: flex; align-items: center; gap: 24px; margin: 6px 0 0; }
+  .hero-actions a, .section-head a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: .9rem; text-decoration: none; font-weight: 600; }
+  .hero-actions a:last-child { color: var(--muted); font-weight: 400; }
+  .hero-actions span, .section-head span { font-size: 1.25rem; }
+  .hero-actions a:hover, .section-head a:hover { text-decoration: underline; }
+  .book { width: 106%; max-width: 106%; transform: translateX(-2%); }
+  .section-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0 12px; margin-bottom: 18px; }
+  .section-head h2 { color: var(--forest); margin: 0; font-weight: 600; letter-spacing: -.025em; }
+  @media (max-width: 809px) {
+    .hero { grid-template-columns: 1fr; padding: 26px 20px 12px; gap: 0; border-radius: 22px; position: relative; }
+    .hero h1 { font-size: clamp(2.15rem,9.9vw,3.95rem); }
+    .hero-sub { max-width: 33rem; margin-bottom: 14px; }
+    .hero-pill { margin-bottom: 12px; }
+    .book { display: block; position: absolute; right: 1%; width: 29%; top: 10px; }
+    .hero-actions { gap: 16px; flex-wrap: wrap; margin-top: 2px; }
+    .hero-actions a { font-size: .83rem; }
+    .section-head { margin-bottom: 12px; }
+  }
+  @media (max-width: 660px) {
+    .book { position: static; width: 54%; max-width: 215px; margin: 0 auto; }
+    .hero h1 { margin-bottom: 18px; }
+  }
+  @media (max-width: 380px) {
+    .hero { padding-inline: 14px; }
+    .hero-actions { gap: 9px; justify-content: space-between; }
+    .hero-actions a { font-size: .78rem; }
+  }
   .home-panels { display: grid; gap: var(--space-6); margin-top: var(--space-6); grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 900px) { .home-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); } }
   .categories { border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); background: var(--white); }
@@ -123,9 +146,10 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   .tile-hint { font-size: var(--text-sm); color: var(--muted); }
   .tile-arrow { position: absolute; top: 14px; right: 12px; }
   .spotlight { display: grid; align-content: start; gap: var(--space-2); }
+  .spot-card h3 a { display: inline-flex; align-items: center; min-height: 44px; }
   .spotlight p { color: var(--white); }
   .spot-card { background: var(--ivory); color: var(--ink); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: 9px; margin-top: var(--space-2); }
-  .spot-card h3 { margin: 0; } .spot-card h3 a { color: var(--ink); }
+  .spot-card h3 { margin: 0; font-weight: 600; } .spot-card h3 a { color: var(--ink); }
   .spot-card .meta, .spot-card .spot-summary { color: var(--muted); margin: 0; font-size: var(--text-sm); }
   .spot-card .spot-summary { color: var(--ink); font-size: var(--text-base); }
   .spot-card .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
@@ -134,8 +158,8 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   .spotlight :focus-visible { outline-color: var(--citron); }
   .spot-card :focus-visible { outline-color: var(--forest); }
   .sponsored-slot { margin-top: var(--space-8); }
-  .featured { margin-top: var(--space-12); }
-  .featured h2 { font-size: var(--text-h2); }
-  .featured .opp-grid { margin: var(--space-4) 0 var(--space-6); }
+  .featured { margin-top: clamp(28px,3.4vw,48px); }
+  .featured h2 { font-size: clamp(1.55rem,3vw,2.35rem); }
+  .featured .opp-grid { margin-bottom: 36px; }
   .digest { margin-top: var(--space-12); background: var(--ivory); border: 0; border-radius: var(--radius-lg); padding: var(--space-6); }
 </style>

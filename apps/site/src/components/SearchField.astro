@@ -1,0 +1,26 @@
+---
+const { label } = Astro.props as { label: string };
+---
+<label for="q">{label}</label>
+<div class="search-row">
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 6 6"/>
+  </svg>
+  <input id="q" name="q" type="search" placeholder="e.g. law scholarship" maxlength="200" autocomplete="off" />
+  <button class="btn" type="submit">Search</button>
+</div>
+<style>
+  label { font-size: .875rem; font-weight: 600; margin-bottom: 8px; }
+  .search-row { display: flex; align-items: center; gap: 12px; background: white; padding: 6px 6px 6px 20px; border-radius: 36px; border: 1px solid #93a096; box-shadow: 0 4px 0 #142c2510; }
+  .search-row:focus-within { outline: 3px solid var(--forest); outline-offset: 2px; }
+  svg { flex: none; color: var(--muted); }
+  .search-row input { flex: 1; max-width: none; min-width: 0; padding: 0; border: none; outline: none; font-size: 1rem; }
+  .search-row input::placeholder { color: var(--muted); }
+  .search-row .btn { background: var(--forest); font-weight: 600; border: none; padding-inline: 26px; }
+  .search-row .btn:hover { background: #285443; }
+  @media (max-width: 600px) {
+    .search-row { gap: 7px; padding: 4px 4px 4px 12px; }
+    .search-row .btn { padding-inline: 14px; min-height: 44px; font-size: .875rem; }
+    svg { width: 18px; }
+  }
+</style>

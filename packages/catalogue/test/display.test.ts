@@ -105,3 +105,15 @@ test('Undated registrations expire exactly seven days after approval and never i
   assert.equal(isOpen(d, '2026-12-26T04:00:00Z'), false);
   assert.deepEqual(browse([d], {}, '2026-12-26T04:00:00Z'), []);
 });
+
+test('funding filter is independent of the application fee and survives a shared link', () => {
+  const fully = doc({ funding_level: 'full', fee_required: true });
+  const items = [fully, doc({ funding_level: 'partial' }), doc({ funding_level: 'unknown' }), doc({ funding_level: null })];
+  const state = parseDiscover(new URLSearchParams('funded=1'));
+  assert.equal(discoverQuery(state), '?funded=1');
+  assert.equal(appliedFilterCount(state), 1);
+  assert.deepEqual(browse(items, { fullyFunded: state.funded }, '2026-12-19T00:00:00Z'), [fully]);
+  assert.deepEqual(browse(items, { fullyFunded: true, noFee: true }, '2026-12-19T00:00:00Z'), []);
+  assert.equal(matchesQuery('MEXT scholarship', 'scholarships'), true);
+  assert.equal(matchesQuery('MEXT scholarship', 'law scholarships'), false);
+});

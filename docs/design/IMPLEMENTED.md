@@ -1,4 +1,16 @@
-# Approved design: what was implemented (task C2, Dec 2026)
+# Grantbase design
+
+## Staging redesign, 19 December 2026
+
+The current homepage, Discover and listing pages use the palette and wordmark from the design handoff below. Stack Sans Headline now covers headings and body text. The Framer project link identifies the same project as the handoff. Direct preview access was unavailable during this revision.
+
+- Home leads with “Find your next opportunity.”, a custom book illustration and search. Featured opportunities come before the category browser and deadline spotlight.
+- Discover updates results and counts as the visitor types. Each type total includes all other filters. The fully funded filter (`funded=1`) requires an explicit full award. The fee filter remains independent. The level selector appears when there are known levels.
+- Remove individual filters without losing search or sort. The Discover breadcrumb restores same-origin search parameters when the browser sends a referrer.
+- Each open listing groups the deadline, Apply and Save actions. Date-only and undated listings never imply a precise cutoff.
+- To check the staging build, search for “scholarships”, remove a filter, then return from a listing using the Discover breadcrumb. Repeat at 320 and 1280 px.
+
+## Original approved design implementation (task C2, 1 December 2026)
 
 Inputs: the founder-approved design package of 1 Dec 2026 (IMPLEMENTATION_HANDOFF.md "Latest approved-direction revision", DESIGN_QA.md, tokens.json, assets) and the Framer reference project `PoIh9qwfE4lTIa3Wtzbq` (read-only; existing screenshots plus one attribute read of text styles, colour styles and the Button component; no new screenshots were taken). Behaviour, states and copy follow docs/05-screens.md, docs/CANONICAL_SPEC.md and docs/DECISION_LOG.md where they differ from the reference. Token mapping: [../11-visual-handoff.md](../11-visual-handoff.md). ADR-41: the design is implemented as Grantbase's own code; no Framer template code, demo content, template attribution or sample records are reused.
 
@@ -83,7 +95,7 @@ Before C2, every page carried ≈ 57 KB of supabase-js from the shell (QA-H1 wei
 9. No appear/stagger animations (hover transitions only).
 10. The supplied wordmark SVGs set "Grantbase" as `<text>` in Arial, so the logotype varies slightly by device until the text is outlined (handoff note).
 
-## Founder input needed
+## Original handoff questions (historical)
 
 - Switzer licence (above).
 - Hero headline: the shipped H1 is the design's "Find the next opportunity that moves your future forward."; docs/05 previously used "Find opportunities you can actually apply for."

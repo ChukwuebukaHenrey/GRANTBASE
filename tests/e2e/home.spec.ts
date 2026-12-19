@@ -11,7 +11,7 @@ test.describe('S1 home', () => {
   test.beforeEach(async ({ page }) => { await page.goto('/'); });
 
   test('H1, hero actions and trust line copy', async ({ page }) => {
-    await expect(page.locator('h1')).toHaveText('Find the next opportunity that moves your future forward.');
+    await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
     await expect(page.locator('main').getByRole('link', { name: 'Explore opportunities' }).first()).toHaveAttribute('href', '/discover');
     await expect(page.locator('main').getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/about/verification');
     await expect(page.locator('footer')).toContainText('Grantbase never charges you to find or apply for an opportunity.');

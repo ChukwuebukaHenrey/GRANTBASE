@@ -106,7 +106,7 @@ const year = new Date().getFullYear();
 </html>
 
 <style>
-  .topbar { background: var(--white); border-bottom: 1px solid var(--color-border); position: relative; z-index: 10; }
+  .topbar { background: var(--white); position: relative; z-index: 10; }
   .topbar-inner { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; }
   .logo { display: inline-flex; align-items: center; min-height: var(--tap-min); margin-right: auto; }
   .logo img { width: 124px; height: auto; display: block; }
@@ -128,10 +128,12 @@ const year = new Date().getFullYear();
   @media (min-width: 900px) {
     .nav-desktop { display: block; }
     .nav-mobile { display: none; }
-    .nav-cta { display: inline-flex; }
+    .nav-cta { display: inline-flex; background: var(--forest); padding-right: 6px; }
+    .topbar-inner { min-height: 80px; }
+    .nav-cta :global(.btn-icon) { background: var(--citron); }
     .logo { margin-right: 0; }
     .nav-desktop { margin: 0 auto; }
-    .logo img { width: 141px; }
+    .logo img { width: 162px; }
   }
   main { padding-bottom: var(--space-12); min-height: 50vh; }
   .site-footer { padding-bottom: var(--space-4); }

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 430" width="560" height="430" fill="none">
+  <defs>
+    <path id="star" d="M0-23Q3-3 18 0Q3 3 0 23Q-3 3-18 0Q-3-3 0-23Z"/>
+    <g id="leaf"><path d="M0 0Q-48-16-38-60Q0-52 0 0Z"/><path d="M0 0Q-8-27-27-43" fill="none"/></g>
+    <pattern id="screen" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1.3" cy="1.3" r=".87" fill="#142c25"/></pattern>
+    <path id="cover" d="M49 329Q144 304 273 353Q392 295 507 322L495 349Q372 329 291 382Q266 398 246 380Q167 335 46 354Z"/>
+  </defs>
+  <ellipse cx="275" cy="379" rx="226" ry="14" fill="#dfdfc9"/>
+  <circle cx="278" cy="229" r="159" fill="#f2b49a"/>
+  <path d="M119 229a159 159 0 0 1 318 0v121H119Z" fill="#f2b49a"/>
+  <path d="M118 226A160 160 0 0 1 278 69" stroke="#142c25" stroke-width="1.3" stroke-dasharray="1 6" stroke-linecap="round" transform="translate(-12 -9)"/>
+  <g stroke="#142c25" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4">
+    <!-- A climbing stem on either side of the gutter -->
+    <path d="M128 309Q99 262 85 184M106 264Q77 237 51 225" />
+    <g fill="#c9f36b">
+      <use href="#leaf" transform="translate(95 226) rotate(17) scale(1.18)"/>
+      <use href="#leaf" transform="translate(102 259) rotate(-29) scale(.99)"/>
+      <use href="#leaf" transform="translate(115 292) rotate(-37) scale(1.23)"/>
+    </g>
+    <g fill="#204b37">
+      <use href="#leaf" transform="translate(102 255) rotate(52) scale(.94)" stroke="#142c25"/>
+      <path d="M115 291Q88 281 88 268Q59 274 45 265Q49 300 115 291Z"/>
+      <path d="M419 305Q458 250 471 204"/>
+      <use href="#leaf" transform="translate(453 255) rotate(55) scale(1.35)"/>
+      <use href="#leaf" transform="translate(438 279) rotate(8) scale(1.18)"/>
+    </g>
+    <use href="#leaf" transform="translate(442 276) rotate(98) scale(1.27)" fill="#c9f36b"/>
+    <use href="#leaf" transform="translate(430 305) rotate(114) scale(1.11)" fill="#c9f36b"/>
+    <path d="M476 186Q467 200 455 248M112 211Q105 226 102 252M413 223L438 278M64 278L110 290" stroke="#e8f6b7" stroke-width="1.5"/>
+    <!-- Flight path -->
+    <path d="M269 308C262 253 171 249 173 185C175 113 286 136 259 184C241 216 189 191 213 153Q239 113 340 98" stroke-width="2.8" stroke-dasharray="7 9"/>
+    <g fill="#142c25">
+      <use href="#star" transform="translate(117 104) scale(.65)"/>
+      <use href="#star" transform="translate(307 213) scale(.77)"/>
+      <use href="#star" transform="translate(509 155) scale(.49)"/>
+      <circle cx="68" cy="116" r="3"/>
+      <circle cx="462" cy="156" r="3"/>
+      <circle cx="328" cy="41" r="3"/>
+    </g>
+    <use href="#star" fill="#c9f36b" transform="translate(81 79) scale(1.05)"/>
+    <use href="#star" fill="#fffef6" transform="translate(372 172) scale(.84)"/>
+    <use href="#star" fill="#fffef6" transform="translate(142 188) scale(.53)"/>
+    <!-- Folded plane -->
+    <path d="M304 86L494 26L427 156L386 120L345 144L355 104Z" fill="#142c25" transform="translate(2 5)"/>
+    <path d="M304 86L494 26L427 156L386 120L345 144L355 104Z" fill="#c9f36b"/>
+    <path d="M345 144L355 104L494 26L370 111Z" fill="#4c7651"/>
+    <path d="M370 111L345 144L386 120Z" fill="#142c25"/>
+    <path d="M370 111L494 26L427 156Z" fill="#e1fa9e"/>
+    <path d="M425 145L479 46M324 86L460 43" stroke="#fff" stroke-width="2"/>
+    <path d="M393 160L386 176M401 163L393 186M503 64L511 50M500 48L505 40"/>
+    <!-- Hardback and page edges -->
+    <use href="#cover" fill="#142c25" transform="translate(0 7)"/>
+    <use href="#cover" fill="#c9f36b"/>
+    <path fill="#fffef5" d="M64 295Q172 267 273 331Q368 264 492 294L483 337Q374 320 285 370L260 372Q174 325 58 341Z"/>
+    <path d="M64 329Q168 308 257 363M68 319Q157 301 240 349M486 326Q381 307 291 360M480 315Q390 301 318 340" stroke-width="1.4"/>
+    <path fill="#dbe7ce" d="M273 363Q172 308 60 319L74 271Q183 240 273 329Q367 237 476 266L496 315Q377 300 273 363Z"/>
+    <path fill="#fffef5" d="M273 363Q193 282 64 301L93 237Q187 218 273 308Q345 219 457 231L486 298Q355 284 273 363Z"/>
+    <path fill="#142c25" d="M273 363Q238 311 151 287L154 249Q229 261 273 308Q317 258 378 244L375 276Q308 302 273 363Z"/>
+    <path fill="#fffef5" d="M273 363Q231 285 95 271L127 208Q232 229 273 308Q309 226 419 201L454 268Q330 278 273 363Z"/>
+    <path fill="url(#screen)" stroke="none" opacity=".48" d="M273 363Q263 299 219 247Q260 273 273 308Q282 285 323 246Q288 300 273 363Z"/>
+    <path d="M273 308V363M143 235Q196 248 230 281M136 246Q178 256 203 274M131 257Q167 264 182 272M314 278Q348 248 401 231M325 283Q363 254 407 242M362 272Q382 260 413 252" stroke-width="1.7"/>
+    <path d="M133 310Q153 307 174 313L166 382L148 365L124 378Z" fill="#f2b49a"/>
+    <path d="M137 320L131 367M149 322L145 351" stroke-width="1.3"/>
+    <path d="M263 378Q272 381 282 377" stroke-width="3.5"/>
+  </g>
+</svg>

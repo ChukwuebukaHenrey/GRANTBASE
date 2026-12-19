@@ -162,17 +162,19 @@ export function normaliseText(s: string): string {
 export function matchesQuery(haystack: string, q: string): boolean {
   const words = normaliseText(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const text = normaliseText(haystack);
-  return words.every((w) => text.includes(w));
+  const plurals: Record<string, string> = { scholarships: 'scholarship', fellowships: 'fellowship', grants: 'grant',
+    internships: 'internship', competitions: 'competition', awards: 'award', programmes: 'programme' };
+  return words.every((w) => text.includes(w) || (Object.hasOwn(plurals, w) && text.includes(plurals[w])));
 }
 
-export interface DiscoverState { q: string; type: string; discipline: string; level: string; closing: '' | 'week' | 'month'; nofee: boolean; sort: 'deadline' | 'recent' }
+export interface DiscoverState { q: string; type: string; discipline: string; level: string; closing: '' | 'week' | 'month'; nofee: boolean; funded: boolean; sort: 'deadline' | 'recent' }
 
-/** Reads /discover?q=&type=&discipline=&level=&closing=&nofee=1&sort=recent. Unknown values are dropped, never guessed. */
+/** Reads /discover?q=&type=&discipline=&level=&closing=&nofee=1&funded=1&sort=recent. Unknown values are dropped, never guessed. */
 export function parseDiscover(params: URLSearchParams): DiscoverState {
   const closing = params.get('closing');
   return { q: (params.get('q') ?? '').trim().slice(0, 200), type: params.get('type') ?? '', discipline: params.get('discipline') ?? '',
     level: params.get('level') ?? '', closing: closing === 'week' || closing === 'month' ? closing : '',
-    nofee: params.get('nofee') === '1', sort: params.get('sort') === 'recent' ? 'recent' : 'deadline' };
+    nofee: params.get('nofee') === '1', funded: params.get('funded') === '1', sort: params.get('sort') === 'recent' ? 'recent' : 'deadline' };
 }
 /** The shareable query string for a state (defaults omitted, stable key order). */
 export function discoverQuery(s: DiscoverState): string {
@@ -180,11 +182,12 @@ export function discoverQuery(s: DiscoverState): string {
   if (s.q) p.set('q', s.q);
   for (const k of ['type', 'discipline', 'level', 'closing'] as const) if (s[k]) p.set(k, s[k]);
   if (s.nofee) p.set('nofee', '1');
+  if (s.funded) p.set('funded', '1');
   if (s.sort === 'recent') p.set('sort', 'recent');
   const str = p.toString();
   return str ? `?${str}` : '';
 }
 /** Number of filters applied (shown on the mobile Filters button). Search text and sort are not filters. */
 export function appliedFilterCount(s: DiscoverState): number {
-  return [s.type, s.discipline, s.level, s.closing].filter(Boolean).length + (s.nofee ? 1 : 0);
+  return [s.type, s.discipline, s.level, s.closing].filter(Boolean).length + Number(s.nofee) + Number(s.funded);
 }
