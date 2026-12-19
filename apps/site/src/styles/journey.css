@@ -1,0 +1,79 @@
+/* The four catalogue screens share category colours and a compact navigation bar. */
+.journey {
+  --canvas:#faf9f3;
+  --color-text:#142c25;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --drawer:cubic-bezier(.32,.72,0,1);
+  --accent:#ffe081;
+  background:var(--canvas);
+}
+.journey [data-type=scholarship] { --accent:var(--citron) }
+.journey [data-type=grant] { --accent:#ffa77c }
+.journey [data-type=internship] { --accent:#93cefa }
+.journey [data-type=fellowship] { --accent:#cdb8f7 }
+.journey [data-type=training] { --accent:#9fe4ce }
+.journey [data-type=competition] { --accent:#ffb9c4 }
+.journey [data-type=research] { --accent:#ffdf79 }
+.journey h1,.journey h2 {letter-spacing:-.045em; font-weight:600}
+.journey .btn:active {transform:scale(.97)}
+.journey .btn[aria-busy=true]{cursor:progress}
+.journey .btn:disabled {cursor:default;opacity:.65}
+.journey :is(.badge,.meta,#count,.cutoff) {font-variant-numeric:tabular-nums}
+.journey .art {display:block;overflow:visible}
+.journey .art-sun {display:inline-block;width:1.06em;vertical-align:-.15em;margin-inline:-.08em;transition:transform .4s var(--ease-out)}
+.journey .art .eyes {transform-origin:50% 43%;animation:blink 6s 2s 2}
+.journey .art .spark {transform-origin:center;transition:transform .35s var(--ease-out)}
+.journey .opp-grid {gap:16px}
+.journey .opp {background:#fff;border:1px solid #e0e2da;gap:9px;padding:clamp(18px,2vw,28px);border-radius:26px;transition:box-shadow .25s,border-color .25s,transform .25s var(--ease-out)}
+.journey .opp.sponsored {background:var(--color-sponsored-bg);border:1px dashed var(--clay)}
+.journey .opp .type {background:var(--accent);color:var(--forest);border:0;font-weight:600}
+.journey .opp h3 {font-size:clamp(1.3rem,1.8vw,1.65rem);letter-spacing:-.035em}
+.journey .opp .btn-icon {width:36px;height:36px;background:var(--canvas);transition:transform .25s var(--ease-out),background-color .2s}
+.journey .opp .deadline {padding-top:16px;margin-top:auto}
+.journey .opp-foot {background:transparent;padding:0;line-height:1.4;color:#435d51}
+.journey .opp .badge.outline {background:#eef3ea;color:var(--forest)}
+.journey .site-footer {margin-top:clamp(48px,6vw,90px)}
+@media (hover:hover) {
+  .journey .art-sun:hover {transform:rotate(25deg) scale(1.08)}
+  .journey .opp:hover {transform:translateY(-3px);border-color:#8da59a;box-shadow:0 9px 24px #142c2510}
+  .journey .opp:hover .btn-icon {background:var(--accent);transform:rotate(10deg)}
+}
+@keyframes blink {0%,4%,100% {transform:scaleY(1)} 2% {transform:scaleY(.06)}}
+/* Only animate incoming content. Sticky controls stay in place throughout. */
+@media (prefers-reduced-motion:no-preference) {
+  .journey :is(.detail-head,.directory-intro,.agenda,.hero) {animation:enter-page .32s var(--ease-out)}
+  .journey .opp:not([hidden]) {animation:enter-result .24s var(--ease-out)}
+  @keyframes enter-page {from {opacity:.35;translate:0 12px}}
+  @keyframes enter-result {from {opacity:.6;translate:0 6px}}
+  @supports (animation-timeline:view()) {
+    .journey :is(.spotlight,.digest) {
+      animation:section-in linear both;
+      animation-timeline:view();
+      animation-range:entry 0% entry 42%;
+    }
+    @keyframes section-in {from {opacity:.66;translate:0 20px}}
+  }
+}
+.journey .opp .cost {font-size:.84rem;color:#365244}
+.journey .opp .award,.journey .opp .result-mark {display:none}
+.journey #filters .opp .award {display:block;margin:0}
+.journey #filters .opp .award + .summary {display:none}
+.journey #filters .opp .result-mark {display:grid;place-items:center;width:82px;height:82px;background:var(--accent);border-radius:22px;position:absolute;top:24px;left:22px}
+.journey #filters .opp {padding-left:126px;scroll-margin-top:100px}
+.journey #filters .opp .result-mark svg {width:90%}
+.journey #filters .opp .badges {margin-bottom:0}
+.journey #filters .opp .deadline {margin-top:4px;padding-top:12px}
+.journey #filters .opp-foot {font-size:.85rem}
+.journey #filters .opp h3 {font-size:clamp(1.4rem,2.1vw,1.85rem)}
+.journey #filters .opp .summary {margin:0}
+.journey #filters .opp .meta {font-size:.94rem}
+.journey #filters :is(a,select,button,input) {scroll-margin-top:100px}
+@media(max-width:1080px) {
+  .journey #filters .opp {padding-left:20px}
+  .journey #filters .opp .result-mark {top:17px;left:18px;width:48px;height:48px;border-radius:14px}
+  .journey #filters .opp .badges:not(.deadline) {padding-left:58px;min-height:46px;gap:6px}
+  .journey #filters .opp.sponsored .sponsored-label {margin-left:58px}
+  .journey #filters .opp.sponsored .badges {padding-left:0}
+  .journey #filters .opp .badges .btn-icon {display:none}
+  .journey #filters .opp .badge {font-size:.78rem}
+}

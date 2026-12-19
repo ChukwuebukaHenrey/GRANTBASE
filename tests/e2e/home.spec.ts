@@ -11,8 +11,8 @@ test.describe('S1 home', () => {
   test.beforeEach(async ({ page }) => { await page.goto('/'); });
 
   test('H1, hero actions and trust line copy', async ({ page }) => {
-    await expect(page.locator('h1')).toHaveText('Find the next opportunity that moves your future forward.');
-    await expect(page.locator('main').getByRole('link', { name: 'Explore opportunities' }).first()).toHaveAttribute('href', '/discover');
+    await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
+    await expect(page.locator('main').getByRole('link', { name: 'Browse all opportunities' }).first()).toHaveAttribute('href', '/discover');
     await expect(page.locator('main').getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/about/verification');
     await expect(page.locator('footer')).toContainText('Grantbase never charges you to find or apply for an opportunity.');
   });
@@ -33,8 +33,12 @@ test.describe('S1 home', () => {
 
   test('category browser: four tiles link to /discover?type=<type>; "Browse all" to /discover', async ({ page }) => {
     const cat = page.locator('section[aria-labelledby=cat-h]');
-    await expect(cat.locator('h2')).toHaveText('What are you looking for?');
+    await expect(cat.locator('h2')).toHaveText('Browse by category');
     for (const [title, type] of CATEGORIES) await expect(cat.getByRole('link', { name: new RegExp(`^${title}`) })).toHaveAttribute('href', `/discover?type=${type}`);
+    for (const [, type] of CATEGORIES) {
+      const count = OPEN.filter((d) => d.type === type).length;
+      await expect(cat.locator(`a[data-type="${type}"] .total`)).toHaveText(`${count} open`);
+    }
     await expect(cat.locator('a[href^="/discover?type="]')).toHaveCount(4);
     await expect(cat.getByRole('link', { name: 'Browse all opportunities' })).toHaveAttribute('href', '/discover');
   });

@@ -1,48 +1,51 @@
 ---
 // S7 Google sign-in, email codes, and account settings. Spec: docs/04-auth.md, docs/05-screens.md §S7.
 // Without JavaScript the page explains that signing in needs it (QA-11); everything else on Grantbase works without an account.
+import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import { LEVEL_LABEL, STATE_LABEL } from '../../../../packages/catalogue/src/display.ts';
 const levels = Object.keys(LEVEL_LABEL).filter((l) => l !== 'any');
 const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1]));
 ---
 <Base title="Your account" noindex current="account">
-  <div id="nojs" class="page-head">
+  <div id="nojs" class="service-head">
     <h1>Sign in or create an account</h1>
     <p id="account-status" role="status">Signing in needs JavaScript turned on in your browser. You can still <a href="/discover">browse opportunities</a> and <a href="/subscribe">get the weekly digest</a> without an account.</p>
   </div>
-  <section id="signin" hidden>
-    <div class="page-head">
+  <section id="signin" class="service-split" hidden>
+    <div class="poster"><Stamp kind="key" />
       <h1>Sign in or create an account</h1>
       <p class="lead">Sign in to save opportunities and manage deadline reminders.</p>
     </div>
-    <form id="magic" class="panel acct-form" novalidate>
+    <div class="form-paper">
+    <form id="magic" class="acct-form" novalidate>
       <label class="check"><input name="adult" type="checkbox" required /> <span>I am 18 or older</span></label>
       <p class="muted">Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.</p>
       <label class="check"><input name="reminders" type="checkbox" checked /> <span>Email me deadline reminders for opportunities I save (7 and 2 days before)</span></label>
       <p class="muted">By continuing you agree to the <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
       <div id="google-option" class="auth-options" hidden>
-        <button class="btn cta" id="google-login" type="button">Continue with Google</button>
+        <button class="btn cta" id="google-login" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24"><path d="M20 6a10 10 0 1 0 1.5 6H12" stroke="currentColor" fill="none" stroke-width="3.8"/></svg>Continue with Google</button>
         <p class="muted">Or sign in with email</p>
       </div>
       <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
       <button class="btn secondary" id="send-code" type="submit">Email me a code</button>
       <p id="magic-msg" class="form-msg" role="status"></p>
     </form>
-    <form id="verify-code" class="panel acct-form" hidden>
+    <form id="verify-code" class="acct-form" hidden>
       <h2>Enter your sign-in code</h2>
       <p id="code-address"></p>
       <label class="field"><span>Sign-in code (6 or 8 digits)</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}([0-9]{2})?" title="Enter 6 or 8 digits" required /></label>
       <button class="btn cta" id="confirm-code" type="submit">Verify code</button>
       <p id="code-msg" class="form-msg" role="status"></p>
     </form>
+    </div>
   </section>
-  <section id="google-signup" hidden>
-    <div class="page-head">
+  <section id="google-signup" class="service-split" hidden>
+    <div class="poster"><Stamp kind="shield" />
       <h1>Finish creating your account</h1>
       <p id="google-who"></p>
     </div>
-    <form id="google-confirm" class="panel acct-form">
+    <form id="google-confirm" class="form-paper acct-form">
       <label class="check"><input type="checkbox" required /> <span>I am 18 or older</span></label>
       <p class="muted">By continuing you agree to the <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
       <button class="btn cta" id="complete-google" type="submit">Create account</button>
@@ -51,18 +54,18 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     </form>
   </section>
   <section id="me" hidden>
-    <div class="page-head">
-      <h1>Your account</h1>
+    <div class="service-head">
+      <h1>Your account <Stamp kind="key" /></h1>
       <p id="who" class="muted"></p>
-      <p><a href="/saved">Saved opportunities</a> <a class="btn secondary" id="editor-console" href="/admin" hidden>Editor console</a></p>
+      <p><a class="btn" href="/saved">Saved opportunities</a> <a class="btn secondary" id="editor-console" href="/admin" hidden>Editor console</a></p>
     </div>
     <div class="acct-grid">
-      <section id="reminders" class="card">
-        <h2>Deadline reminders</h2>
+      <section id="reminders" class="form-paper">
+        <Stamp kind="clock" /><h2>Deadline reminders</h2>
         <label class="check"><input id="rem" type="checkbox" /> <span>Email me 7 days and 2 days before a saved opportunity closes</span></label>
         <p id="rem-msg" class="form-msg muted" role="status"></p>
       </section>
-      <section id="profile" class="card">
+      <section id="profile" class="form-paper">
         <h2>Your profile (for "Check my fit")</h2>
         <p class="muted">Saved on this device only. We use it to tell you which listed requirements you match. It is never shared with organisers.</p>
         <form id="pf">
@@ -73,7 +76,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
           <p id="pf-msg" class="form-msg muted" role="status"></p>
         </form>
       </section>
-      <section class="card">
+      <section class="card form-paper">
         <h2>Sign out or delete</h2>
         <button class="btn secondary" id="out" type="button">Sign out</button>
         <details class="danger-zone"><summary>Delete my account</summary>
@@ -268,10 +271,25 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   </script>
 </Base>
 <style>
-  .acct-form { max-width: 40rem; }
-  .acct-form + .acct-form { margin-top: var(--space-4); }
-  .auth-options { margin-block: var(--space-4); }
-  .acct-grid { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); max-width: 48rem; }
-  .acct-grid h2 { font-size: var(--text-lg); }
-  .danger-zone { margin-top: var(--space-4); }
+  #signin {--tint:var(--lilac)}
+  #google-signup {--tint:var(--sky)}
+  .acct-form {display:flex;flex-direction:column;gap:14px;justify-content:center;overflow-wrap:anywhere}
+  .acct-form :is(p,.field,.check),#me .check {margin:0}
+  .acct-form .muted {font-size:.94rem;line-height:1.45}
+  #verify-code {border-top:1px solid #d3ddd7;margin-top:22px;padding-top:22px}
+  #verify-code input {letter-spacing:.2em;font-size:1.35rem;font-variant-numeric:tabular-nums}
+  .acct-form button {width:100%;gap:10px}
+  .acct-form .auth-options p {display:flex;align-items:center;gap:10px;margin-top:18px}
+  .auth-options p::after,.auth-options p::before {content:"";height:1px;background:#d3ddd7;flex:1}
+  .service-head p {overflow-wrap:anywhere;margin:12px auto}
+  #me .service-head .btn {margin:4px}
+  .acct-grid {display:grid;gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);max-width:1000px;margin:auto;align-items:start}
+  .acct-grid h2 {margin:0 0 14px}
+  #profile {grid-area:1/2/3/3}
+  #reminders {background:var(--sky)}
+  #reminders :global(.stamp) {width:114px;margin:-12px 0 12px -12px}
+  #reminders .form-msg {color:var(--forest)}
+  .danger-zone {margin-top:20px;border-top:1px solid #e4e9e3;padding-top:18px}
+  .danger-zone summary {color:#973223;cursor:pointer;min-height:40px}
+  @media(max-width:800px){.acct-grid {grid-template-columns:minmax(0,1fr);max-width:570px}#profile {grid-area:auto}}
 </style>

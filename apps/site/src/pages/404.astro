@@ -1,18 +1,23 @@
 ---
 // S15 Not found.
+import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
+import SearchField from '../components/SearchField.astro';
 import Arrow from '../components/Arrow.astro';
 ---
 <Base title="Page not found" noindex>
-  <section class="nf">
-    <p class="nf-code" aria-hidden="true">404</p>
+  <section class="nf service-head">
+    <p class="nf-code" aria-hidden="true">4<Stamp kind="eye" />4</p>
     <h1>We couldn't find that page</h1>
     <p class="lead">The opportunity may have closed or moved. <a href="/discover">Browse what's open now</a>.</p>
+    <form role="search" action="/discover"><SearchField label="Search opportunities" /></form>
     <a class="btn has-icon cta" href="/discover">Explore opportunities <Arrow /></a>
   </section>
 </Base>
 <style>
-  .nf { background: var(--ivory); border-radius: var(--radius-lg); padding: var(--space-12) var(--space-4); margin-top: var(--space-6); text-align: center; }
-  .nf .lead { margin: 0 auto var(--space-6); }
-  .nf-code { font-family: var(--font-heading); font-weight: 600; font-size: clamp(5rem, 3rem + 10vw, 12.5rem); line-height: 0.9; letter-spacing: -0.03em; margin: 0 0 var(--space-4); }
+  .nf {padding:clamp(24px,5vw,68px) 16px;border-radius:38px;background:var(--butter)}
+  .nf-code {display:flex;align-items:center;justify-content:center;font-weight:600;font-size:clamp(5rem,15vw,11rem);line-height:1;margin:0 auto 20px}
+  .nf-code :global(.stamp) {width:1.3em;margin:0 -.1em}
+  .nf h1 {font-size:clamp(2rem,4vw,3.6rem)}
+  form {max-width:540px;margin:28px auto 20px}
 </style>

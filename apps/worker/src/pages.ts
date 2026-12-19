@@ -1,13 +1,36 @@
-// Minimal server-rendered pages for /go outcomes and email links. Structure and wording only:
-// visual styling is applied later from the design references (docs/11-visual-handoff.md).
+// Script-free pages for application checks and email links. No external requests.
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
 const shell = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)} · Grantbase</title>
-<style>body{font-family:system-ui,sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem;line-height:1.5}
-.url{word-break:break-all;background:#f3f3f3;padding:.5rem}.note{color:#555;font-size:.9rem}button,.btn{padding:.6rem 1rem}</style>
-</head><body>${body}<p class="note">Grantbase never charges you to find or apply for opportunities.</p></body></html>`;
+<style>
+*{box-sizing:border-box}
+body{font:1.08rem/1.5 system-ui,sans-serif;color:#142c25;background:#faf9f3;text-align:center;margin:0;padding:26px 16px}
+a{color:inherit;text-underline-offset:4px}
+.brand,button,.btn{display:inline-block;border-radius:60px;color:white;background:#142c25;font:inherit;font-weight:600;letter-spacing:-.025em;text-decoration:none;cursor:pointer;border:0;padding:14px 24px}
+.brand{font-size:1.4rem;line-height:1.15;letter-spacing:-.06em;padding:12px 26px}
+.brand span{color:#c9f36b}
+main{max-width:40rem;margin:clamp(32px,8vh,90px) auto 24px;background:white;border-radius:36px;padding:8px clamp(20px,5vw,52px) 30px;overflow-wrap:anywhere}
+svg{width:148px;display:block;margin:18px auto}
+h1{font-size:clamp(2rem,5vw,3.1rem);letter-spacing:-.05em;line-height:1.07;margin:18px auto 24px;text-wrap:balance}
+.url{background:#f3f5ed;border-radius:14px;padding:14px}
+.note{font-size:.95rem;color:#445e53}
+button,.btn{transition:background .18s,color .18s}
+button:hover,.btn:hover{background:#c9f36b;color:#142c25}
+:focus-visible{outline:3px solid #1955ac;outline-offset:4px}
+@media(prefers-reduced-motion:no-preference){svg{animation:arrival .34s ease-out}@keyframes arrival{from{transform:translateY(-8px) rotate(-10deg)}}}
+</style>
+</head><body><a class="brand" href="/"><span aria-hidden="true">✳ </span>Grantbase</a>
+<main>
+<svg aria-hidden="true" viewBox="0 0 160 130" fill="none" stroke="#142c25" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<g transform="rotate(-9 80 65)">
+<rect x="30" y="22" width="100" height="87" rx="18" fill="#93cefa"/>
+<path d="M30 49h100M48 36h1m11 0h1m11 0h1"/>
+<path d="M71 91q11 10 22 0m-26-24v10m28-10v10" stroke-width="5"/>
+</g><path d="m132 5 5 16 15 5-15 5-5 17-6-17-15-5 15-5Z" fill="#ffdf79"/><path d="m10 81 9 3m-4 16 6-7m7 16 1-10"/>
+</svg>
+${body}</main><p class="note">Grantbase never charges you to find or apply for opportunities.</p></body></html>`;
 
 export const pages = {
   interstitial: (url: string | null, reason: string, detailUrl: string) => shell('Check before you continue',

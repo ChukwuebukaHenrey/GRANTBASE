@@ -1,27 +1,30 @@
 ---
 // S3 Listing detail. Carries gb-version/gb-hash markers that scripts/verify-deploy.ts reads after each deploy.
 // Every statement about the listing comes from packages/catalogue display rules; embedded JSON goes through safeJson (SEC-08).
+import Artwork from '../../components/Artwork.astro';
 import Base from '../../layouts/Base.astro';
 import Arrow from '../../components/Arrow.astro';
-import { listingBoundary, reviewExpiry, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
+import { freeToApply, listingBoundary, reviewExpiry, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
 import { levelsText, statesText, fundingText, deadlineText, shortDate, closedNotice, listingJsonLd, isOpen } from '../../../../../packages/catalogue/src/display.ts';
 import { safeJson } from '../../../../../packages/catalogue/src/web.ts';
 import { bySlug, TYPE_LABEL, type Row } from '../../lib/data';
 export function getStaticPaths() { return [...bySlug().entries()].map(([slug, row]) => ({ params: { slug }, props: { row } })); }
 const { row } = Astro.props as { row: Row };
 const d = row.doc; const now = new Date().toISOString();
-const closed = d.status !== 'published';
+const closed = !isOpen(d, now);
 const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
 const quoted = new Set(evidence.map((e) => e.field.split('.')[0]));
 const pageUrl = new URL(`/p/${d.programme_slug}`, Astro.site).href;
 const jsonLd = listingJsonLd(d, pageUrl);
 const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
-const notice = closed ? closedNotice(d) : null;
+const notice = d.status !== 'published' ? closedNotice(d) : null;
 const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
 const destination = host(d.apply_url ?? d.official_url);
 const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
-const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 'Open when checked' : 'Open') : 'Closed';
+const statusBadge = closed
+  ? (d.status === 'published' && d.open_when_checked ? 'Registration needs rechecking' : 'Closed')
+  : (d.open_when_checked ? 'Open when checked' : 'Open');
 ---
 <Base title={`${d.programme_name} (${d.label})`} description={d.summary}>
   <Fragment slot="head">
@@ -33,22 +36,30 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
   {notice && <p class="card closed-banner" role="status"><strong>{notice.title}</strong> {notice.body} <a href="/subscribe">Get the weekly digest</a> to hear about new opportunities like this one.</p>}
 
   <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
-    <section class="detail-head" data-cycle={d.cycle_id}>
+    <section class="detail-head" data-type={d.type} data-cycle={d.cycle_id}>
       <div class="overview">
+      <div class="heading-art"><Artwork kind={d.type} /></div>
       <p class="badges"><span class="badge ok">{TYPE_LABEL[d.type] ?? d.type}</span>
-        <span class:list={['badge', closed ? 'danger' : 'outline']}>{statusBadge}</span>
+        <span class:list={['badge', closed ? 'danger' : 'outline', 'availability']}>{statusBadge}</span>
         {!closed && <span class="badge" data-tone={countdownTone(listingBoundary(d), now)} data-countdown={listingBoundary(d) ?? ''} data-rolling={String(d.rolling)} data-review-expires={reviewExpiry(d)}>{d.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(d), now, d.rolling)}</span>}
+        {freeToApply(d) === true && <span class="badge">Free to apply</span>}
         {d.fee_required && <span class="badge danger">Application fee</span>}</p>
       <h1>{d.programme_name}</h1>
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
+      {!closed && listingBoundary(d) && <p class="mobile-date">Deadline · {deadlineText(d)}</p>}
       <p class="summary">{d.summary}</p>
+      <a class="jump" href="#fit">Check my fit <span aria-hidden="true">↓</span></a>
       </div>
       <div class="decision">
+      {!closed && d.benefit && <p class="award"><strong>{funding || 'What you get'}</strong>{d.benefit}</p>}
       {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
-          <a class="btn has-icon cta" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply on the official site <Arrow /></a>
-          <a class="btn secondary" href={saveHref} data-save={d.cycle_id} data-reminders={String(!!d.deadline_at)}>{d.deadline_at ? 'Save and remind me' : 'Save'}</a>
+          <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply<span class="wide"> on the official site</span> <Arrow /></a>
+          <a class="btn secondary" href={saveHref} aria-label={d.deadline_at ? 'Save and remind me' : 'Save'} data-save={d.cycle_id} data-reminders={String(!!d.deadline_at)}>
+            <svg width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 3q0-1.5 2-1.5h10q2 0 2 1.5v16l-7-5-7 5Z"/></svg>
+            Save{d.deadline_at && <span class="wide"> and remind me</span>}
+          </a>
         </div>
       )}
       {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
@@ -88,8 +99,8 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
 
   <section class="evidence" aria-labelledby="ev-h" data-pagefind-ignore>
     <h2 id="ev-h">Where this information comes from</h2>
-    {evidence.length ? <ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
-        <p class="muted">{host(e.url) && <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul>
+    {evidence.length ? <details class="sources"><summary>Official source quotes ({evidence.length})</summary><ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
+        <p class="muted">{host(e.url) && <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul></details>
       : <p class="muted">No quotes recorded.</p>}
     <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
   </section>
@@ -114,23 +125,51 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
     // Keep the same search and filters on a trip back to the directory.
     if (document.referrer) {
       const source = new URL(document.referrer);
+      if (source.origin === location.origin && source.pathname === '/saved') {
+        const back = document.querySelector<HTMLAnchorElement>('.crumbs a')!;
+        back.href = '/saved'; back.textContent = 'Saved';
+      }
       if (source.origin === location.origin && source.pathname === '/discover' && source.search) {
         document.querySelector<HTMLAnchorElement>('.crumbs a')!.href = '/discover' + source.search;
       }
     }
     // Save: a plain link to sign-in without JavaScript; with it, saves directly when a session exists (RLS: own rows only).
-    document.querySelector<HTMLAnchorElement>('[data-save]')?.addEventListener('click', async (e) => {
+    const save = document.querySelector<HTMLAnchorElement>('[data-save]');
+    function saved(a: HTMLAnchorElement) {
+      a.classList.add('is-saved');
+      a.replaceChildren(a.querySelector('svg')!, 'Saved');
+      a.href = '/saved';
+      a.setAttribute('aria-label', 'Saved — view saved opportunities');
+    }
+    save?.addEventListener('click', async (e) => {
+      if (save.classList.contains('is-saved')) return;
+      e.preventDefault();
+      if (save.hasAttribute('aria-busy')) return;
       const a = e.currentTarget as HTMLAnchorElement; const msg = document.getElementById('save-msg')!;
-      e.preventDefault(); a.setAttribute('aria-busy', 'true');
+      a.setAttribute('aria-busy', 'true');
       try {
         const { supabase } = await import('../../lib/supabase');
         const { data } = await supabase.auth.getUser();
         if (!data.user) { location.href = a.href; return; }
         const { error } = await supabase.from('save').upsert({ member_id: data.user.id, cycle_id: a.dataset.save });
+        if (!error) saved(a);
         msg.textContent = error ? 'Could not save. Please try again.' : a.dataset.reminders !== 'true' ? 'Saved. No timed deadline is available for reminders.' : 'Saved. We will remind you 7 days and 2 days before the deadline.';
       } catch { msg.textContent = 'Could not save. Please try again.'; }
       a.removeAttribute('aria-busy');
     });
+    // Only request the bookmark state for an existing member session.
+    async function syncSaved() {
+      if (!save) return;
+      try {
+        if (!Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key))) return;
+        const { supabase } = await import('../../lib/supabase');
+        const { data, error } = await supabase.from('save').select('cycle_id').eq('cycle_id', save.dataset.save!).limit(1);
+        if (!error && data?.length && !save.hasAttribute('aria-busy')) saved(save);
+      } catch { /* Keep the sign-in link usable if storage is blocked. */ }
+    }
+    void syncSaved();
+    // A cached history entry can outlive a removal, sign-out or deadline.
+    window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
     // Report form: Turnstile loads only when the form comes into view or is used (keeps it off first load).
     const report = document.querySelector<HTMLFormElement>('[data-report]');
     if (report) {
@@ -182,6 +221,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
 </Base>
 
 <style>
+  .mobile-date {display:none}
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); }
   .crumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); }
   .closed-banner { background: var(--clay); border: 0; margin: var(--space-2) 0 var(--space-4); }
@@ -226,4 +266,59 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 
   .quotes a { display: inline-flex; align-items: center; min-height: var(--tap-min); }
   .report { margin-top: var(--space-8); max-width: 44rem; }
   .cf-turnstile { min-height: 65px; margin: var(--space-2) 0 var(--space-3); }
+  .detail-head {background:var(--accent);border-radius:32px;padding:clamp(20px,3.6vw,54px)}
+  .detail-head h1 {font-size:clamp(2rem,3.45vw,3.3rem);letter-spacing:-.046em;text-wrap:pretty;line-height:1.06;margin:18px 0 12px}
+  .heading-art {float:right;width:clamp(100px,13vw,155px);margin:-8px 0 10px 12px}
+  .detail-head .badge {background:#ffffffbc;color:var(--forest);border:0}
+  .detail-head .badge.ok {color:white;background:var(--forest)}
+  .detail-head .badge.danger {background:var(--color-danger-bg);color:var(--color-danger)}
+  .detail-head .badge[data-tone=urgent] {background:var(--color-urgent-bg);color:var(--color-urgent)}
+  .actions [data-save] {gap:0}
+  .actions [data-save] svg {margin-right:8px}
+  .sub {font-weight:600;color:var(--forest)}
+  .summary {line-height:1.52;margin-bottom:14px}
+  .jump {display:inline-flex;align-items:center;min-height:44px;gap:10px;font-weight:600}
+  .decision:has(.actions) {border-radius:24px}
+  .award {color:#334c40;font-size:.96rem;margin:0 0 16px;border-bottom:1px solid #d9e1d6;padding-bottom:16px}
+  .award strong {display:block;color:var(--forest);margin-bottom:5px;font-size:1.12rem}
+  .actions a {gap:9px}
+  .actions a.cta {gap:0}
+  .actions a.cta :global(.btn-icon) {margin-left:8px}
+  .wide {white-space:pre}
+  .is-saved svg {fill:var(--citron);animation:fold .33s var(--ease-out)}
+  @keyframes fold {0% {transform:scaleY(.4) rotate(-18deg)}70% {transform:scaleY(1.13) rotate(4deg)}}
+  #save-msg:empty {display:none}
+  .facts,.fit-card {border:0;padding:clamp(20px,3vw,40px);border-radius:26px}
+  .facts h2,.fit-card h2,.evidence h2,.report h2 {font-size:clamp(1.45rem,2.3vw,2rem);font-weight:600}
+  .fit-card {background:#e3eed9}
+  #fit {margin-top:18px;scroll-margin-top:20px}
+  #fit summary,.sources summary {cursor:pointer;padding:12px 0;font-weight:600}
+  .evidence,.report {padding:clamp(20px,3vw,40px);border-radius:26px;background:white;margin-top:18px}
+  .report {max-width:none}
+  .report form {max-width:46rem}
+  .quotes {margin-top:12px}
+  .quotes li {border:0;background:var(--canvas)}
+  .quotes a {overflow-wrap:anywhere}
+  .detail-grid {margin-top:18px;gap:18px}
+  @media(min-width:970px){.detail-head:has(.actions) {grid-template-columns:minmax(0,1fr) 360px}}
+  @media(max-width:969px){.heading-art {width:100px}.decision:has(.actions) {padding:18px}.award{margin-bottom:12px}}
+  @media(max-width:660px){
+    .mobile-date {display:block;font-weight:600;font-size:.95rem}
+    .heading-art {width:82px;margin:0 0 4px 4px}
+    .detail-head {border-radius:24px;gap:14px;padding:20px}
+    .summary {font-size:1rem;margin-bottom:6px}
+    .detail-head .badge {font-size:.76rem}
+    #save-msg:not(:empty) {position:fixed;bottom:calc(68px + env(safe-area-inset-bottom));left:8px;right:8px;z-index:9;background:var(--forest);color:white;padding:12px;border-radius:16px;pointer-events:none;animation:notice 4s forwards}
+    @keyframes notice {0%,86%{opacity:1}100%{opacity:0;visibility:hidden}}
+    @media(prefers-reduced-motion:reduce){#save-msg:not(:empty){position:static}}
+    .actions {position:fixed;inset:auto 0 0;z-index:8;margin:0;background:white;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px #142c2512;gap:8px;flex-wrap:nowrap}
+    .actions .wide {display:none}
+    .actions a {font-size:.94rem}
+    .actions .cta {flex:1.25}
+    .actions [data-save] {flex:1}
+    :global(body:has(.detail-head .actions:not([hidden]))) {padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+    :global(html:has(.detail-head)) {scroll-padding-bottom:90px}
+    .decision:has(.actions) {border-radius:18px}
+    .leave {font-size:.81rem}
+  }
 </style>

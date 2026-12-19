@@ -1,0 +1,75 @@
+/* Shared scale and controls on the account, partner and information pages. */
+.journey {
+  --sky:#93cefa;
+  --peach:#ffa77c;
+  --lilac:#cdb8f7;
+  --butter:#ffdf79;
+}
+.service-head {
+  text-align:center;
+  margin:clamp(40px,5vw,76px) auto clamp(30px,3.8vw,52px);
+  max-width:960px;
+}
+.service-head h1,.service-title {
+  font-size:clamp(2.2rem,5.4vw,4.9rem);
+  letter-spacing:-.05em;
+  line-height:1.04;
+  text-wrap:balance;
+}
+.service-head .lead,.service-lead {
+  color:#365146;
+  font-size:clamp(1rem,1.38vw,1.2rem);
+  max-width:53ch;
+  text-wrap:pretty;
+  line-height:1.5;
+}
+.service-head .lead {margin:16px auto 0;text-wrap:balance}
+.service-head h1 .stamp {display:inline-block;width:1.42em;vertical-align:-.24em;margin:-.1em 0}
+.service-split {
+  width:min(1080px,100%);
+  margin:clamp(36px,5vw,72px) auto 0;
+  display:grid;
+  gap:clamp(16px,2.3vw,36px);
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.service-split .poster,.form-paper,.service-end {
+  border-radius:clamp(24px,3vw,40px);
+  padding:clamp(22px,3.55vw,52px);
+}
+.service-split .poster {background:var(--tint,var(--citron));display:flex;flex-direction:column;justify-content:center}
+.service-split .poster h1 {font-size:clamp(2.45rem,4.9vw,4.3rem);line-height:1.02;letter-spacing:-.05em;text-wrap:pretty}
+.service-split .poster .stamp {width:min(65%,235px);align-self:center;margin:0 auto 24px}
+.service-split .poster p {margin:6px 0 0;color:var(--forest);max-width:39ch}
+.form-paper {background:white;min-width:0}
+.form-paper h2 {font-size:clamp(1.55rem,2.45vw,2.15rem)}
+.form-paper .field {gap:7px;margin-bottom:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.form-paper .field>span {font-size:.96rem}
+.form-paper .field :is(input,select,textarea) {min-width:0;max-width:none;min-height:50px;border-radius:14px;background-color:#fcfcf8}
+.form-paper .field :is(input,select,textarea):focus-visible {outline-offset:1px;background-color:white}
+.form-paper .check {line-height:1.38;font-size:.98rem}
+.form-paper .btn {box-shadow:none;font-weight:600}
+.form-paper .gb-form {max-width:none;grid-template-columns:minmax(0,1fr)}
+.journey .form-paper .gb-form button.btn {justify-self:stretch;min-height:54px;padding-inline:20px}
+.form-paper .form-msg:not(:empty) {border-radius:16px;background:var(--ivory);padding:15px;margin:4px 0;font-size:.98rem}
+.form-paper [data-complete] .form-msg {background:#e5f7c8}
+.journey .form-paper .cf-turnstile:empty {margin:0;min-height:0}
+.service-end {margin:clamp(36px,6vw,70px) auto 0;background:var(--forest);color:white}
+.service-end h2 {color:var(--citron);font-size:clamp(1.6rem,3.1vw,2.75rem)}
+.service-end p {margin:0;max-width:65ch}
+.service-end a {color:var(--citron)}
+.service-end :focus-visible {outline-color:white}
+@media (max-width:800px) {
+  .service-split {grid-template-columns:minmax(0,1fr);max-width:570px}
+  .service-split .poster {text-align:center;align-items:center}
+  .service-split .poster .stamp {width:118px;margin:0 auto 12px}
+  .service-split .poster h1 {font-size:clamp(2rem,8.5vw,3.2rem);text-wrap:balance}
+  .service-head h1 .stamp {display:block;width:102px;margin:0 auto 10px}
+  .service-head h1 {font-size:clamp(2.1rem,9vw,3.7rem)}
+  .form-paper .field :is(input,select,textarea) {font-size:1rem}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .service-head,.service-split .poster,.service-split .form-paper,.form-paper .form-msg:not(:empty) {animation:service-in .36s var(--ease-out)}
+  .service-head .stamp,.service-split .poster .stamp {animation:stamp-in .5s var(--ease-out)}
+  @keyframes service-in {from {translate:0 12px;opacity:.55}}
+  @keyframes stamp-in {from {transform:rotate(-11deg) scale(.84)}}
+}

@@ -1,30 +1,106 @@
 ---
 // S6 Saved (member island). The static default is the signed-out prompt, so without JavaScript the page still says
 // what to do (QA-11); the script replaces it with "Loading…" and then the member's list.
+import Artwork from '../components/Artwork.astro';
 import Base from '../layouts/Base.astro';
 ---
 <Base title="Saved opportunities" noindex current="saved">
   <div class="page-head">
-    <p class="eyebrow">Your shortlist</p>
+    <Artwork kind="saved" />
     <h1>Saved opportunities</h1>
+    <p>Keep track of your shortlist and upcoming deadlines.</p>
   </div>
   <div id="state" role="status" class="saved-state">
     <p>Sign in to see what you saved and get deadline reminders.</p>
     <p><a class="btn cta" href="/account?next=/saved">Sign in</a></p>
   </div>
-  <ul id="list" class="saved-list"></ul>
+  <div class="agenda">
+    <div id="list" class="saved-list"></div>
   <section class="card cal" id="cal" hidden>
     <h2>Add deadlines to your calendar</h2>
     <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>
     <button class="btn secondary" id="mkcal" type="button">Create calendar link</button>
     <p id="calout" class="form-msg muted" role="status"></p>
   </section>
+  </div>
   <script>
     import { supabase } from '../lib/supabase';
     import { randomToken } from '../../../../packages/platform/src/index.ts';
-    import { formatDeadline, listingBoundary } from '../../../../packages/catalogue/src/index.ts';
+    import { formatDeadline, listingBoundary, TYPE_LABEL } from '../../../../packages/catalogue/src/index.ts';
+    import { isOpen } from '../../../../packages/catalogue/src/display.ts';
+    import type { PublicDoc } from '../lib/data';
     const state = document.getElementById('state')!, list = document.getElementById('list')!;
+    window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
     const signedOut = state.innerHTML;
+    const cal = document.getElementById('cal')!;
+    function empty() {
+      state.innerHTML = '<p>You haven&#39;t saved anything yet. Tap <strong>Save and remind me</strong> on any listing.</p><p><a class="btn" href="/discover">Browse opportunities</a></p>';
+      cal.hidden = true;
+    }
+    function group(d: PublicDoc) {
+      if (!isOpen(d, new Date().toISOString())) return 'Closed or awaiting review';
+      if (listingBoundary(d)) return 'Upcoming deadlines';
+      return d.rolling ? 'Rolling applications' : 'No listed deadline';
+    }
+    function agenda(docs: PublicDoc[]) {
+      const sections = ['Upcoming deadlines', 'Rolling applications', 'No listed deadline', 'Closed or awaiting review'];
+      const groups = new Map<string, PublicDoc[]>();
+      for (const doc of docs) {
+        const title = group(doc);
+        if (!groups.has(title)) groups.set(title, []);
+        groups.get(title)!.push(doc);
+      }
+      for (const title of sections) {
+        const items = groups.get(title);
+        if (!items) continue;
+        const section = document.createElement('section');
+        const heading = document.createElement('h2');
+        heading.textContent = title;
+        const ul = document.createElement('ul');
+        section.append(heading, ul);
+        list.append(section);
+        const time = (doc: PublicDoc) => Date.parse(listingBoundary(doc) ?? '') || 0;
+        for (const d of items.sort((a, b) => time(a) - time(b))) {
+          const item = document.createElement('li');
+          item.dataset.type = d.type;
+          const body = document.createElement('div');
+          const label = document.createElement('span');
+          label.textContent = TYPE_LABEL[d.type] ?? d.type;
+          const link = document.createElement('a');
+          link.href = '/p/' + d.programme_slug;
+          link.textContent = d.programme_name + ' (' + d.label + ')';
+          const meta = document.createElement('p');
+          meta.textContent = d.status !== 'published' ? 'Closed'
+            : d.open_when_checked ? (isOpen(d, new Date().toISOString()) ? 'Open when checked · deadline not listed' : 'Registration needs rechecking')
+            : d.deadline_at ? 'Deadline ' + formatDeadline(d.deadline_at).replace(/^\w{3} /, '')
+            : d.deadline_on ? 'Deadline ' + d.deadline_on + ' (time not stated)'
+            : d.rolling ? 'Rolling' : 'Deadline not announced';
+          body.append(label, link, meta);
+          const remove = document.createElement('button');
+          remove.className = 'btn secondary small';
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', 'Remove ' + d.programme_name);
+          remove.onclick = async () => {
+            remove.disabled = true;
+            const { error } = await supabase.from('save').delete().eq('cycle_id', d.cycle_id);
+            if (error) {
+              state.textContent = 'Could not remove. Please try again.';
+              remove.disabled = false;
+              return;
+            }
+            const controls = [...list.querySelectorAll('button')];
+            const index = controls.indexOf(remove);
+            item.remove();
+            if (!ul.childElementCount) section.remove();
+            if (!list.childElementCount) empty();
+            (controls[index+1] ?? controls[index-1] ?? state.querySelector('a'))?.focus();
+          };
+          item.append(body, remove);
+          ul.append(item);
+        }
+      }
+    }
     state.innerHTML = '<p class="muted">Loading your saved opportunities…</p>';
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) state.innerHTML = signedOut;
@@ -32,24 +108,17 @@ import Base from '../layouts/Base.astro';
       // RLS: a member sees only their own saves; the public view gives the approved details.
       const { data: saves, error } = await supabase.from('save').select('cycle_id, remind_days');
       if (error) state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p>';
-      else if (!saves.length) state.innerHTML = '<p>You haven\'t saved anything yet. Tap <strong>Save and remind me</strong> on any listing.</p><p><a class="btn" href="/discover">Browse opportunities</a></p>';
+      else if (!saves.length) empty();
       else {
-        const { data: docs } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
-        state.innerHTML = '';
-        for (const d of (docs ?? []).sort((a, b) => String(listingBoundary(a.doc) ?? '9').localeCompare(String(listingBoundary(b.doc) ?? '9')))) {
-          const li = document.createElement('li'); li.className = 'card saved-item';
-          const a = document.createElement('a'); a.href = `/p/${d.programme_slug}`; a.textContent = `${d.doc.programme_name} (${d.doc.label})`; a.className = 'saved-title';
-          const meta = document.createElement('p'); meta.className = 'muted';
-          // all text set with textContent: catalogue text is never parsed as HTML
-          meta.textContent = d.status !== 'published' ? 'Closed' : d.deadline_at ? `Deadline ${formatDeadline(d.deadline_at).replace(/^\w{3} /, '')}` : d.doc.deadline_on ? `Deadline ${d.doc.deadline_on} (time not stated)` : d.doc.open_when_checked ? 'Open when checked · deadline not listed' : d.doc.rolling ? 'Rolling' : 'Deadline not announced';
-          const rm = document.createElement('button'); rm.className = 'btn secondary small'; rm.type = 'button'; rm.textContent = 'Remove';
-          rm.setAttribute('aria-label', `Remove ${d.doc.programme_name}`);
-          rm.onclick = async () => { const { error: e } = await supabase.from('save').delete().eq('cycle_id', d.cycle_id); if (e) { meta.textContent = 'Could not remove. Please try again.'; return; } li.remove(); };
-          li.append(a, meta, rm); list.append(li);
+        const { data: docs, error: loadError } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
+        if (loadError) state.textContent = 'We could not load your saved list. Check your connection and refresh.';
+        else {
+          state.textContent = '';
+          agenda(docs.map(({ doc, status, cycle_id, programme_slug }) => ({ ...doc, status, cycle_id, programme_slug })));
+          const missing = saves.length - docs.length;
+          if (missing > 0) state.textContent = missing + ' saved item(s) were removed from Grantbase. We emailed you about each one.';
+          cal.hidden = docs.length === 0;
         }
-        const missing = saves.length - (docs?.length ?? 0);
-        if (missing > 0) state.innerHTML = `<p class="muted">${missing} saved item(s) were removed from Grantbase. We emailed you about each one.</p>`;
-        document.getElementById('cal')!.hidden = false;
         document.getElementById('mkcal')!.onclick = async () => {
           const t = randomToken(); const { error: e } = await supabase.rpc('create_calendar_token', { p_token: t });
           document.getElementById('calout')!.textContent = e ? 'Could not create a link. Try again.' : `Your calendar link (any older link stops working): ${location.origin}/cal/${t}.ics`;
@@ -59,11 +128,29 @@ import Base from '../layouts/Base.astro';
   </script>
 </Base>
 <style>
-  .saved-state { max-width: 44rem; }
-  .saved-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; max-width: 48rem; }
-  :global(.saved-item) { display: grid; gap: var(--space-2); justify-items: start; }
-  :global(.saved-title) { font-family: var(--font-heading); font-size: var(--text-h3); color: var(--ink); display: inline-flex; min-height: var(--tap-min); align-items: center; }
-  :global(.saved-item .muted) { margin: 0; }
-  .cal { margin-top: var(--space-6); max-width: 48rem; }
-  .cal h2 { font-size: var(--text-lg); }
+  .page-head {margin:clamp(32px,4vw,58px) auto 28px;text-align:center;padding:0}
+  .page-head :global(.art) {width:clamp(118px,13vw,176px);margin:0 auto 16px;animation:open-bookmark .52s var(--ease-out)}
+  @keyframes open-bookmark {from{transform:translateY(-16px) rotate(-14deg);opacity:.5}}
+  .page-head h1 {font-size:clamp(2.25rem,5.4vw,4.4rem);line-height:1.02}
+  .page-head p {color:var(--muted);text-wrap:balance}
+  .saved-state {margin:32px auto;max-width:42rem;border-radius:26px;background:white;text-align:center;padding:clamp(24px,3.5vw,50px)}
+  .saved-state:empty {display:none}
+  .saved-state :global(p:last-child) {margin-bottom:0}
+  .saved-state :global(.btn) {margin-top:10px}
+  .agenda {max-width:1060px;margin:46px auto;display:grid;align-items:start;gap:28px}
+  .agenda :global(h2) {font-size:clamp(1.35rem,2vw,1.72rem);line-height:1.16;letter-spacing:-.035em}
+  .saved-list :global(ul) {list-style:none;display:grid;gap:12px;padding:0;margin:0 0 26px}
+  .saved-list :global(li) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;background:white;padding:22px 22px 22px 58px;border-radius:22px;position:relative}
+  .saved-list :global(li::before) {content:"";position:absolute;left:20px;top:0;width:23px;height:40px;clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);background:var(--accent)}
+  .saved-list :global(li>div) {flex:1 1 280px;min-width:0}
+  .saved-list :global(span) {font-size:.83rem;color:var(--muted)}
+  .saved-list :global(a) {display:flex;min-height:44px;align-items:center;padding:6px 0;font-size:1.32rem;font-weight:600;line-height:1.17;text-decoration:none;letter-spacing:-.027em}
+  .saved-list :global(p) {font-size:.92rem;margin:0;color:var(--muted);font-variant-numeric:tabular-nums}
+  .cal {padding:28px;background:var(--citron);border:0;border-radius:24px}
+  .cal p {font-size:.95rem}
+  .cal #calout {overflow-wrap:anywhere;color:var(--forest)}
+  .cal #calout:empty {display:none}
+  @media(hover:hover){.saved-list :global(a:hover){text-decoration:underline}}
+  @media(min-width:900px){.agenda {grid-template-columns:minmax(0,1fr) 320px}.cal {position:sticky;top:24px}}
+  @media(max-width:480px){.saved-list :global(li){padding:18px 18px 18px 40px}.saved-list :global(li::before){left:12px;width:17px;height:34px}.agenda {margin-top:28px;gap:0}}
 </style>

@@ -1,20 +1,49 @@
 ---
 // S9 Weekly digest.
+import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
 ---
 <Base title="Weekly digest" current="subscribe">
-  <div class="page-head">
-    <p class="eyebrow">One email a week</p>
-    <h1>Get the weekly digest</h1>
-    <p class="lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>
-  </div>
-  <section class="panel form-panel">
+  <div class="service-split digest-signup">
+  <section class="form-paper">
+    <h1 class="service-title">Get the weekly digest</h1>
+    <p class="service-lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>
+
     <Form id="sub" endpoint="/api/subscribe" action="subscribe" submitLabel="Subscribe" success="Check your email and tap the link to confirm. If it isn't there in 5 minutes, check Spam or Promotions.">
       <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
       <label class="check"><input name="consent" type="checkbox" required /> <span>I am 18 or older. Send me the Grantbase weekly digest. I can unsubscribe at any time.</span></label>
       <p class="muted">We use your email only to send the digest. We never sell or share it. <a href="/privacy">Privacy notice</a>.</p>
     </Form>
   </section>
+  <aside class="poster" aria-label="A look inside the newsletter">
+    <Stamp kind="letter" />
+    <div class="letter">
+      <div class="from"><strong>Grantbase</strong><span>Thursday</span></div>
+      <h2>Inside your digest</h2>
+      <p><span>01</span> New opportunities</p>
+      <p><span>02</span> Closing in seven days</p>
+      <p><span>03</span> Official application links</p>
+    </div>
+  </aside>
+  </div>
 </Base>
-<style>.form-panel { max-width: 44rem; }</style>
+<style>
+  .digest-signup {--tint:var(--sky)}
+  .service-title {font-size:clamp(2.5rem,4.5vw,4rem);margin:0}
+  .service-lead {margin:18px 0 26px}
+  .muted {font-size:.93rem;margin:6px 0 8px}
+  .poster {align-items:center;overflow:hidden}
+  .poster :global(.stamp) {width:min(80%,280px);margin-bottom:0;position:relative;z-index:1}
+  .letter {width:min(100%,360px);background:white;transform:rotate(-4deg);padding:clamp(16px,2.6vw,32px);border-radius:16px;box-shadow:6px 8px 0 #142c25;text-align:left;transition:transform .42s var(--ease-out)}
+  .from {display:flex;justify-content:space-between;align-items:center;border-bottom:1px dashed #8aa095;padding-bottom:14px;gap:6px}
+  .from strong {font-size:1.24rem;letter-spacing:-.055em}
+  .from span {font-size:.83rem;background:var(--citron);border-radius:28px;padding:4px 10px}
+  .letter h2 {font-size:clamp(1.4rem,2.2vw,2rem);margin:20px 0 12px}
+  .letter p {display:flex;align-items:center;gap:12px;padding-block:3px;font-weight:500}
+  .letter p span {display:grid;place-items:center;width:32px;height:32px;flex:none;background:var(--lilac);border-radius:50%;font-size:.86rem}
+  .letter p:nth-of-type(2) span {background:var(--peach)}
+  .letter p:last-child span {background:var(--butter)}
+  @media(hover:hover) and (prefers-reduced-motion:no-preference){.poster:hover .letter {transform:rotate(0deg) translateY(-5px)}}
+  @media(max-width:800px){.poster {padding-bottom:46px}.poster :global(.stamp){width:150px}}
+</style>

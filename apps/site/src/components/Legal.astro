@@ -1,0 +1,61 @@
+---
+import Base from '../layouts/Base.astro';
+import Stamp from './Stamp.astro';
+interface Props {
+  title:string;
+  current:'privacy'|'terms'|'advertising-policy';
+  headings:{depth:number;slug:string;text:string}[];
+}
+const {title,current,headings} = Astro.props;
+const art = { privacy:'lock',terms:'file','advertising-policy':'sound' } as const;
+---
+<Base title={title} current={current}>
+  <div id="document" class="document" data-page={current}>
+    <nav aria-label="On this page">
+      <Stamp kind={art[current]} />
+      <h2>On this page</h2>
+      <ol>
+        {headings.filter(h => h.depth === 2).map(h => <li><a href={'#'+h.slug}>{h.text.replace(/^\d+\. /,'')}</a></li>)}
+      </ol>
+    </nav>
+    <article class="prose"><slot /><a class="btn secondary" href="#document">Back to top ↑</a></article>
+  </div>
+  <script>
+    // On phones, keyboard users can scroll wide Markdown tables sideways.
+    for (const table of document.querySelectorAll<HTMLTableElement>('.document article table')) {
+      table.tabIndex = 0;
+    }
+  </script>
+</Base>
+<style>
+  .document {display:grid;grid-template-columns:minmax(225px,28%) minmax(0,1fr);max-width:1080px;margin:clamp(28px,5vw,70px) auto;gap:clamp(24px,5vw,68px);--paper:var(--sky);align-items:start}
+  [data-page=terms] {--paper:var(--lilac)}
+  [data-page=advertising-policy] {--paper:var(--butter)}
+  nav {background:var(--paper);padding:24px 28px;border-radius:30px}
+  nav :global(.stamp) {width:130px;margin:0 auto 14px}
+  nav h2 {font-size:1.4rem;margin:0 0 10px}
+  ol {padding:0;margin:0;list-style:none}
+  nav a {color:inherit;display:block;padding:9px 0;line-height:1.4;font-weight:500;text-decoration:none}
+  nav a:hover {text-decoration:underline}
+  article {overflow-wrap:anywhere;font-size:1.05rem;line-height:1.65;max-width:none}
+  article :global(blockquote) {padding:12px 18px;border-left:4px solid #b34619;background:#ffebd8;margin:0;border-radius:0 14px 14px 0;font-size:.94rem}
+  article :global(blockquote p) {margin:0}
+  article :global(h1) {font-size:clamp(2.4rem,5vw,4.5rem);line-height:1.06;text-wrap:balance}
+  article :global(h2) {padding-top:24px;border-top:1px solid #cdd7cd;scroll-margin-top:24px;font-size:clamp(1.55rem,2.6vw,2.1rem)}
+  article :global(h2:target) {text-decoration:underline;text-decoration-color:var(--paper);text-decoration-thickness:5px;text-underline-offset:5px}
+  article :global(table) {background:white;border-collapse:collapse;line-height:1.45}
+  article :global(th) {background:var(--paper)}
+  .btn {margin-top:24px}
+  @media(min-width:851px) and (min-height:740px){nav {position:sticky;top:20px}}
+  @media(max-width:850px){
+    .document {display:block;max-width:680px}
+    nav {padding:16px 18px;margin-bottom:22px}
+    nav :global(.stamp) {float:right;width:72px;margin:-8px}
+    nav h2 {margin:8px 0 18px}
+    ol {display:flex;overflow-x:auto;gap:16px;clear:both;overscroll-behavior-inline:contain}
+    nav a {white-space:nowrap;text-decoration:underline;min-height:44px}
+    article :global(ul) {padding-left:20px}
+    article :global(table) {display:block;overflow:auto;overscroll-behavior-inline:contain}
+    article :global(th) {min-width:130px}
+  }
+</style>

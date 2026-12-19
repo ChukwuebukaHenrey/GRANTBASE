@@ -1,0 +1,69 @@
+---
+/** Hand-drawn category marks. The surrounding text supplies the label. */
+interface Props { kind: string }
+const { kind } = Astro.props;
+const sun = kind === 'sun';
+const ink = '#132b24', paper = '#fffef5', gold = '#ffda54', blush = '#ff8565';
+---
+<svg class:list={['art', 'art-'+kind]} aria-hidden="true" viewBox={sun ? '0 0 100 100' : '0 0 200 152'} fill="none" stroke={ink} stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+  {sun ? <g transform="rotate(13 50 50)">
+    <path fill={gold} stroke="none" d="M50 0 60 14 75 6 77 23 94 25 86 40 100 50 86 60 94 75 77 77 75 94 60 86 50 100 40 86 25 94 23 77 6 75 14 60 0 50 14 40 6 25 23 23 25 6 40 14Z"/>
+    <g class="eyes" fill={ink}><ellipse cx="40" cy="43" rx="2.1" ry="6"/><ellipse cx="60" cy="43" rx="2.1" ry="6"/></g>
+    <path d="M32 57c7 19 30 19 36 0" stroke-width="4.5"/>
+  </g> : <>
+    <g class="spark" transform={kind === 'fellowship' || kind === 'internship' ? 'translate(-11 -6)' : undefined} fill={paper} stroke-width="2.7">
+      <path d="M30 37q1 11 10 12-9 1-10 12-2-11-11-12 9-1 11-12Z"/>
+      <path transform={kind === 'fellowship' || kind === 'internship' ? 'translate(25 -5)' : undefined} d="M168 92q1 9 9 10-8 1-9 11-2-10-9-11 7-1 9-10Z"/>
+    </g>
+    {kind==='scholarship' ? <g transform="rotate(-12 99 75)">
+      <path d="M59 62v41q37 36 83 0V62" fill={paper}/>
+      <path d="M59 62v19l38 15 45-14V62" fill={ink}/>
+      <path fill={ink} d="m21 59 78-31 80 31-79 32Z"/>
+      <path d="m31 62 69 27 66-25" stroke={paper} stroke-width="2"/>
+      <path d="M98 58 49 73v31" stroke={ink} stroke-width="8"/>
+      <path d="M98 58 49 73v31" stroke={gold} stroke-width="3.5"/>
+      <ellipse cx="99" cy="57" rx="7" ry="4" fill={gold} stroke-width="2"/>
+      <g fill={gold}><path d="M44 99q-4 9-5 25 8 5 18 0l-4-25Z"/><circle cx="49" cy="98" r="6"/></g>
+      <path d="M99 100v5m19-7v5m-14 6q6 6 11-1" stroke-width="3.5"/>
+      <path d="m142 30 9-12m1 19 13-5"/>
+    </g> : kind==='grant' ? <g transform="rotate(7 100 76)">
+      <path d="M99 88q-1-36 24-46M99 86Q94 57 67 51" stroke-width="5"/>
+      <path fill="#c8f666" d="M103 64Q93 23 154 14q5 53-51 50Z"/>
+      <path fill={ink} d="M97 70Q90 31 43 36q5 47 54 34Z"/>
+      <path d="M103 64q9-14 27-27"/><path d="M94 68 66 49" stroke="#cbf76b" stroke-width="2.6"/>
+      <path fill={gold} d="M63 89h74l-8 40q-30 8-58 0Z"/>
+      <path fill={ink} d="M65 91h70l-2 10-67-3Z"/>
+      <rect x="56" y="79" width="88" height="17" rx="5" fill={paper}/>
+      <path d="M88 109v4m23-4v4m-18 4q7 10 14 0M88 28l-4-10m14 10 3-12"/>
+    </g> : kind==='internship' ? <g transform="rotate(-10 100 81)">
+      <rect x="51" y="55" width="107" height="76" rx="12" fill={ink}/>
+      <path d="M76 57V38q0-8 9-8h26q9 0 9 8v19" stroke-width="11"/>
+      <rect x="43" y="50" width="110" height="76" rx="11" fill={gold}/>
+      <path d="M44 67v8q53 35 108 0V61" fill={ink}/>
+      <path d="M43 64q0-14 13-14h84q13 0 13 14v8q-53 32-110 0Z" fill={gold}/>
+      <rect x="88" y="78" width="19" height="22" rx="4" fill={paper}/><path d="M98 86v5"/>
+      <path d="M54 100q0 14 6 15h8" stroke={paper}/>
+      <path d="m132 84 4 11 12 1-9 7 3 12-10-7-10 7 3-12-9-7 12-1Z" fill={blush} stroke-width="2.6"/>
+      <path d="m142 37 7-12m1 18 12-5"/>
+    </g> : kind==='fellowship' ? <g transform="rotate(10 100 85)">
+      <path d="M31 50h138v75q-40-9-69 9-32-15-69-9Z" fill={ink}/>
+      <path d="M37 42q32-7 63 12 32-19 63-12v75q-36-4-63 12-24-15-63-12Z" fill={paper}/>
+      <path d="M45 30q32 1 55 24v69q-24-20-55-18Zm110 0q-32 1-55 24v69q24-20 55-18Z" fill={paper}/>
+      <path d="M121 39v42l10-12 10 6V32Z" fill={blush} stroke-width="3"/>
+      <path d="m58 57 24 10m-24 2 24 10m-24 3 16 7m41 12 24-10" stroke-width="3"/>
+      <path d="m92 31-5-12m14 10 2-15m7 18 8-11"/>
+    </g> : kind==='saved' ? <g transform="rotate(10 100 75)">
+      <path d="M67 29q0-9 9-9h59q9 0 9 9v108l-38-25-39 25Z" fill={ink}/>
+      <path d="M59 21q0-8 8-8h62q8 0 8 8v107l-39-26-39 26Z" fill="#c9f36b"/>
+      <path d="M85 55v8m25-8v8m-23 9q11 15 22 0"/>
+    </g> : kind==='competition' ? <g fill={gold}>
+      <path d="M67 39H39q1 42 34 42m61-42h27q-1 42-34 42M93 91v27H76v13h48v-13h-17V91Z"/>
+      <path d="M63 25h74q0 72-37 72T63 25Z"/>
+      <path fill={paper} d="m100 37 6 13 15 1-12 10 4 14-13-8-13 8 4-14-12-10 15-1Z"/>
+    </g> : <g transform="rotate(-11 100 77)">
+      <circle cx="91" cy="70" r="50" fill={paper}/><circle cx="91" cy="70" r="39" fill="#b6e4ff"/>
+      <path d="m127 106 28 28" stroke-width="17"/><path d="m127 106 28 28" stroke={gold} stroke-width="9"/>
+      <path d="M80 64v5m22-5v5m-19 9q8 10 16 0M68 51q5-8 12-10" />
+    </g>}
+  </>}
+</svg>

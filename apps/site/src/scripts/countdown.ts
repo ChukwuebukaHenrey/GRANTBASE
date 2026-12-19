@@ -14,11 +14,13 @@ export function refreshCountdowns(root: ParentNode = document): void {
     if (el.dataset.reviewExpires) {
       const expired = Date.parse(el.dataset.reviewExpires) <= Date.parse(now);
       el.textContent = expired ? 'Registration needs rechecking' : 'Deadline not listed';
-      if (expired && card) {
-        card.dataset.closed = '';
-        card.querySelectorAll<HTMLElement>('.actions, .leave').forEach((item) => item.hidden = true);
-      }
+      if (expired && card) card.dataset.closed = '';
     }
     if (card && deadline && Date.parse(deadline) <= Date.parse(now)) card.dataset.closed = '';
+    if (card?.matches('.detail-head[data-closed]')) {
+      card.querySelectorAll<HTMLElement>('.actions, .leave').forEach((item) => item.hidden = true);
+      const status = card.querySelector('.availability');
+      if (status) status.textContent = el.dataset.reviewExpires ? 'Check expired' : 'Closed';
+    }
   }
 }

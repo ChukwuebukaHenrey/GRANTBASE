@@ -1,34 +1,39 @@
 ---
 // S11 Partner with us (minimal enquiry workflow; no billing). Copy: docs/05-screens.md §S11.
+import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
 ---
 <Base title="Partner with Grantbase" current="advertise">
-  <div class="page-head">
-    <p class="eyebrow">For organisations</p>
-    <h1>Reach students who are actively looking</h1>
-    <p class="lead">Grantbase is free for students. It is paid for by organisations that want to reach them: training providers, employers, event organisers and programmes.</p>
+  <div class="service-head">
+    <h1>Reach students who are actively looking <Stamp kind="sound" /></h1>
+    <p class="lead">Introduce your programme to Nigerian students. Paid placements help keep Grantbase free for students.</p>
   </div>
-  <div class="ad-grid">
-    <section class="card">
-      <h2>What you can buy</h2>
-      <ul>
-        <li><strong>Featured event</strong>: a clearly labelled slot on the home page and in the weekly digest for a set period.</li>
-        <li><strong>Sponsored listing</strong>: your verified opportunity, shown with a "Sponsored" label in discovery results.</li>
-        <li><strong>Digest slot</strong>: one labelled block in the Thursday email.</li>
-      </ul>
-    </section>
-    <section class="card">
+  <section class="offers">
+    <h2>What you can buy</h2>
+    <ul>
+      {([
+        ['featured_event','Featured event','Promote your event on the home page and in the weekly digest for a set period.','flag'],
+        ['sponsored_listing','Sponsored listing','Show your verified opportunity in discovery results with a “Sponsored” label.','file'],
+        ['newsletter_slot','Digest slot','Reach readers with one clearly labelled block in the Thursday email.','letter'],
+      ] as const).map(([key,name,copy,icon]) => <li>
+        <Stamp kind={icon} />
+        <h3><a href="#enquiry" data-product={key}>{name} <span aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l12 12M6 16h10V6"/></svg></span></a></h3>
+        <p>{copy}</p>
+      </li>)}
+    </ul>
+  </section>
+  <div class="service-split" id="enquiry">
+    <section class="principles">
       <h2>What you can't buy</h2>
       <ul>
         <li>A place in our organic rankings or "closing soon" lists.</li>
         <li>A listing we haven't verified, or one that charges students to apply without saying so.</li>
         <li>Student contact details. We never sell or share them.</li>
       </ul>
+      <p class="measure">We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them. <a href="/about/advertising-policy">Advertising policy</a>.</p>
     </section>
-  </div>
-  <p class="measure">We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them. <a href="/about/advertising-policy">Advertising policy</a>.</p>
-  <section class="panel form-panel" aria-labelledby="enq-h">
+  <section class="form-paper" aria-labelledby="enq-h">
     <h2 id="enq-h">Ask about pricing</h2>
     <Form id="enq" endpoint="/api/enquiry" action="enquiry" submitLabel="Send enquiry" success="Thanks. Your reference is {ref}. We reply within 2 working days.">
       <label class="field"><span>Organisation</span><input name="org_name" required maxlength="160" /></label>
@@ -38,11 +43,35 @@ import Form from '../components/TurnstileForm.astro';
       <label class="field"><span>Message</span><textarea name="message" maxlength="2000" rows="4"></textarea></label>
     </Form>
   </section>
+  </div>
+  <script>
+    const product = document.querySelector<HTMLSelectElement>('#enq select[name=product]')!;
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-product]')) {
+      link.addEventListener('click', () => {
+        product.value = link.dataset.product!;
+        document.querySelector<HTMLInputElement>('#enq input[name=org_name]')?.focus({preventScroll:true});
+      });
+    }
+  </script>
 </Base>
 <style>
-  .ad-grid { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
-  @media (min-width: 810px) { .ad-grid { grid-template-columns: 1fr 1fr; } }
-  .ad-grid ul { padding-left: 1.2em; margin: 0; } .ad-grid li { margin-bottom: var(--space-2); }
-  .measure { margin: var(--space-6) 0; max-width: 44rem; }
-  .form-panel { max-width: 44rem; }
+  .offers {max-width:1080px;margin:auto}
+  h2 {font-size:clamp(1.5rem,2.6vw,2.1rem);margin:0 0 18px}
+  .offers ul {display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:0;list-style:none}
+  .offers li {background:var(--lilac);position:relative;padding:clamp(20px,2.6vw,32px);border-radius:30px;transition:transform .3s var(--ease-out)}
+  .offers li:first-child {background:var(--butter)}
+  .offers li:last-child {background:var(--sky)}
+  .offers :global(.stamp) {width:140px;margin:0 auto 22px}
+  .offers h3 {font-size:clamp(1.25rem,2vw,1.65rem);letter-spacing:-.04em;margin:0}
+  .offers p {margin:10px 0 0}
+  .offers a {color:inherit;text-decoration:none;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .offers a::after {content:"";position:absolute;inset:0;border-radius:30px}
+  .offers span {display:grid;place-items:center;flex:none;background:white;border-radius:50%;width:40px;height:40px;transition:transform .3s}
+  .principles {align-self:start;padding:36px 8% 24px 0}
+  .principles ul {padding:0;list-style:none}
+  .principles li {border-bottom:1px solid #d2d8cc;padding:16px 0}
+  .measure {color:#3f584f;margin:24px 0 0}
+  #enquiry {scroll-margin-top:90px}
+  @media(hover:hover) and (prefers-reduced-motion:no-preference){.offers li:hover {transform:translateY(-6px)}.offers li:hover span {transform:rotate(-45deg)}}
+  @media(max-width:800px){.offers {max-width:570px}.offers ul {grid-template-columns:1fr}.offers :global(.stamp){width:105px;margin:0 0 12px}.principles {padding:8px 0 16px}}
 </style>

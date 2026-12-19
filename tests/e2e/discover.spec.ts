@@ -30,7 +30,7 @@ test.describe('S2 discover', () => {
   test.beforeEach(async ({ page }) => { await page.goto('/discover'); await page.waitForLoadState('load'); });
 
   test('header copy and labelled search', async ({ page }) => {
-    await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
+    await expect(page.locator('h1')).toHaveText('Discover opportunities');
     await expect(page.getByRole('search')).toBeVisible();
     await expect(page.locator('input[name=q]')).toHaveAttribute('maxlength', '200');
     const lab = page.locator('label[for=q]');
@@ -64,7 +64,7 @@ test.describe('S2 discover', () => {
   });
 
   test('sort control offers the two spec options', async ({ page }) => {
-    expect(await page.locator('select[name=sort] option').allInnerTexts()).toEqual(['Deadline (soonest first)', 'Recently added']);
+    expect(await page.locator('select[name=sort] option').allInnerTexts()).toEqual(['Soonest deadline', 'Recently added']);
   });
 
   test('type chips: "All opportunities", the four categories, then any other live type', async ({ page }) => {

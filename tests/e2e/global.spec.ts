@@ -27,7 +27,7 @@ for (const P of PAGES) {
       // header nav: links on desktop; inside a "Menu" on phones (docs/05 S1 header)
       if (info.project.name === 'desktop-1280') {
         for (const l of NAV) await expect(page.locator('nav[aria-label=Main]:visible').getByRole('link', { name: l })).toBeVisible();
-        await expect(page.locator('header').getByRole('link', { name: 'Explore opportunities' })).toHaveAttribute('href', '/discover');
+        await expect(page.locator('header').getByRole('link', { name: 'Discover', exact: true })).toHaveAttribute('href', '/discover');
       } else {
         const menu = page.locator('header details summary');
         await expect(menu).toHaveText('Menu');

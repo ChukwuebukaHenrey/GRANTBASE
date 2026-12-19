@@ -1,25 +1,40 @@
 ---
 // S10 Submit an opportunity.
+import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
 ---
 <Base title="Submit an opportunity" current="submit">
-  <div class="page-head">
-    <p class="eyebrow">Free to list, always</p>
-    <h1>Submit an opportunity</h1>
+  <div class="service-head">
+    <h1>Submit an opportunity <Stamp kind="plane" /></h1>
     <p class="lead">Know a scholarship, internship or competition Nigerian students should see? Send us the official link. An editor checks every submission against the organiser's own page before it appears. Listing is free and always will be.</p>
   </div>
-  <section class="panel form-panel">
+  <section class="form-paper">
     <Form id="submit" endpoint="/api/submit" action="submit" submitLabel="Send for review" success="Thank you. Your reference is {ref}. We review submissions within 5 working days and will email you if we publish it.">
-      <label class="field"><span>I am</span><select name="kind"><option value="public">A student or member of the public</option><option value="organiser">From the organisation running it</option><option value="ambassador">A Grantbase campus ambassador</option></select></label>
+      <fieldset><legend><span>1</span> The opportunity</legend>
       <label class="field"><span>Opportunity name</span><input name="title" required maxlength="200" /></label>
       <label class="field"><span>Organisation</span><input name="org_name" required maxlength="160" /></label>
       <label class="field"><span>Official link (https)</span><input name="official_url" type="url" required pattern="https://.*" inputmode="url" /></label>
       <label class="field"><span>Deadline, if you know it</span><input name="deadline_text" maxlength="100" placeholder="e.g. 28 February 2027" /></label>
+      </fieldset>
+      <fieldset><legend><span>2</span> Your details</legend>
+      <label class="field"><span>I am</span><select name="kind"><option value="public">A student or member of the public</option><option value="organiser">From the organisation running it</option><option value="ambassador">A Grantbase campus ambassador</option></select></label>
       <label class="field"><span>Your email (so we can ask questions)</span><input name="contact_email" type="email" required autocomplete="email" /></label>
       <label class="field"><span>Anything else</span><textarea name="notes" maxlength="2000" rows="3"></textarea></label>
+      </fieldset>
       <p class="muted">We only publish opportunities that are free to apply for, or that state any fee clearly. We will not publish anything we can't confirm on the organiser's own website.</p>
     </Form>
   </section>
 </Base>
-<style>.form-panel { max-width: 44rem; }</style>
+<style>
+  .service-head .lead {max-width:62ch}
+  .form-paper {max-width:810px;margin:auto}
+  fieldset {border:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;margin:0;padding:0;min-width:0}
+  legend {font-weight:600;letter-spacing:-.04em;font-size:1.55rem;margin:0 0 20px;padding:0}
+  legend span {display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--sky);margin-right:6px;font-size:1.25rem}
+  fieldset+fieldset legend span {background:var(--lilac)}
+  fieldset+fieldset {margin-top:16px}
+  .muted {background:#f3f5eb;border-radius:16px;padding:16px;margin:0}
+  fieldset:nth-of-type(2) .field {grid-column:1/-1}
+  @media(max-width:695px) {fieldset {grid-template-columns:minmax(0,1fr)}}
+</style>

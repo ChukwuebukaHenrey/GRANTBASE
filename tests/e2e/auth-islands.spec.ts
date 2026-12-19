@@ -54,6 +54,11 @@ test.describe('S6 /saved signed in (mocked API)', () => {
     await expect(cal.locator('h2')).toHaveText('Add deadlines to your calendar');
     await expect(cal).toContainText("Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.");
     await expect(cal.getByRole('button', { name: 'Create calendar link' })).toBeVisible();
+    await expect(page.locator('#list h2')).toHaveText('Upcoming deadlines');
+    await li.getByRole('button', { name: 'Remove' }).click();
+    await expect(page.locator('#list li')).toHaveCount(0);
+    await expect(cal).toBeHidden();
+    await expect(page.locator('#state a')).toHaveText('Browse opportunities');
   });
 });
 
