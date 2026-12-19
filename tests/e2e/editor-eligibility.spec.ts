@@ -36,7 +36,11 @@ async function mount(page: Page, mode: 'empty'|'review'|'legacy'|'failed'|'chang
     const tables: Record<string,unknown> = {
       staff:[{role:'editor'}], opp_type:[{code:'scholarship',label:'Scholarship'}],
       discipline:[{code:'general',label:'General'}], cycle:[cycle],
-      load_editor_draft:{cycle,evidence:[mode === 'changed' ? {...proof,quote:'Applicants must live in Lagos.'} : proof],revision}, eligibility_spec:proposed ? [spec] : [],
+      load_editor_draft:{cycle,evidence:[
+        mode === 'changed' ? {...proof,quote:'Applicants must live in Lagos.'} : proof,
+        {id:28,field:'deadline',url:cycle.official_url,quote:'Applications close on 1 August 2027.'},
+      ],revision},
+      eligibility_spec:proposed ? [spec] : [],
       editor_eligibility_coverage:{published:6,verified:2,pending:proposed && !verified ? 1 : 0},
       save_editor_draft:{revision,cycle_id:cycle.id,programme_id:'programme'},
     };

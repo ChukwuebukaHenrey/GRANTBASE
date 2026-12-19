@@ -23,7 +23,10 @@ const confirmations = [
 ---
 <Base title="Editor console" noindex workspace>
   <noscript><p>The editor console needs JavaScript.</p></noscript>
-  <div id="gate" role="status"><p>Checking your staff access…</p></div>
+  <section id="gate" aria-labelledby="gate-heading">
+    <h1 class="ws-title" id="gate-heading">Editor console</h1>
+    <div id="gate-status" role="status"><p>Checking your staff access…</p></div>
+  </section>
   <div id="app" class="workspace" hidden>
     <aside class="workspace-side">
       <div class="staff-mode">
@@ -229,13 +232,31 @@ const confirmations = [
       button.onclick = retry;
       box.replaceChildren(warning, button);
     }
+    const candidate = new URLSearchParams(location.search).get('cycle');
+    const linked = candidate && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(candidate) ? candidate.toLowerCase() : null;
     const { data: u, error: authError } = await supabase.auth.getUser();
     const activeViewer = u.user ? protectView(u.user.id) : () => false;
     const { data: me, error: roleError } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null, error: null };
     if (roleError || (authError && authError.name !== 'AuthSessionMissingError')) {
-      return failed($('#gate'), 'Could not confirm your access.', () => location.reload());
+      return failed($('#gate-status'), 'Could not confirm your access.', () => location.reload());
     }
-    if (!me) { $('#gate').innerHTML = '<p>This page is for Grantbase editors. <a href="/account?next=/admin">Sign in</a> with your staff email.</p>'; return; }
+    if (!me) {
+      const notice = document.createElement('p');
+      const action = document.createElement('a');
+      action.className = 'btn';
+      if (u.user) {
+        notice.textContent = 'This account does not have staff access. You can switch accounts by signing out first.';
+        action.href = '/account';
+        action.textContent = 'Go to account';
+      } else {
+        notice.textContent = 'This page is for Grantbase editors. Sign in with your staff email.';
+        const next = linked ? '/admin?cycle=' + linked : '/admin';
+        action.href = '/account?next=' + encodeURIComponent(next);
+        action.textContent = 'Sign in';
+      }
+      $('#gate-status').replaceChildren(notice, action);
+      return;
+    }
     const isAdmin = me.role === 'admin';
     $('#staff-role').textContent = isAdmin ? 'Staff · Admin' : 'Staff · Editor';
     let current: { programme_id?: string; cycle_id?: string; status?: string; risk_score?: number; source_id?: string; revision?: string; deadline_at?: string | null; disciplines?: string[] } = {};
@@ -246,7 +267,7 @@ const confirmations = [
       supabase.from('discipline').select('code,label').order('label'), supabase.from('organisation').select('id,name,official_domain,verified_at').order('name')]);
     if (!activeViewer()) return;
     if (types.error || disc.error || orgs.error) {
-      return failed($('#gate'), 'Could not load editor settings.', () => location.reload());
+      return failed($('#gate-status'), 'Could not load editor settings.', () => location.reload());
     }
     $('#gate').hidden = true; $('#app').hidden = false;
     for (const t of types.data ?? []) $<HTMLSelectElement>('#types').add(new Option(t.label, t.code));
@@ -1010,11 +1031,10 @@ const confirmations = [
     picker.querySelector<HTMLOptionElement>('[value="new"]')!.disabled = true;
     picker.onchange = () => show(picker.value, true);
     // A copied queue link is read-only on arrival, even for an authenticated administrator.
-    const linked = new URLSearchParams(location.search).get('cycle');
-    if (isAdmin && linked && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(linked)) {
+    if (isAdmin && linked) {
       const request = selection + 1;
       await show('published');
-      if (activeViewer() && request === selection) await open(linked.toLowerCase(), false, true);
+      if (activeViewer() && request === selection) await open(linked, false, true);
     } else void show('in_review');
     }
     void start();

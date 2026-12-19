@@ -124,3 +124,16 @@ test('a stale direct link never opens a closed listing for republishing',async({
   await expect(page.locator('#editor')).toBeHidden();
   expect(writes).toEqual([]);
 });
+
+test('staff sign-in keeps a valid review link and drops unrelated query parameters', async ({page}) => {
+  for (const [path, destination] of [[link+'&q=ignored', link], ['/admin?cycle=unrecognised', '/admin']]) {
+    await page.goto(path);
+    const gate = page.locator('#gate');
+    await expect(page.locator('h1:visible')).toHaveCount(1);
+    await expect(gate.getByRole('heading', {name:'Editor console'})).toBeVisible();
+    const next = gate.getByRole('link', {name:'Sign in'});
+    await next.click();
+    await expect(page).toHaveURL('/account?next='+encodeURIComponent(destination));
+    await expect(page.locator('#signin')).toBeVisible();
+  }
+});
