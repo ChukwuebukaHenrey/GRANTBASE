@@ -38,6 +38,12 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB069: { who: 'staff', message: 'Choose whether to accept or dismiss this lead.' },
   GB080: { who: 'staff', message: 'Someone changed this draft. Copy your edits, reload the listing and review the latest version before continuing.' },
   GB081: { who: 'staff', message: 'Complete the programme, listing and evidence together. Each quote needs a field and a source URL.' },
+  GB082: { who: 'staff', message: 'This listing or existing rule needs manual review. Check its status and conflicting sources.' },
+  GB083: { who: 'staff', message: 'Choose one or more supported values for this criterion. Remove duplicate selections.' },
+  GB084: { who: 'staff', message: 'Choose a saved eligibility quote from the official listing page or a verified organiser website.' },
+  GB085: { who: 'staff', message: 'Check the proposed rule and quote. A second editor must independently enter the same criterion and values.' },
+  GB086: { who: 'staff', message: 'This rule is awaiting review. Save any changed proof and ask a second editor to verify before publishing.' },
+  GB087: { who: 'staff', message: 'A single requirement is only a partial check. Keep the listing marked partial or review all requirements manually.' },
   GB070: { who: 'staff', message: 'Enter a source name between 3 and 160 characters.' },
 };
 

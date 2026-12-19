@@ -1,4 +1,5 @@
 ---
+import { availability } from '../lib/availability';
 // S2 Discover (ADR-40: canonical discovery route; /browse redirects here with its query string). Static cards plus a
 // small filter script. Filter rules and URL state come from packages/catalogue (matchesFilters, parseDiscover), so the
 // client cannot drift from browse(). Unfiltered pagination works even with scripts disabled.
@@ -13,6 +14,7 @@ import { safeJson } from '../../../../packages/catalogue/src/web.ts';
 import { directoryRow, PAGE_SIZE } from '../lib/directory';
 interface Props { page?: number }
 const { page = 1 } = Astro.props;
+const {digestPaused} = availability(Astro.site);
 const now = new Date().toISOString();
 const all = browse(DOCS, {}, now).filter(d => isOpen(d, now));
 const lastPage = Math.ceil(all.length / PAGE_SIZE);
@@ -86,12 +88,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         <div id="empty" role="status" aria-live="polite">
           <div id="empty-body" class="card empty" hidden>
             <h3 id="empty-title">No open opportunities match these filters.</h3>
-            <p id="empty-text"><a href="/discover" id="empty-clear">Clear filters</a> or <a href="/subscribe">get the weekly digest</a> so you hear about new ones.</p>
+            <p id="empty-text"><a href="/discover" id="empty-clear">Clear filters</a>{!digestPaused && <> or <a href="/subscribe">get the weekly digest</a> so you hear about new ones.</>}</p>
           </div>
         </div>
         {all.length === 0 && (
           <div class="card empty"><h3>There are no open listings right now.</h3>
-            <p>We only list opportunities an editor has checked against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear about new ones.</p></div>
+            <p>We only list opportunities an editor has checked against the organiser’s official page.{!digestPaused && <> <a href="/subscribe">Get the weekly digest</a> to hear about new ones.</>}</p></div>
         )}
         <div id="index-error" role="alert" hidden>
           Couldn’t load all opportunities. <button type="button" class="link-btn" id="index-retry">Try again</button>

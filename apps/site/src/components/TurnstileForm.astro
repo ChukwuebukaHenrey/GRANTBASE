@@ -1,13 +1,15 @@
 ---
+import { availability } from '../lib/availability';
 // Shared wrapper for public forms posted to the Worker. The Turnstile token is sent as "turnstile"; the widget carries
 // data-action so the Worker can bind the token to this form (GB-F-038, apps/worker TURNSTILE_ACTIONS).
 import Arrow from './Arrow.astro';
 interface Props { id: string; endpoint: string; action: 'subscribe' | 'submit' | 'enquiry' | 'report'; success: string; submitLabel: string }
 const { id, endpoint, action, success, submitLabel } = Astro.props;
-const paused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+const services = availability(Astro.site);
+const paused = action === 'subscribe' ? services.digestPaused : services.formsPaused;
 ---
 <form id={id} class="gb-form" data-endpoint={endpoint} data-success={success} novalidate>
-  {paused && <p class="paused" role="status">Submissions are off while we set up verification on staging.</p>}
+  {paused && <p class="paused" role="status">This form is paused on staging.</p>}
   <slot />
   {!paused && <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action}></div>}
   <button class="btn has-icon cta" type="submit" disabled={paused}>{submitLabel} <Arrow /></button>

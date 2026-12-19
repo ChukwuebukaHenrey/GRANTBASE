@@ -1,5 +1,15 @@
 # Staging handoff
 
+## Student and staff audit fixes (19 Dec 2026)
+
+Staging includes migrations 0016 and 0017. The deployment branch is `feat/automated-source-collection`. The dispatcher uses a one-use ticket and stays available for catalogue builds while email is paused.
+
+- **Saved applications.** A Save action can resume in the same browser for 15 minutes after sign-in. Existing saves retain their application stage. Returning in the same tab within two hours of Apply offers a progress update for saved applications. The member must explicitly choose a stage.
+- **Editorial review.** Save the draft and its source quotes together. A conflicting revision requires reloading. For a supported partial rule, select a saved eligibility quote and enter the criterion. Another signed-in staff member independently enters the requirement before publication. Editing or removing the quote invalidates verification. Existing verified publications remain live until republished. No eligibility rule is inferred from catalogue text.
+- **Staging switches.** Build with the four `PUBLIC_STAGING_*` flags in [.env.example](../.env.example) disabled until the corresponding controlled checks pass. Only use the public Turnstile key on Pages. Store the Supabase service key on the staging Worker. No private keys belong in browser code.
+- **Rehearsal.** Use a disposable local Postgres instance. Set `PGHOST` to its Unix socket directory and run `bash scripts/test-student-load.sh`. It creates its own temporary database and checks 1,000 synthetic journeys with 25 concurrent connections, private saves, retried saves, stage updates and reminder planning. It does not measure hosted authentication, real email delivery or concurrent browser capacity.
+- **Recovery.** If the new interface fails, roll Pages back to the last working staging deployment. The new draft RPCs are additive. Keep the database protections in place and check the catalogue and job status before resuming editorial work.
+
 ## Scheduler and dispatcher (18 Dec 2026)
 
 Project `gucafmihsysrqftdeico` has the application tracker migration 0015. It uses seven jobs in [db/cron.sql](../db/cron.sql). The Pages project `grantbase-staging` builds branch `feat/automated-source-collection`. GitHub's `site_build` event targets production. Keep it out of staging.

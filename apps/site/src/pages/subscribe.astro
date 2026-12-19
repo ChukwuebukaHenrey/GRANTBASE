@@ -1,5 +1,6 @@
 ---
-// S9 Weekly digest.
+import { availability } from '../lib/availability';
+const {digestPaused} = availability(Astro.site);
 import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
@@ -8,7 +9,7 @@ import Form from '../components/TurnstileForm.astro';
   <div class="service-split digest-signup">
   <section class="form-paper">
     <h1 class="service-title">Get the weekly digest</h1>
-    <p class="service-lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>
+    {digestPaused ? <p class="service-lead">Subscriptions are paused on staging. <a href="/discover">Browse the latest opportunities</a>.</p> : <p class="service-lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>}
 
     <Form id="sub" endpoint="/api/subscribe" action="subscribe" submitLabel="Subscribe" success="Check your email and tap the link to confirm. If it isn't there in 5 minutes, check Spam or Promotions.">
       <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>

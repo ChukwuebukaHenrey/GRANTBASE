@@ -9,7 +9,31 @@ interface Context {
 
 export async function onRequest({ request, params, env }: Context) {
   const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
-  const fail = (status: number, reason = 'unavailable') => new Response('Official link unavailable. Please return to the listing.', { status, headers: { ...headers, 'X-Grantbase-Link': reason } });
+  const fail = (status: number, reason = 'unavailable') => {
+    const temporary = status === 503;
+    let back = '/discover';
+    try {
+      const previous = new URL(request.headers.get('Referer') || '');
+      if (previous.origin === 'https://grantbase-staging.pages.dev' && /^\/p\/[a-z0-9-]{1,190}\/?$/.test(previous.pathname)) {
+        back = previous.pathname;
+      }
+    } catch { /* A missing referrer leaves the safe Discover link. */ }
+    const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Official link unavailable · Grantbase</title>
+      <style>body{font:1.1rem/1.5 system-ui;margin:12vh auto;padding:0 1rem;max-width:31rem;color:#142c25;background:#faf9f3}
+        h1{line-height:1.1}a{display:inline-block;padding:.75rem 1rem;border-radius:2rem;color:inherit}
+        .retry{background:#c9f36b;color:#142c25;font-weight:bold}@media(prefers-color-scheme:dark){body{background:#142c25;color:#faf9f3}}</style></head>
+      <body><main>Grantbase<h1>Official link unavailable</h1>
+      <p>${temporary ? 'We couldn’t check the organiser’s application link. Try again in a moment.' : 'This link is no longer available. Check the latest opportunities on Grantbase.'}</p>
+      ${temporary ? '<a class="retry" href="/go/' + params.cycle + '?s=web">Try again</a>' : ''}
+      <a href="${back}">${back === '/discover' ? 'Browse opportunities' : 'Back to the listing'}</a></main></body></html>`;
+    return new Response(request.method === 'HEAD' ? null : body, {
+      status, headers: { ...headers, 'X-Grantbase-Link': reason, 'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        'X-Robots-Tag': 'noindex' },
+    });
+  };
   if (new URL(request.url).hostname !== 'grantbase-staging.pages.dev' ||
       !/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(params.cycle)) return fail(404);
   if (request.method !== 'GET' && request.method !== 'HEAD') return fail(405);

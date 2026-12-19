@@ -8,7 +8,7 @@ const reviewFields = [
   ['source', 'Official source', 'official_url'],
   ['timing', 'Closing date', 'deadline_local'],
   ['quotes', 'Source evidence', 'ev_field'],
-  ['rules', 'Eligibility', 'levels'],
+  ['rules', 'Eligibility', 'rule-title'],
   ['fees', 'Application fee', 'fee_note'],
   ['score', 'Review level', 'srctext'],
 ];
@@ -34,6 +34,7 @@ const confirmations = [
       <label class="mobile-queues"><span class="visually-hidden">Choose queue</span><select id="queue-picker"></select></label>
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
+      <button class="btn secondary" data-q="rules">Eligibility reviews</button>
       <button class="btn secondary" data-q="registrations" data-admin-only hidden>Weekly registration checks</button>
       <button class="btn secondary" data-q="stale">Needs re-check (30+ days)</button>
       <button class="btn secondary" data-q="reports">Open reports</button>
@@ -49,6 +50,8 @@ const confirmations = [
       <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p></div>
       <Stamp kind="file" />
     </header>
+    <p class="coverage"><span id="eligibility-coverage" role="status">Checking eligibility coverage…</span>
+      <button type="button" id="coverage-retry" class="btn secondary small" hidden>Try again</button></p>
     <section id="queue" aria-labelledby="queue-title"></section>
     <p id="review-load" role="status"></p>
     <template id="hackathon-intro">
@@ -102,6 +105,31 @@ const confirmations = [
           <a id="source-page" target="_blank" rel="noopener noreferrer nofollow" hidden>Open source in a new tab</a>
           <button type="button" data-jump="checklist-h">Go to publishing checklist</button>
         </div>
+      </section>
+      <section id="rule-panel" aria-labelledby="rule-title">
+        <h3 id="rule-title" tabindex="-1">Eligibility rule</h3>
+        <p id="rule-status" role="status"></p>
+        <p id="rule-lock" hidden>Save your listing changes before editing the rule.</p>
+        <fieldset id="rule-controls" hidden>
+          <legend>Match one required condition</legend>
+          <p>This check covers one condition. It cannot establish full eligibility.</p>
+          <label>Requirement
+            <select id="rule-field">
+              <option value="">Choose a requirement</option>
+              <option value="level">Study level</option>
+              <option value="state_of_origin">State of origin</option>
+              <option value="citizenship">Citizenship</option>
+            </select>
+          </label>
+          <label>Saved eligibility quote <select id="rule-evidence"></select></label>
+          <blockquote id="rule-text"></blockquote>
+          <a id="rule-source" target="_blank" rel="noopener noreferrer" hidden></a>
+          <p>Applicants must meet at least one selected value.</p>
+          <div id="rule-values"></div>
+          <button type="button" id="rule-save" class="btn">Propose rule</button>
+        </fieldset>
+        <button type="button" id="rule-clear" class="btn secondary small" hidden>Discard rule changes</button>
+        <p id="rule-reason" role="alert"></p>
       </section>
       <form id="ed">
         <fieldset><legend>Programme (stays the same every year)</legend>
@@ -181,7 +209,8 @@ const confirmations = [
     import { riskScore, slugify, host } from '../../../../../packages/catalogue/src/index.ts';
     import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
     import { safeTarget } from '../../../../../packages/platform/src/index.ts';
-    import { validateRule, type RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
+    import { eligibilityPanel } from '../../lib/editorEligibility';
+    import type { RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
     const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
     async function start() {
     function failed(box: HTMLElement, message: string, retry: () => void) {
@@ -200,7 +229,7 @@ const confirmations = [
     if (!me) { $('#gate').innerHTML = '<p>This page is for Grantbase editors. <a href="/account?next=/admin">Sign in</a> with your staff email.</p>'; return; }
     const isAdmin = me.role === 'admin';
     $('#staff-role').textContent = isAdmin ? 'Staff · Admin' : 'Staff · Editor';
-    let current: { programme_id?: string; cycle_id?: string; risk_score?: number; source_id?: string; revision?: string; deadline_at?: string | null; disciplines?: string[] } = {};
+    let current: { programme_id?: string; cycle_id?: string; status?: string; risk_score?: number; source_id?: string; revision?: string; deadline_at?: string | null; disciplines?: string[] } = {};
     const msg = (t: string, bad = false) => { const m = $('#ed-msg'); m.textContent = t; m.style.color = bad ? 'var(--color-danger)' : ''; };
 
     // reference data
@@ -219,16 +248,38 @@ const confirmations = [
     let dirty = false;
     let busy = false;
     let changes = 0;
+    const rules = eligibilityPanel(u.user!.id, () => {
+      changes++;
+      $('#draft-status').hidden = !dirty && !rules.editing;
+      refreshReview();
+    }, (verify, payload) => void writing(async () => {
+      if (dirty || !current.cycle_id || !current.revision) return;
+      const {data,error} = await supabase.rpc(verify ? 'verify_editor_eligibility' : 'propose_editor_eligibility', {
+        p_cycle_id:current.cycle_id,p_revision:current.revision,...payload,
+      });
+      if (error?.message.includes('GB084')) return rules.error('Choose a quote of at least five characters from the official listing URL or a verified organiser domain.');
+      if (error?.message.includes('GB085') && !verify) return rules.error('This proposal is already saved. A different staff member must review it.');
+      if (error || !data?.revision || data.verified !== verify) {
+        rules.error((verify ? 'Verification failed. ' : '') + (error ? draftError(error.message) :
+          'Could not confirm this change. Reopen the listing and check the saved rule.'));
+        return;
+      }
+      rules.fresh();
+      markDirty(false);
+      await open(current.cycle_id,true);
+      void rules.coverage();
+    }));
     function markDirty(value: boolean) {
       dirty = value;
       if (value) changes++;
-      $('#draft-status').hidden = !value;
+      rules.lock(value);
+      $('#draft-status').hidden = !value && !rules.editing;
     }
     function canLeave() {
-      return !busy && (!dirty || confirm('Discard the unsaved changes to this listing? Cancel to keep editing.'));
+      return !busy && (!(dirty || rules.editing) || confirm('Discard the unsaved changes to this listing? Cancel to keep editing.'));
     }
     window.addEventListener('beforeunload', e => {
-      if (dirty || busy) { e.preventDefault(); e.returnValue = true; }
+      if (dirty || rules.editing || busy) { e.preventDefault(); e.returnValue = true; }
     });
     async function writing(operation: () => Promise<unknown>) {
       if (busy) return;
@@ -239,13 +290,16 @@ const confirmations = [
       try {
         const pending = operation();
         f.inert = true;
+        $('#rule-panel').inert = true;
         await pending;
       }
       catch { msg('Could not confirm the change. Check your connection and review the listing before trying again.', true); }
       finally {
         busy = false;
         f.inert = false;
+        $('#rule-panel').inert = false;
         f.removeAttribute('aria-busy');
+        if (active && $('#rule-panel').contains(active) && !$('#editor').hidden) $('#rule-title').focus();
         if (active && f.contains(active) && document.activeElement === document.body) active.focus({ preventScroll:true });
       }
     }
@@ -285,7 +339,7 @@ const confirmations = [
       target.scrollIntoView({block:'center'});
     }
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-target]')) {
-      b.onclick = () => jump(f.querySelector<HTMLElement>('[name="' + b.dataset.target + '"]') ?? $('#srctext'));
+      b.onclick = () => jump(b.dataset.target === 'rule-title' ? $('#rule-title') : f.querySelector<HTMLElement>('[name="' + b.dataset.target + '"]') ?? $('#srctext'));
     }
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-jump]')) {
       b.onclick = () => {
@@ -301,7 +355,7 @@ const confirmations = [
         return url.protocol === 'https:' && !url.username && !url.password ? url : null;
       } catch { return null; }
     }
-    let eligibility = 'Manual review';
+
     function review(score: number) {
       const notes: string[] = [];
       const mark = (id: string, value: string, note?: string) => {
@@ -337,7 +391,7 @@ const confirmations = [
       mark('quotes', ready.length + ' of ' + quotes.length + ' quotes entered', missing);
       if (open) notes.push('An admin must recheck registration and record fresh evidence within 24 hours of publishing.');
       const supported = ready.some(q => q.field === 'eligibility' || q.field.startsWith('eligibility.'));
-      mark('rules', eligibility + (supported ? ' · quote entered' : ' · no quote'),
+      mark('rules', (dirty ? 'Unsaved listing' : rules.label) + (supported ? ' · quote entered' : ' · no quote'),
         !$('#rule-problems').hidden ? 'Review the eligibility issues below.' : supported ? undefined : 'Check eligibility against the official source.');
       const fee = field('fee_required').checked;
       const note = field('fee_note').value.trim();
@@ -390,6 +444,10 @@ const confirmations = [
     }
     function lagosToUtc(local: string) { return local ? new Date(local + ':00+01:00').toISOString() : null; }   // WAT is UTC+1, no DST
     async function save(): Promise<boolean> {
+      if (rules.editing) {
+        rules.error('Submit or discard the rule changes before saving the listing.');
+        jump($('#rule-title')); return false;
+      }
       if (!f.reportValidity()) return false;
       const timed = field('deadline_local').value;
       const dated = field('deadline_on').value;
@@ -430,11 +488,15 @@ const confirmations = [
         msg(error ? draftError(error.message) : 'Could not confirm the save. Review the draft before retrying.', true);
         return false;
       }
-      current = { programme_id:data.programme_id, cycle_id:data.cycle_id, revision:data.revision, deadline_at, disciplines, risk_score:cycle.risk_score };
+      current = { programme_id:data.programme_id, cycle_id:data.cycle_id, status:current.status ?? 'draft', revision:data.revision, deadline_at, disciplines, risk_score:cycle.risk_score };
       markDirty(false);
       $('#lead-origin').hidden = true;
       $('#ed-title').textContent = programme.name + ' (' + cycle.label + ')';
-      review(r.score);
+      const hasRuleEvidence = ev.some(e => e.field === 'eligibility' || e.field.startsWith('eligibility.'));
+      showProblems(await rules.read(data.cycle_id,data.revision,hasRuleEvidence ? undefined : {
+        cycle:{id:data.cycle_id,status:current.status!},revision:data.revision,evidence:[],
+      }));
+      if (hasRuleEvidence || rules.blocked) void rules.coverage();
       void deployment();
       msg('Saved as draft. Not public until you publish.'); return true;
     }
@@ -445,12 +507,6 @@ const confirmations = [
     f.onsubmit = (e) => { e.preventDefault(); void writing(save); };
     // GB-F-041 / LOG-29: an eligibility rule with validation errors must never be published. Each problem is listed
     // with its path so the editor can find it; warnings are shown but do not block. The database remains the final check.
-    async function ruleProblems(cycleId: string): Promise<RuleProblem[]> {
-      const { data: spec, error } = await supabase.from('eligibility_spec').select('rule,verified,source_conflict').eq('cycle_id', cycleId).maybeSingle();
-      if (cycleId === current.cycle_id) eligibility = error ? 'Rule unavailable' : spec?.source_conflict
-        ? 'Sources conflict' : spec?.verified ? 'Verified rule' : 'Manual review';
-      return spec ? validateRule(spec.rule) : [];
-    }
     function showProblems(problems: RuleProblem[]) {
       const box = $('#rule-problems'); box.replaceChildren(); box.hidden = problems.length === 0;
       review(risk().score);
@@ -464,13 +520,13 @@ const confirmations = [
       if (!checks.every(box => box.checked)) return;
       if (field('open_when_checked').checked && !confirm('Have you just checked that registration is open on the official site and confirmed the open_status quote?')) return;
       if (!(await save())) return;
-      const problems = await ruleProblems(current.cycle_id!);
-      showProblems(problems);
-      if (problems.some((p) => p.severity === 'error')) return msg('Not published: fix the eligibility rule errors listed below first.', true);
-      if (eligibility === 'Rule unavailable') return msg('Could not confirm the eligibility rules. Retry before publishing.', true);
+      if (rules.blocked) return msg('Draft saved. Resolve the eligibility review before publishing.', true);
       const r = await supabase.rpc('publish_editor_draft', { p_cycle_id: current.cycle_id, p_revision: current.revision, p_confirm_open: field('open_when_checked').checked });
       if (r.error) return msg(draftError(r.error.message), true);
       current.revision = r.data.revision;
+      current.status = 'published';
+      showProblems(await rules.read(current.cycle_id!,current.revision!));
+      void rules.coverage();
       $('#withdraw').hidden = false;
       refreshReview();
       void deployment();
@@ -478,13 +534,14 @@ const confirmations = [
     });
     $('#withdraw').onclick = () => writing(async () => {
       if (!current.cycle_id) return;
-      if (dirty) return msg('Save your draft before withdrawing the listing.', true);
+      if (dirty || rules.editing) return msg('Save your changes before withdrawing the listing.', true);
       const reason = prompt('Why are you withdrawing this listing? Your reason is recorded in the audit log.');
       if (!reason) return;
       const r = await supabase.rpc('withdraw_editor_draft', { p_cycle_id: current.cycle_id, p_revision: current.revision, p_reason: reason });
       if (r.error) return msg(draftError(r.error.message), true);
       $('#withdraw').hidden = true;
       await open(current.cycle_id, true);
+      void rules.coverage();
       msg('Withdrawn. The application link has been blocked.');
     });
 
@@ -711,6 +768,7 @@ const confirmations = [
       active = q;
       if (q !== 'new') lastQueue = { key:q, page, accepted };
       picker.value = q;
+      rules.fresh();
       markDirty(false);
       const refreshPage = (next: number) => show(q, true, next, accepted);
       const queueError = () => failed(box, 'Could not load this queue. Check your connection and try again.', () => refreshPage(page));
@@ -746,7 +804,7 @@ const confirmations = [
         current = {}; f.reset(); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
         $('#evidence').replaceChildren(); addEvidence();
         $('#ed-title').textContent = 'New listing'; box.replaceChildren();
-        eligibility = 'Manual review';
+
         refreshReview(); preview(); void deployment(); $('#ed-title').focus();
         return;
       }
@@ -779,10 +837,12 @@ const confirmations = [
         pager(box, page, data.length, count, refreshPage);
         return;
       }
-      let query = supabase.from('cycle').select('id, label, status, deadline_at, deadline_on, rolling, open_when_checked, risk_score, last_checked_at, programme:programme_id(name, slug)', { count:'exact' })
+      const columns = 'id, label, status, deadline_at, deadline_on, rolling, open_when_checked, risk_score, last_checked_at, programme:programme_id(name, slug)';
+      const rows = supabase.from('cycle').select(columns + (q === 'rules' ? ',eligibility_spec!inner(verified,evidence_id)' : ''), { count:'exact' })
         .order('deadline_at', { ascending:true, nullsFirst:false }).order('id').range(start, end);
-      query = q === 'registrations' ? query.eq('open_when_checked', true).in('status', ['published','quarantined'])
-        : q === 'stale' ? query.eq('status', 'published').lt('last_checked_at', new Date(Date.now() - 30 * 864e5).toISOString()) : query.eq('status', q);
+      const query = q === 'rules' ? rows.eq('eligibility_spec.verified',false).not('eligibility_spec.evidence_id','is',null).in('status',['draft','in_review','published'])
+        : q === 'registrations' ? rows.eq('open_when_checked', true).in('status', ['published','quarantined'])
+        : q === 'stale' ? rows.eq('status', 'published').lt('last_checked_at', new Date(Date.now() - 30 * 864e5).toISOString()) : rows.eq('status', q);
       const { data, error, count } = await query;
       if (error || !data) return queueError();
       if (!data.length && page > 0 && box.isConnected) return refreshPage(page - 1);
@@ -797,20 +857,21 @@ const confirmations = [
         box.append(d); }
       pager(box, page, data.length, count, refreshPage);
     }
-    async function open(id: string, afterWithdrawal = false) {
-      if (!afterWithdrawal && !canLeave()) return;
+    async function open(id: string, afterChange = false) {
+      if (!afterChange && !canLeave()) return;
       const snapshot = changes;
       const request = ++selection;
       $('#review-load').textContent = 'Loading listing and evidence…';
       const { data, error } = await supabase.rpc('load_editor_draft', { p_cycle_id:id });
       if (request !== selection) return;
-      if (snapshot !== changes || (busy && !afterWithdrawal)) {
+      if (snapshot !== changes || (busy && !afterChange)) {
         $('#review-load').textContent = 'Your changes were kept. Save or discard them before switching.';
         return;
       }
       const c = data?.cycle;
       const ev = data?.evidence;
       if (error || !c?.programme || !data?.revision || !Array.isArray(ev)) {
+        if (afterChange) { $('#editor').hidden = true; $('#review-load').scrollIntoView({block:'center'}); }
         return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id));
       }
       const hasOption = (selector: string, value: string) => [...$<HTMLSelectElement>(selector).options].some(o => o.value === value);
@@ -818,22 +879,22 @@ const confirmations = [
           !Array.isArray(c.programme.disciplines) || c.programme.disciplines.some((code: string) => !hasOption('#disc', code))) {
         return failed($('#review-load'), 'This listing uses unavailable editor settings. Reload to refresh them.', () => location.reload());
       }
-      markDirty(false);
       $('#review-load').textContent = '';
       $('#ed-msg').textContent = '';
       $('#slug-preview').textContent = c.programme.slug;
       $('#rule-problems').hidden = true;
-      current = { programme_id: c.programme_id, cycle_id: c.id, risk_score: c.risk_score ?? 0, revision:data.revision, deadline_at:c.deadline_at, disciplines:c.programme.disciplines }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
+      current = { status:c.status, programme_id: c.programme_id, cycle_id: c.id, risk_score: c.risk_score ?? 0, revision:data.revision, deadline_at:c.deadline_at, disciplines:c.programme.disciplines }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
       for (const [k, v] of Object.entries({ ...c.programme, ...c })) { const el = f.elements.namedItem(k) as HTMLInputElement | null;
         if (!el || k === 'disciplines') continue; if (el.type === 'checkbox') el.checked = !!v; else if (Array.isArray(v)) el.value = v.join(','); else if (v != null) el.value = String(v); }
       for (const o of $<HTMLSelectElement>('#disc').options) o.selected = c.programme.disciplines.includes(o.value);
       if (c.deadline_at) field('deadline_local').value = lagosMinute(c.deadline_at);
       $('#evidence').innerHTML = ''; (ev ?? []).forEach(addEvidence); if (!ev?.length) addEvidence();
       $<HTMLButtonElement>('#withdraw').hidden = !['published', 'closed', 'quarantined'].includes(c.status);
-      eligibility = 'Checking rules…';
+      const reading = rules.read(c.id,data.revision,data);
+      markDirty(false);
       refreshReview(); preview(); void deployment();
-      $('#ed-title').focus();
-      const problems = await ruleProblems(c.id);
+      if (!afterChange) $('#ed-title').focus();
+      const problems = await reading;
       if (request === selection) showProblems(problems);
     }
     document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach(el => { el.hidden = !isAdmin; });
@@ -901,6 +962,15 @@ const confirmations = [
   .workspace-main :global(:is(input,select,textarea):not([type=checkbox])) {display:block;margin-top:5px;width:100%;min-width:0;max-width:100%;border-radius:12px}
   #editor input:is([type=date],[type=datetime-local]) {border:1px solid var(--color-input-border);background:white;padding:10px;min-height:48px;font:inherit;color:inherit}
   #editor input[type=checkbox] {width:22px;height:22px;min-height:0;vertical-align:middle}
+  .coverage {font-size:.95rem;margin:0 0 18px}
+  #rule-panel {margin-block:24px;border-top:1px solid var(--color-border);padding-top:18px}
+  #rule-title {margin:0;scroll-margin-top:6rem}
+  #rule-panel #rule-controls {padding:16px;margin:12px 0}
+  #rule-values {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:6px;margin-bottom:16px}
+  #rule-values :global(label) {display:flex;align-items:center;gap:8px;min-height:44px;margin:0}
+  #rule-text {margin:8px 0;border-left:3px solid;padding-left:14px}
+  #rule-reason {color:var(--color-danger)}
+  #rule-reason:empty,#rule-text:empty {display:none}
   #review-load:empty {display:none}
   #review-load:not(:empty) {margin:14px 0}
   .review,.checklist {border-radius:20px;padding:clamp(14px,2vw,24px);margin-top:18px}

@@ -25,3 +25,9 @@ test('U-04 a verified rule gives the real verdict and names the failed requireme
   assert.equal(no.tone, 'danger'); assert.deepEqual(no.reasons, ['Nigerian citizen']);
   assert.deepEqual(fitView(s, 'complete', {}, '2027-01-01').ask.length, 1);
 });
+test('U-05 missing profile information requests a field before giving reassurance', () => {
+  const s = { rule, verified: true, source_conflict: false, version: 1 };
+  const result = fitView(s, 'partial', {}, '2027-01-01');
+  assert.equal(result.badge, 'More information needed');
+  assert.deepEqual(result.ask, ['Citizenship']);
+});

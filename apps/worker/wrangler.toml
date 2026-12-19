@@ -65,3 +65,15 @@ head_sampling_rate = 1
 enabled = true
 head_sampling_rate = 1
 invocation_logs = false
+
+# Separate staging counters from the public site. The Go limit only affects
+# analytics. Form handlers continue to check every request independently.
+[[env.staging.ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "2001"
+simple = { limit = 10, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "GO_RATE_LIMITER"
+namespace_id = "2002"
+simple = { limit = 30, period = 60 }

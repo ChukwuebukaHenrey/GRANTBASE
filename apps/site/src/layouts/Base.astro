@@ -1,4 +1,5 @@
 ---
+import { availability } from '../lib/availability';
 // Page shell: top bar, main, forest footer. Visual tokens come from styles/tokens.css. No supabase-js here (A1 I17):
 // pages that need a session (saved, account, auth callback, admin, the Save button) import it themselves.
 import '../styles/tokens.css';
@@ -10,6 +11,7 @@ import { canonicalPath } from '../../../../packages/catalogue/src/web.ts';
 interface Props { title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean }
 const { title, description = 'Verified scholarships, internships, fellowships and competitions for Nigerian students. Free, always.', noindex = false,
   current = '', workspace = false } = Astro.props;
+const {digestPaused} = availability(Astro.site);
 const path = canonicalPath(Astro.url.pathname);
 
 const staff = path === '/admin' || path.startsWith('/admin/');
@@ -66,7 +68,7 @@ const year = new Date().getFullYear();
           <ul>
             {nav.map((n) => <li><a href={n.href} aria-current={current === n.key ? 'page' : undefined}>{n.key === 'saved' && <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 3q0-1.5 1.5-1.5h9Q14 1.5 14 3v13L8 12l-6 4Z" stroke-linejoin="round"/></svg>}{n.label}</a></li>)}
             <li><a href="/account" data-auth-link>Sign in</a></li>
-            <li><a href="/subscribe">Weekly digest</a></li>
+            <li><a href="/subscribe">{digestPaused ? 'Weekly digest (paused)' : 'Weekly digest'}</a></li>
           </ul>
         </nav>
       </details>
@@ -105,7 +107,7 @@ const year = new Date().getFullYear();
         <nav aria-label="Footer">
           <ul>
             <li><a href="/discover">Discover opportunities</a></li>
-            <li><a href="/subscribe">Weekly digest</a></li>
+            <li><a href="/subscribe">{digestPaused ? 'Weekly digest (paused)' : 'Weekly digest'}</a></li>
             <li><a href="/saved">Saved</a></li>
             <li><a href="/tracker">Application tracker</a></li>
             <li><a href="/calendar">Deadline calendar</a></li>

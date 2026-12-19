@@ -42,3 +42,4 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/90_google_signup.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/95_staging_dispatch.sql
 
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/97_editor_draft.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/98_editor_eligibility.sql

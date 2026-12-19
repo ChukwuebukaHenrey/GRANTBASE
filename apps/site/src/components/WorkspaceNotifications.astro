@@ -1,10 +1,9 @@
 ---
+import { availability } from '../lib/availability';
 import Arrow from './Arrow.astro';
 import Stamp from './Stamp.astro';
 
-const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
-const remindersPaused = staging && import.meta.env.PUBLIC_STAGING_REMINDERS_ENABLED !== 'true';
-const digestPaused = staging && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+const {remindersPaused,digestPaused} = availability(Astro.site);
 ---
 <div class="notification-grid" id="workspace-notifications" hidden>
   <section aria-labelledby="reminders-heading" class="email-settings">

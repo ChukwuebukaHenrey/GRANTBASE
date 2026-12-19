@@ -1,4 +1,5 @@
 ---
+import { availability } from '../../lib/availability';
 // S3 Listing detail. Carries gb-version/gb-hash markers that scripts/verify-deploy.ts reads after each deploy.
 // Every statement about the listing comes from packages/catalogue display rules; embedded JSON goes through safeJson (SEC-08).
 import Artwork from '../../components/Artwork.astro';
@@ -22,9 +23,8 @@ const criteria = evidence.filter(e => e.field.split('.')[0] === 'eligibility' &&
 const notice = d.status !== 'published' ? closedNotice(d) : null;
 const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
-const reportPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+const {formsPaused: reportPaused, digestPaused, remindersPaused} = availability(Astro.site);
 const destination = host(d.apply_url ?? d.official_url);
-const remindersPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && import.meta.env.PUBLIC_STAGING_REMINDERS_ENABLED !== 'true';
 const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
 const statusBadge = closed
   ? (d.status === 'published' && d.open_when_checked ? 'Registration needs rechecking' : 'Closed')
@@ -37,7 +37,7 @@ const statusBadge = closed
     <script type="application/ld+json" set:html={safeJson(jsonLd)} />
   </Fragment>
   <nav aria-label="Breadcrumb" class="crumbs"><a href="/discover">Discover</a> <span aria-hidden="true">›</span> <a href={`/discover?type=${d.type}`}>{TYPE_LABEL[d.type] ?? d.type}</a></nav>
-  {notice && <p class="card closed-banner" role="status"><strong>{notice.title}</strong> {notice.body} <a href="/subscribe">Get the weekly digest</a> to hear about new opportunities like this one.</p>}
+  {notice && <p class="card closed-banner" role="status"><strong>{notice.title}</strong> {notice.body}{!digestPaused && <> <a href="/subscribe">Get the weekly digest</a> to hear about new opportunities like this one.</>}</p>}
 
   <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
     <section class="detail-head" data-type={d.type} data-cycle={d.cycle_id}>
@@ -68,6 +68,17 @@ const statusBadge = closed
       )}
       {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
       <p id="save-msg" class="form-msg" role="status"></p>
+      {!closed && <section id="apply-return" aria-label="Private application update" data-pagefind-ignore hidden>
+        <div data-question>
+          <strong>Did you submit your application?</strong>
+          <p>This only updates your private tracker. It won’t send an application.</p>
+          <button class="btn small" type="button" data-stage="submitted">Mark submitted</button>
+          <button class="btn secondary small" type="button" data-stage="preparing">Still preparing</button>
+        </div>
+        <p role="status" tabindex="-1"></p>
+        <a href="/tracker">View applications</a>
+        <button class="link-btn" type="button" data-dismiss>Dismiss</button>
+      </section>}
       </div>
     </section>
 
@@ -93,6 +104,10 @@ const statusBadge = closed
         {canAssess && <p class="muted">Your device checks the listed requirements. Sponsorship never affects your result.</p>}
         <details id="fit" open>
           <summary>{canAssess ? 'Check my fit' : 'Organiser requirements'}</summary>
+          {canAssess && criteria.length > 0 && <div class="requirements">
+            <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
+            <a href={d.official_url} rel="nofollow noopener">Check the full requirements ↗</a>
+          </div>}
           {canAssess ? (
             <div data-fit={d.cycle_id}>
               <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>
@@ -171,7 +186,7 @@ const statusBadge = closed
         const { saveOpportunity } = await import('../../lib/save-opportunity');
         const result = await saveOpportunity(a, expectedMember);
         if (!result) return;
-        if (result.saved) saved(a);
+        if (result.saved) { saved(a); void syncSaved(); }
         msg.textContent = result.message;
         if (result.saved) {
           msg.append(' ', Object.assign(document.createElement('a'), { href: '/tracker', textContent: 'View applications' }));
@@ -191,12 +206,13 @@ const statusBadge = closed
     });
     // Only request the bookmark state for an existing member session.
     async function syncSaved() {
-      if (!save) return;
       try {
-        if (!Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key))) return;
-        const { supabase } = await import('../../lib/supabase');
-        const { data, error } = await supabase.from('save').select('cycle_id').eq('cycle_id', save.dataset.save!).limit(1);
-        if (!error && data?.length && !save.hasAttribute('aria-busy')) saved(save);
+        // Consume this visit even if the member signed out while away.
+        const { gbApply, ...state } = history.state ?? {};
+        if (gbApply) history.replaceState(state, '');
+        if (!save || !Object.keys(localStorage).some((key) => /^sb-.+-auth-token$/.test(key))) return;
+        const { checkSaved } = await import('../../scripts/application-return');
+        if (await checkSaved(save.dataset.save!, gbApply) && !save.hasAttribute('aria-busy')) saved(save);
       } catch { /* Keep the sign-in link usable if storage is blocked. */ }
     }
     const member = takeSave(save?.dataset.save);
@@ -328,6 +344,12 @@ const statusBadge = closed
   .is-saved svg {fill:var(--citron);animation:fold .33s var(--ease-out)}
   @keyframes fold {0% {transform:scaleY(.4) rotate(-18deg)}70% {transform:scaleY(1.13) rotate(4deg)}}
   #save-msg:empty {display:none}
+  #apply-return {background:var(--color-canvas);color:var(--color-text);margin-top:12px;padding:16px;border-radius:18px;font-size:.95rem}
+  #apply-return p {margin:8px 0 12px}
+  #apply-return p:empty {display:none}
+  #apply-return .btn {width:100%;margin-bottom:8px;padding-inline:8px}
+  #apply-return a,#apply-return .link-btn {display:inline-flex;align-items:center;min-height:44px;font-size:.92rem;color:inherit}
+  #apply-return .link-btn {margin-left:12px}
   .facts,.fit-card {border:0;padding:clamp(20px,3vw,40px);border-radius:26px}
   .facts h2,.fit-card h2,.evidence h2,.report h2 {font-size:clamp(1.45rem,2.3vw,2rem);font-weight:600}
   .fit-card {background:#e3eed9}

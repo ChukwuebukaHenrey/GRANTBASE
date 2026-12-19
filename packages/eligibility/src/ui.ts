@@ -30,10 +30,13 @@ export interface FitView { badge: string; tone: string; line: string; reasons: s
  *  date (use `todayWAT`); `deadline` is the cycle deadline (date or ISO timestamp) used to measure age. */
 export function fitView(e: SnapshotEligibility | null | undefined, completeness: string | null | undefined, profile: Profile, today: string, deadline?: string | null): FitView {
   const r: VerdictResult = verdict(inputFromSnapshot(e, completeness), profile, deadline ? { today, as_of: deadline } : { today });
-  const c = VERDICT_COPY[r.verdict];
+  const fields: Record<string,string> = { citizenship:'Citizenship', state_of_origin:'State of origin', level:'Study level' };
+  const c = r.status === 'U' && r.verdict === VERDICT.NO_BLOCKERS && r.ask_user_for.length
+    ? { badge:'More information needed', tone:'neutral', line:'We cannot check this requirement without more details. You can also check the official page.' }
+    : VERDICT_COPY[r.verdict];
   const notEligible = r.verdict === VERDICT.NOT_ELIGIBLE;
   return { badge: c.badge, tone: c.tone, line: c.line,
-    reasons: notEligible ? r.failed.map((f) => f.label ?? f.detail ?? f.id) : [],
-    ask: notEligible ? [] : r.ask_user_for,
+    reasons: notEligible ? r.failed.map((f) => f.label ?? f.evidence?.quote ?? f.detail ?? f.id) : [],
+    ask: notEligible ? [] : r.ask_user_for.map(field => fields[field] ?? field.replaceAll('_', ' ')),
     advantages: r.advantages };
 }

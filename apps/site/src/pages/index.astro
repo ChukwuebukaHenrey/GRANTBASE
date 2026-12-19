@@ -1,4 +1,5 @@
 ---
+import { availability } from '../lib/availability';
 // S1 Home (homepage contract, docs/05-screens.md). Spotlight and featured cards come only from open, published,
 // organic catalogue rows (homeSelection); fewer rows → fewer cards, never filler.
 import SearchField from '../components/SearchField.astro';
@@ -12,7 +13,7 @@ import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
 const now = new Date().toISOString();
 const sponsored = placementsFor('home_featured', PLACEMENTS, DOCS, now).slice(0, 1);
 const { spotlight, featured } = homeSelection(DOCS, now, { exclude: sponsored.map((d) => d.cycle_id), n: 3 });
-const paused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+const paused = availability(Astro.site).digestPaused;
 const open = browse(DOCS, {}, now);
 // Give limited home slots to open categories. Keep all types on Discover.
 const counts = new Map<string, number>();
