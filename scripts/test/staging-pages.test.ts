@@ -31,3 +31,37 @@ test('a missing or failed staging service never produces a confirmation or an IC
     }
   }
 });
+
+test('only staging calendar links use the Pages origin and keep private events intact', async () => {
+  const { buildIcs } = await import('../../apps/worker/src/ics.ts');
+  const origin = 'https://grantbase-staging.pages.dev';
+  const slug = 'engineering-' + 'programme-'.repeat(9) + 'award';
+  const body = buildIcs([{
+    title: 'Research ₦500,000', label: '2027', deadline_at:'2027-02-12T22:59:00Z',
+    deadline_tz:'Africa/Lagos', url:'https://grantbase.ng/p/' + slug,
+  }], origin);
+  const response = await onRequest({
+    request: new Request(origin + '/cal/abcdefghijklmnopqrstuv.ics'),
+    env:{ STAGING_EDGE:{fetch:async()=>new Response(body,{headers:{'Content-Type':'text/calendar; charset=utf-8'}})} },
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'private, no-store');
+  const text = await response.text();
+  const lines = text.replace(/\r\n /g,'').split('\r\n');
+  assert.ok(lines.includes('URL:' + origin + '/p/' + slug));
+  assert.ok(lines.includes('DESCRIPTION:Check the official page before applying. ' + origin + '/p/' + slug));
+  assert.ok(lines.includes('DTSTART:20270212T225900Z'));
+  assert.ok(lines.includes(body.split('\r\n').find(l=>l.startsWith('UID:'))!));
+  assert.ok(text.split('\r\n').every(l=>Buffer.byteLength(l)<=75));
+});
+
+test('the calendar endpoint rejects malformed or mislabeled upstream responses', async () => {
+  for (const type of ['text/html','text/calendar']) {
+    const r = await onRequest({
+      request:new Request('https://grantbase-staging.pages.dev/cal/abcdefghijklmnopqrstuv.ics'),
+      env:{STAGING_EDGE:{fetch:async()=>new Response('invalid',{headers:{'Content-Type':type}})}},
+    });
+    assert.equal(r.status,503);
+    assert.equal(r.headers.get('cache-control'),'no-store');
+  }
+});

@@ -8,6 +8,29 @@ const html = (status: number, body: string) => new Response(body, { status, head
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 } });
 
+// The database can serve more than one environment. Only the staging Pages
+// response changes here, leaving the canonical source and event IDs intact.
+// Unfold before matching because the host or slug may cross an ICS line break.
+function stageCalendar(body: string, origin: string) {
+  const encoder = new TextEncoder();
+  function refold(line: string) {
+    let out = '', size = 0;
+    for (const ch of line) {
+      const n = encoder.encode(ch).length;
+      if (size + n > 75) { out += '\r\n '; size = 1; }
+      size += n;
+      out += ch;
+    }
+    return out;
+  }
+  return body.replace(/\r\n[ \t]/g, '').split('\r\n').map(line => {
+    if (line.startsWith('URL:') || line.startsWith('DESCRIPTION:')) {
+      line = line.replace(/https:\/\/grantbase\.ng(\/p\/[a-z0-9-]+\/?$)/, origin + '$1');
+    }
+    return refold(line);
+  }).join('\r\n');
+}
+
 export async function onRequest({ request, env }: Context) {
   const { origin, pathname, searchParams } = new URL(request.url);
   const form = /^\/api\/(report|enquiry|submit|subscribe)$/.test(pathname);
@@ -29,7 +52,16 @@ export async function onRequest({ request, env }: Context) {
   try {
     const response = await env.STAGING_EDGE.fetch(request);
     if (response.status >= 500 || (response.status >= 300 && response.status < 400)) return unavailable();
-    if (calendar || form) return response;
+    if (form) return response;
+    if (calendar) {
+      if (response.status !== 200 || !/^text\/calendar(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) return unavailable();
+      const body = await response.text();
+      if (!body.startsWith('BEGIN:VCALENDAR\r\n') || !body.trimEnd().endsWith('END:VCALENDAR')) return unavailable();
+      return new Response(stageCalendar(body, origin), { headers: {
+        'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, no-store',
+        'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff',
+      } });
+    }
     if (confirm && response.status === 410) return html(410, pages.message('This link has already been used or has expired.', 'If you are not receiving emails, subscribe again.'));
     if (response.status !== 200) return unavailable();
     return confirm
