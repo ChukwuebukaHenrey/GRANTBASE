@@ -3,7 +3,7 @@
 // Every statement about the listing comes from packages/catalogue display rules; embedded JSON goes through safeJson (SEC-08).
 import Base from '../../layouts/Base.astro';
 import Arrow from '../../components/Arrow.astro';
-import { formatDeadline, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
+import { listingBoundary, reviewExpiry, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
 import { levelsText, statesText, fundingText, deadlineText, shortDate, closedNotice, listingJsonLd, isOpen } from '../../../../../packages/catalogue/src/display.ts';
 import { safeJson } from '../../../../../packages/catalogue/src/web.ts';
 import { bySlug, TYPE_LABEL, type Row } from '../../lib/data';
@@ -21,7 +21,7 @@ const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
 const destination = host(d.apply_url ?? d.official_url);
 const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
-const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
+const statusBadge = closed ? 'Closed' : isOpen(d, now) ? (d.open_when_checked ? 'Open when checked' : 'Open') : 'Closed';
 ---
 <Base title={`${d.programme_name} (${d.label})`} description={d.summary}>
   <Fragment slot="head">
@@ -36,7 +36,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
     <section class="detail-head" data-cycle={d.cycle_id}>
       <p class="badges"><span class="badge ok">{TYPE_LABEL[d.type] ?? d.type}</span>
         <span class:list={['badge', closed ? 'danger' : 'outline']}>{statusBadge}</span>
-        {!closed && <span class="badge" data-tone={countdownTone(d.deadline_at, now)} data-countdown={d.deadline_at ?? ''} data-rolling={String(d.rolling)}>{countdownLabel(d.deadline_at, now, d.rolling)}</span>}
+        {!closed && <span class="badge" data-tone={countdownTone(listingBoundary(d), now)} data-countdown={listingBoundary(d) ?? ''} data-rolling={String(d.rolling)} data-review-expires={reviewExpiry(d)}>{d.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(d), now, d.rolling)}</span>}
         {d.fee_required && <span class="badge danger">Application fee</span>}</p>
       <h1>{d.programme_name}</h1>
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
@@ -44,7 +44,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
       {!closed && (
         <div class="actions" data-pagefind-ignore>
           <a class="btn has-icon cta" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply on the official site <Arrow /></a>
-          <a class="btn secondary" href={saveHref} data-save={d.cycle_id}>Save and remind me</a>
+          <a class="btn secondary" href={saveHref} data-save={d.cycle_id} data-reminders={String(!!d.deadline_at)}>{d.deadline_at ? 'Save and remind me' : 'Save'}</a>
         </div>
       )}
       {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
@@ -56,7 +56,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
         <h2 id="facts-h">About this opportunity</h2>
         <dl>
           <dt>Deadline</dt>
-          <dd>{deadlineText(d)}{d.deadline_at && !quoted.has('deadline') && <span class="badge unsure">No source quote</span>}</dd>
+          <dd>{deadlineText(d)}{listingBoundary(d) && !quoted.has('deadline') && <span class="badge unsure">No source quote</span>}</dd>
           {d.benefit && <><dt>What you get</dt><dd>{d.benefit}{!quoted.has('benefit') && <span class="badge unsure">No source quote</span>}</dd></>}
           {funding && <><dt>Funding</dt><dd>{funding}</dd></>}
           <dt>Who can apply</dt>
@@ -115,7 +115,7 @@ const statusBadge = closed ? 'Closed' : isOpen(d, now) ? 'Open' : 'Closed';
         const { data } = await supabase.auth.getUser();
         if (!data.user) { location.href = a.href; return; }
         const { error } = await supabase.from('save').upsert({ member_id: data.user.id, cycle_id: a.dataset.save });
-        msg.textContent = error ? 'Could not save. Please try again.' : 'Saved. We will remind you 7 days and 2 days before the deadline.';
+        msg.textContent = error ? 'Could not save. Please try again.' : a.dataset.reminders !== 'true' ? 'Saved. No timed deadline is available for reminders.' : 'Saved. We will remind you 7 days and 2 days before the deadline.';
       } catch { msg.textContent = 'Could not save. Please try again.'; }
       a.removeAttribute('aria-busy');
     });

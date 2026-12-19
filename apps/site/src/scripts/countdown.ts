@@ -11,6 +11,14 @@ export function refreshCountdowns(root: ParentNode = document): void {
     el.textContent = countdownLabel(deadline, now, el.dataset.rolling === 'true');
     el.dataset.tone = countdownTone(deadline, now);
     const card = el.closest<HTMLElement>('[data-cycle]');
+    if (el.dataset.reviewExpires) {
+      const expired = Date.parse(el.dataset.reviewExpires) <= Date.parse(now);
+      el.textContent = expired ? 'Registration needs rechecking' : 'Deadline not listed';
+      if (expired && card) {
+        card.dataset.closed = '';
+        card.querySelectorAll<HTMLElement>('.actions, .leave').forEach((item) => item.hidden = true);
+      }
+    }
     if (card && deadline && Date.parse(deadline) <= Date.parse(now)) card.dataset.closed = '';
   }
 }

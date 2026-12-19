@@ -7,7 +7,7 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB021: { who: 'staff', message: 'This cycle no longer exists. Refresh the page.' },
   GB022: { who: 'staff', message: 'Withdrawn or archived cycles can\'t be published. An admin can reinstate a withdrawn cycle.' },
   GB023: { who: 'staff', message: 'Add at least one evidence quote from the official page before publishing.' },
-  GB024: { who: 'staff', message: 'Add a deadline, or tick "Rolling" if the organiser reviews applications as they arrive.' },
+  GB024: { who: 'staff', message: 'Check the deadline and its quote. For undated registration, an admin must recheck the official page and add fresh open_status evidence.' },
   GB025: { who: 'staff', message: 'This listing is high risk (fee, off-domain link or scam signals). An admin must publish it.' },
   GB026: { who: 'staff', message: 'Explain the fee in "Fee note" (amount and what it is for) before publishing.' },
   GB027: { who: 'staff', message: 'Give a reason. It is recorded in the audit log.' },

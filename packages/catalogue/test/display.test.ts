@@ -88,3 +88,20 @@ test('client filter predicate is the same rule browse() uses; options come from 
   assert.deepEqual(filterOptions(docs).levels, ['300L']);
   assert.deepEqual(filterOptions(docs).disciplines, ['law', 'engineering']);   // taxonomy order
 });
+
+test('Date-only listings keep calendar precision through the Lagos closing day', () => {
+  const d = doc({ deadline_on: '2027-01-31' });
+  assert.equal(deadlineText(d), '31 Jan 2027 (time not stated)');
+  assert.equal(listingJsonLd(d, 'https://example.org/').endDate, '2027-01-31');
+  assert.equal(isOpen(d, '2027-01-31T22:59:00Z'), true);
+  assert.equal(isOpen(d, '2027-01-31T23:00:00Z'), false);
+  assert.deepEqual(browse([d], { closing: 'week' }, '2027-01-31T13:00:00Z'), [d]);
+});
+test('Undated registrations expire exactly seven days after approval and never imply a deadline', () => {
+  const d = doc({ open_when_checked: true, last_checked_at: '2026-12-19T04:00:00Z' });
+  assert.match(deadlineText(d), /Deadline not listed/);
+  assert.equal(listingJsonLd(d, 'https://example.org/').endDate, undefined);
+  assert.equal(isOpen(d, '2026-12-26T03:59:59Z'), true);
+  assert.equal(isOpen(d, '2026-12-26T04:00:00Z'), false);
+  assert.deepEqual(browse([d], {}, '2026-12-26T04:00:00Z'), []);
+});

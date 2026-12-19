@@ -22,7 +22,7 @@ import Base from '../layouts/Base.astro';
   <script>
     import { supabase } from '../lib/supabase';
     import { randomToken } from '../../../../packages/platform/src/index.ts';
-    import { formatDeadline } from '../../../../packages/catalogue/src/index.ts';
+    import { formatDeadline, listingBoundary } from '../../../../packages/catalogue/src/index.ts';
     const state = document.getElementById('state')!, list = document.getElementById('list')!;
     const signedOut = state.innerHTML;
     state.innerHTML = '<p class="muted">Loading your saved opportunities…</p>';
@@ -36,12 +36,12 @@ import Base from '../layouts/Base.astro';
       else {
         const { data: docs } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
         state.innerHTML = '';
-        for (const d of (docs ?? []).sort((a, b) => String(a.deadline_at ?? '9').localeCompare(String(b.deadline_at ?? '9')))) {
+        for (const d of (docs ?? []).sort((a, b) => String(listingBoundary(a.doc) ?? '9').localeCompare(String(listingBoundary(b.doc) ?? '9')))) {
           const li = document.createElement('li'); li.className = 'card saved-item';
           const a = document.createElement('a'); a.href = `/p/${d.programme_slug}`; a.textContent = `${d.doc.programme_name} (${d.doc.label})`; a.className = 'saved-title';
           const meta = document.createElement('p'); meta.className = 'muted';
           // all text set with textContent: catalogue text is never parsed as HTML
-          meta.textContent = d.status !== 'published' ? 'Closed' : d.deadline_at ? `Deadline ${formatDeadline(d.deadline_at).replace(/^\w{3} /, '')}` : d.doc.rolling ? 'Rolling' : 'Deadline not announced';
+          meta.textContent = d.status !== 'published' ? 'Closed' : d.deadline_at ? `Deadline ${formatDeadline(d.deadline_at).replace(/^\w{3} /, '')}` : d.doc.deadline_on ? `Deadline ${d.doc.deadline_on} (time not stated)` : d.doc.open_when_checked ? 'Open when checked · deadline not listed' : d.doc.rolling ? 'Rolling' : 'Deadline not announced';
           const rm = document.createElement('button'); rm.className = 'btn secondary small'; rm.type = 'button'; rm.textContent = 'Remove';
           rm.setAttribute('aria-label', `Remove ${d.doc.programme_name}`);
           rm.onclick = async () => { const { error: e } = await supabase.from('save').delete().eq('cycle_id', d.cycle_id); if (e) { meta.textContent = 'Could not remove. Please try again.'; return; } li.remove(); };

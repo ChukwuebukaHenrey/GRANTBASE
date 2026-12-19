@@ -13,6 +13,7 @@ import Base from '../../layouts/Base.astro';
       <nav aria-label="Queues" class="queues">
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
+      <button class="btn secondary" data-q="registrations" data-admin-only hidden>Weekly registration checks</button>
       <button class="btn secondary" data-q="stale">Needs re-check (30+ days)</button>
       <button class="btn secondary" data-q="reports">Open reports</button>
       <button class="btn secondary" data-q="submissions">Submissions</button>
@@ -56,6 +57,8 @@ import Base from '../../layouts/Base.astro';
         <fieldset><legend>This cycle (this year's intake)</legend>
           <label>Label <input name="label" required placeholder="2027 intake" /></label>
           <label>Deadline (Lagos time) <input name="deadline_local" type="datetime-local" /></label>
+          <label>Closing date only (no time stated, Lagos) <input name="deadline_on" type="date" /></label>
+          <label data-admin-only hidden><input name="open_when_checked" type="checkbox" /> Open when checked · deadline not listed. Requires fresh open_status evidence every seven days.</label>
           <label><input name="rolling" type="checkbox" /> Rolling (no fixed deadline)</label>
           <label>What you get <input name="benefit" maxlength="300" /></label>
           <label>Funding <select name="funding_level"><option>unknown</option><option>full</option><option>partial</option><option>none</option></select></label>
@@ -116,7 +119,7 @@ import Base from '../../layouts/Base.astro';
       const row = document.createElement('div'); row.className = 'ev'; row.style.cssText = 'display:grid;gap:4px;margin-bottom:8px';
       // built with DOM APIs: quotes come from third-party pages and must never be parsed as HTML
       const sel = document.createElement('select'); sel.name = 'ev_field';
-      for (const x of ['deadline','eligibility','benefit','fee','apply_link','other']) sel.add(new Option(x, x, false, x === e.field));
+      for (const x of ['deadline','eligibility','benefit','fee','apply_link','open_status','other']) sel.add(new Option(x, x, false, x === e.field));
       const url = Object.assign(document.createElement('input'), { name: 'ev_url', type: 'url', placeholder: 'https://… (official page)', value: e.url, required: true });
       const quote = Object.assign(document.createElement('textarea'), { name: 'ev_quote', maxLength: 400, rows: 2, placeholder: 'Exact sentence', value: e.quote, required: true });
       row.append(sel, url, quote);
@@ -137,6 +140,12 @@ import Base from '../../layouts/Base.astro';
     function lagosToUtc(local: string) { return local ? new Date(local + ':00+01:00').toISOString() : null; }   // WAT is UTC+1, no DST
     async function save(): Promise<boolean> {
       if (!f.reportValidity()) return false;
+      const timed = field('deadline_local').value;
+      const dated = field('deadline_on').value;
+      const checked = field('open_when_checked').checked;
+      if ((checked && (dated || timed || field('rolling').checked)) || (dated && (timed || field('rolling').checked))) {
+        msg('Choose a timed deadline, a date only, rolling admission or open registration.', true); return false;
+      }
       const csv = (n: string) => field(n).value.split(',').map((s) => s.trim()).filter(Boolean);
       const programme = { slug: field('slug').value, name: field('name').value, type: field('type').value,
         disciplines: [...$<HTMLSelectElement>('#disc').selectedOptions].map((o) => o.value), org_id: field('org_id').value || null,
@@ -146,7 +155,7 @@ import Base from '../../layouts/Base.astro';
       if (p.error) { msg(p.error.message.includes('slug') ? 'That URL slug is taken or invalid.' : friendlyDbError(p.error.message), true); return false; }
       current.programme_id = p.data.id;
       const r = risk();
-      const cycle = { programme_id: p.data.id, label: field('label').value, deadline_at: lagosToUtc(field('deadline_local').value), rolling: field('rolling').checked,
+      const cycle = { programme_id: p.data.id, label: field('label').value, deadline_at: lagosToUtc(timed), deadline_on: dated || null, open_when_checked: checked, rolling: field('rolling').checked,
         benefit: field('benefit').value || null, funding_level: field('funding_level').value, fee_required: field('fee_required').checked, fee_note: field('fee_note').value || null,
         levels: csv('levels'), eligible_states: csv('eligible_states').map((s) => s.toUpperCase()), official_url: field('official_url').value, apply_url: field('apply_url').value || null,
         // LOG-14: a reviewer's source box is usually empty, so their preview score is lower than the saved one. Editors can
@@ -179,6 +188,7 @@ import Base from '../../layouts/Base.astro';
       box.append(h, ul);
     }
     $('#publish').onclick = async () => {
+      if (field('open_when_checked').checked && !confirm('Have you just checked that registration is open on the official site and confirmed the open_status quote?')) return;
       if (!(await save())) return;
       const problems = await ruleProblems(current.cycle_id!);
       showProblems(problems);
@@ -324,15 +334,17 @@ import Base from '../../layouts/Base.astro';
         for (const s of data ?? []) { const d = document.createElement('div'); d.className = 'card'; d.textContent = `S-${s.id} · ${s.title} · ${s.org_name} · ${host(s.official_url)} · ${s.deadline_text ?? ''}`; box.append(d); }
         return;
       }
-      let query = supabase.from('cycle').select('id, label, status, deadline_at, risk_score, last_checked_at, programme:programme_id(name, slug)').order('deadline_at', { ascending: true, nullsFirst: false }).limit(100);
-      query = q === 'stale' ? query.eq('status', 'published').lt('last_checked_at', new Date(Date.now() - 30 * 864e5).toISOString()) : query.eq('status', q);
+      let query = supabase.from('cycle').select('id, label, status, deadline_at, deadline_on, rolling, open_when_checked, risk_score, last_checked_at, programme:programme_id(name, slug)').order('deadline_at', { ascending: true, nullsFirst: false }).limit(100);
+      query = q === 'registrations' ? query.eq('open_when_checked', true).in('status', ['published','quarantined'])
+        : q === 'stale' ? query.eq('status', 'published').lt('last_checked_at', new Date(Date.now() - 30 * 864e5).toISOString()) : query.eq('status', q);
       const { data, error } = await query;
       if (error) { box.innerHTML = `<p>${friendlyDbError(error.message)}</p>`; return; }
       box.innerHTML = data.length ? '' : '<p class="muted">Nothing here.</p>';
       for (const c of data) { const d = document.createElement('div'); d.className = 'card';
         const p = c.programme as unknown as { name: string; slug: string };
         d.innerHTML = `<a href="#" data-open="${c.id}"></a> <span class="muted"></span>${c.risk_score >= 40 ? ' <span class="badge danger">admin</span>' : c.risk_score >= 20 ? ' <span class="badge urgent">2nd review</span>' : ''}`;
-        d.querySelector('a')!.textContent = `${p.name} (${c.label})`; d.querySelector('span')!.textContent = ` ${c.status} · deadline ${c.deadline_at?.slice(0, 10) ?? 'rolling'}`;
+        d.querySelector('a')!.textContent = `${p.name} (${c.label})`; d.querySelector('span')!.textContent = ` ${c.status} · deadline ${c.deadline_at?.slice(0, 10) ?? c.deadline_on ?? (c.rolling ? 'rolling' : 'not listed')}`;
+        if (c.open_when_checked && c.last_checked_at) d.querySelector('span')!.textContent += ' · recheck by ' + new Date(Date.parse(c.last_checked_at) + 7 * 864e5).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }) + ' WAT';
         box.append(d); }
       box.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) => a.onclick = (e) => { e.preventDefault(); open(a.dataset.open!); });
     }

@@ -100,11 +100,19 @@ export function disciplineVisible(live: number, newIn14Days: number): boolean {
 /** One public catalogue entry: the approved snapshot plus live status (v_public_cycle.doc). */
 export interface PublicDoc {
   cycle_id: string; programme_slug: string; programme_name: string; type: string; disciplines: string[]; summary: string;
-  org_name: string | null; label: string; deadline_at: string | null; rolling: boolean; opens_at: string | null;
+  org_name: string | null; label: string; deadline_at: string | null; deadline_on?: string | null; open_when_checked?: boolean; rolling: boolean; opens_at: string | null;
   benefit: string | null; funding_level: string | null; fee_required: boolean; fee_note: string | null;
   levels: string[]; eligible_states: string[]; eligible_nationalities: string[]; participation_mode: string | null;
   official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed' | 'archived'; recurring?: string | null;
   version_id: number; eligibility?: { rule: unknown; verified: boolean; source_conflict: boolean; version: number } | null;
+}
+/** Internal WAT boundary for sorting and day badges only. Never a stated application time. */
+export function listingBoundary(d: Pick<PublicDoc, 'deadline_at' | 'deadline_on'>): string | null {
+  return d.deadline_at ?? (d.deadline_on ? d.deadline_on + 'T23:59:59.999+01:00' : null);
+}
+export function reviewExpiry(d: Pick<PublicDoc, 'open_when_checked' | 'last_checked_at'>): string | undefined {
+  if (!d.open_when_checked) return;
+  return new Date(d.last_checked_at ? Date.parse(d.last_checked_at) + 7 * 86400000 : 0).toISOString();
 }
 // When staff have recorded a caveat instead of confirming the cost, avoid
 // promising free entry in the search filters, metadata and listing.
@@ -145,9 +153,13 @@ export function compareListings(sort: BrowseQuery['sort'], a: { deadline: string
 
 /** Filter + sort used by /discover. Closed items are hidden unless asked for; rolling items sort after dated ones. */
 export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
-  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: d.deadline_at, fee: freeToApply(d) !== true });
-  const key = (d: PublicDoc) => ({ deadline: d.deadline_at, version: d.version_id, name: d.programme_name });
-  return docs.filter((d) => (q.includeClosed || d.status === 'published') && matchesFilters(facts(d), q, nowIso))
+  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: listingBoundary(d), fee: freeToApply(d) !== true });
+  const key = (d: PublicDoc) => ({ deadline: listingBoundary(d), version: d.version_id, name: d.programme_name });
+  return docs.filter((d) => {
+    const expires = reviewExpiry(d);
+    const active = d.status === 'published' && (!expires || Date.parse(expires) > Date.parse(nowIso));
+    return (q.includeClosed || active) && matchesFilters(facts(d), q, nowIso);
+  })
     .sort((a, b) => compareListings(q.sort, key(a), key(b)));
 }
 

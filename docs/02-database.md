@@ -1,6 +1,6 @@
 # 02 · Database
 
-Source of truth: `db/migrations/0001…0009` (0008 is the lifecycle area; 0009 is the pre-launch follow-ups documented below). This page explains them; if the two disagree, the migrations win and this page is a bug.
+Source of truth: `db/migrations/0001…0014` (0008 is the lifecycle area; 0009 is the pre-launch follow-ups documented below). This page explains them; if the two disagree, the migrations win and this page is a bug.
 
 ## Migration policy
 
@@ -109,7 +109,7 @@ API writes to `cycle.official_url`, `cycle.apply_url`, `cycle.allowed_domains`, 
 | Caller is staff | GB020 | – |
 | Not withdrawn/archived | GB022 | admin via `reinstate_cycle` first |
 | ≥ 1 evidence quote | GB023 | nobody |
-| Deadline set, or rolling | GB024 | nobody |
+| Timed deadline, quoted WAT date, confirmed rolling admission or admin-verified open registration | GB024 | nobody |
 | Risk = max(editor score, server floor) < 40 | GB025 | admin |
 | Fee explained when a fee is charged | GB026 | nobody |
 | Apply and official links are canonical https links | GB042 | nobody |
@@ -214,3 +214,10 @@ Policy text: docs/legal/privacy.md "How long we keep it". Tests: db/test/60_life
 ## Indexes
 
 `0005_indexes.sql` covers every foreign key used in a hot path plus the burst filter, quota count, digest fan-out and verification queue. `db/test/30_explain.sql` proves the three hottest paths use their indexes.
+
+## Registration without an exact closing time
+
+- For a published date without a time, select **Closing date only** and quote the organiser under `deadline`. The calendar date stays visible through that day in Lagos. It never creates a timed calendar event or reminder.
+- For live registration without a closing date, verify the organiser domain and open the registration page. An admin records an `open_status` quote on the verified domain, selects **Open when checked**, then publishes. Verify the current intake separately before making any cohort claim.
+- In **Weekly registration checks**, open each listing before the displayed review time. Revisit the source, update the evidence and publish again if registration remains open. The new quote must be newer than the last review and less than a day old. After seven days, staging blocks the application link. The 15-minute expiry job hides the listing for review. Withdraw it if the organiser confirms closure.
+- The two new modes leave `deadline_at` empty and `rolling` false. No timed reminders are queued. Reapply `db/staging-go.sql` on staging after migrations 0013 and 0014.

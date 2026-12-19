@@ -6,7 +6,7 @@ import { formatDeadline, daysLeft } from '../../catalogue/src/index.ts';
 import { unsubscribeToken } from '../../platform/src/index.ts';
 import type { OutboxRow, Rendered } from './dispatch.ts';
 
-export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_tz?: string;
+export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_on?: string | null; deadline_tz?: string;
   rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string }
 export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date }
 
@@ -19,6 +19,7 @@ export function reminderPhrase(deadlineIso: string, now: Date): string {
 /** Deadline line. A missing date is only "Rolling" when the approved snapshot says the cycle is rolling (LOG-20). */
 export function deadlineText(c: CycleCtx): string {
   if (c.deadline_at) return c.rolling ? `${formatDeadline(c.deadline_at)} (final date; applications reviewed as they arrive)` : formatDeadline(c.deadline_at);
+  if (c.deadline_on) return c.deadline_on + ' (time not stated)';
   return c.rolling ? 'Rolling (no fixed deadline)' : 'See the official page';
 }
 

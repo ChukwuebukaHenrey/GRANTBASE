@@ -16,7 +16,9 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   join public.programme p on p.id = c.programme_id
   join public.organisation o on o.id = p.org_id
   where v.cycle_id = p_cycle and v.status = 'published'
-    and (v.deadline_at > now() or (v.deadline_at is null and (v.doc->>'rolling')::boolean))
+    and (v.deadline_at > now() or (v.deadline_at is null and (v.doc->>'rolling')::boolean)
+      or (v.doc->>'deadline_on')::date >= (now() at time zone 'Africa/Lagos')::date
+      or ((v.doc->>'open_when_checked')::boolean and (v.doc->>'last_checked_at')::timestamptz > now()-interval '168 hours'))
     and (v.doc->>'apply_url' is null or v.doc->>'apply_url' = v.doc->>'official_url')
     and o.verified_at is not null and o.official_domain = v.doc->>'official_domain'
     and app.valid_https_url(v.doc->>'official_url')

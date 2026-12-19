@@ -133,7 +133,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         const d = c.dataset;
         const facts = { type: d.type ?? '', disciplines: (d.disciplines ?? '').split(' ').filter(Boolean), levels: (d.levels ?? '').split(' ').filter(Boolean),
           states: (d.states ?? '').split(' ').filter(Boolean), deadline: d.deadline || null, fee: d.fee === 'true' };
-        const open = !(d.deadline && Date.parse(d.deadline) <= Date.parse(now));
+        const open = d.closed === undefined && !(d.deadline && Date.parse(d.deadline) <= Date.parse(now));
         const textHit = !s.q || matchesQuery(d.search ?? '', s.q) || (searchHits?.has(d.slug ?? '') ?? false);
         const ok = open && textHit && matchesFilters(facts, query, now);
         c.hidden = !ok; if (ok) shown++;

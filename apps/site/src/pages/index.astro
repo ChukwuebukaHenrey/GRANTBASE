@@ -4,8 +4,8 @@
 import Base from '../layouts/Base.astro';
 import Card from '../components/OpportunityCard.astro';
 import Arrow from '../components/Arrow.astro';
-import { countdownLabel, countdownTone, formatDeadline } from '../../../../packages/catalogue/src/index.ts';
-import { homeSelection, placementsFor, levelsText, statesText, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
+import { countdownLabel, countdownTone, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
+import { deadlineText, homeSelection, placementsFor, levelsText, statesText, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
 import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
 const now = new Date().toISOString();
 const sponsored = placementsFor('home_featured', PLACEMENTS, DOCS, now).slice(0, 1);
@@ -48,17 +48,18 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
 
     <section class="panel-dark spotlight" aria-labelledby="spot-h">
       <p class="kicker">Opportunity spotlight</p>
-      <h2 id="spot-h">{spotlight ? 'Closing soonest' : 'Nothing to spotlight yet'}</h2>
+      <h2 id="spot-h">{spotlight ? (listingBoundary(spotlight) ? 'Closing soonest' : 'Featured opportunity') : 'Nothing to spotlight yet'}</h2>
       {spotlight ? (
         <article class="spot-card" data-cycle={spotlight.cycle_id}>
           <p class="badges"><span class="badge ok">{TYPE_LABEL[spotlight.type] ?? spotlight.type}</span>
-            <span class="badge" data-tone={countdownTone(spotlight.deadline_at, now)} data-countdown={spotlight.deadline_at ?? ''} data-rolling={String(spotlight.rolling)}>{countdownLabel(spotlight.deadline_at, now, spotlight.rolling)}</span>
+            {spotlight.open_when_checked && <span class="meta">Open when checked</span>}
+            <span class="badge" data-tone={countdownTone(listingBoundary(spotlight), now)} data-countdown={listingBoundary(spotlight) ?? ''} data-rolling={String(spotlight.rolling)} data-review-expires={reviewExpiry(spotlight)}>{spotlight.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(spotlight), now, spotlight.rolling)}</span>
             {spotlight.fee_required && <span class="badge danger">Application fee</span>}</p>
           <h3><a href={`/p/${spotlight.programme_slug}`}>{spotlight.programme_name}</a></h3>
           {spotlight.org_name && <p class="meta">{spotlight.org_name}</p>}
           <p class="spot-summary">{spotlight.summary}</p>
           {spotContext && <p class="meta">{spotContext}</p>}
-          {spotlight.deadline_at && <p class="meta">Deadline {formatDeadline(spotlight.deadline_at)}</p>}
+          {listingBoundary(spotlight) && <p class="meta">Deadline {deadlineText(spotlight)}</p>}
         </article>
       ) : (
         <p>New opportunities appear here once an editor has checked them against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear when they do.</p>

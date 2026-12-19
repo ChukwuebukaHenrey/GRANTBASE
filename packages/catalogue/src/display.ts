@@ -1,7 +1,7 @@
 // Display rules for public pages: what the site may say about a listing, and which listings it may feature.
 // Pure functions; no I/O. Pages only render what these return (docs/05-screens.md). Tested in test/display.test.ts.
 // Principle (I3, ADR-31): never turn "not recorded" into a fact. Empty means "not specified", not "open to all".
-import { freeToApply, browse, formatDeadline, type PublicDoc } from './index.ts';
+import { freeToApply, browse, formatDeadline, listingBoundary, reviewExpiry, type PublicDoc } from './index.ts';
 
 export const LEVEL_LABEL: Record<string, string> = {
   secondary: 'Secondary school', pre_university: 'Awaiting university admission', '100L': '100 level', '200L': '200 level',
@@ -65,8 +65,10 @@ export function fundingText(level: string | null | undefined): string | null {
 }
 
 /** Deadline line for the facts list and cards. */
-export function deadlineText(d: Pick<PublicDoc, 'deadline_at' | 'rolling'>): string {
+export function deadlineText(d: Pick<PublicDoc, 'deadline_at' | 'deadline_on' | 'rolling' | 'open_when_checked'>): string {
   if (d.deadline_at) return formatDeadline(d.deadline_at);
+  if (d.deadline_on) return shortDate(d.deadline_on) + ' (time not stated)';
+  if (d.open_when_checked) return 'Deadline not listed. Check with the organiser before applying.';
   return d.rolling ? 'Rolling: applications reviewed as they arrive' : 'Not announced';
 }
 
@@ -76,9 +78,10 @@ export function shortDate(iso: string): string {
 }
 
 /** True when the listing is published and its deadline (if any) has not passed. */
-export function isOpen(d: Pick<PublicDoc, 'status' | 'deadline_at'>, nowIso: string): boolean {
+export function isOpen(d: Pick<PublicDoc, 'status' | 'deadline_at' | 'deadline_on' | 'open_when_checked'> & { last_checked_at?: string | null }, nowIso: string): boolean {
   if (d.status !== 'published') return false;
-  return !d.deadline_at || Date.parse(d.deadline_at) > Date.parse(nowIso);
+  const end = listingBoundary(d) ?? reviewExpiry({ ...d, last_checked_at: d.last_checked_at ?? null });
+  return !end || Date.parse(end) > Date.parse(nowIso);
 }
 
 export interface ClosedNotice { title: string; body: string }
@@ -86,8 +89,9 @@ export interface ClosedNotice { title: string; body: string }
  * Closed banner (S3). Says only what the data supports (GB-F-030 / LOG-25): which cycle this was and when it closed.
  * "Usually runs every year" appears only when the programme is recorded as annual.
  */
-export function closedNotice(d: Pick<PublicDoc, 'programme_name' | 'label' | 'deadline_at'> & { recurring?: string | null }): ClosedNotice {
-  const when = d.deadline_at ? ` Its deadline was ${shortDate(d.deadline_at)}.` : '';
+export function closedNotice(d: Pick<PublicDoc, 'programme_name' | 'label' | 'deadline_at' | 'deadline_on'> & { recurring?: string | null }): ClosedNotice {
+  const date = d.deadline_at ?? d.deadline_on;
+  const when = date ? ` Its deadline was ${shortDate(date)}.` : '';
   const again = d.recurring === 'annual' ? ` ${d.programme_name} usually runs every year.` : '';
   return { title: 'Applications have closed.', body: `This page shows a past cycle (${d.label}).${when}${again}` };
 }
@@ -102,6 +106,7 @@ export function listingJsonLd(d: PublicDoc, pageUrl: string): Record<string, unk
   const ld: Record<string, unknown> = { '@context': 'https://schema.org', '@type': 'Event', name: d.programme_name, description: d.summary, url: pageUrl };
   if (d.opens_at) ld.startDate = d.opens_at;
   if (d.deadline_at) ld.endDate = d.deadline_at;
+  else if (d.deadline_on) ld.endDate = d.deadline_on;
   if (d.org_name) ld.organizer = { '@type': 'Organization', name: d.org_name, url: d.official_url };
   const mode = MODE[d.participation_mode ?? ''];
   if (mode) ld.eventAttendanceMode = mode;

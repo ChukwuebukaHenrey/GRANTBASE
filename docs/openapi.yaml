@@ -240,7 +240,7 @@ paths:
       summary: Approve the current state of a cycle as a new public version
       description: |
         Checks, in order: staff (GB020) · exists (GB021) · not withdrawn/archived (GB022) · ≥1 evidence quote (GB023) ·
-        deadline or rolling (GB024) · risk = max(editor score, structural floor) < 40 unless admin (GB025) · fee note if fee (GB026) ·
+        timed deadline, quoted WAT date, rolling or admin-verified open registration (GB024) · risk = max(editor score, structural floor) < 40 unless admin (GB025) · fee note if fee (GB026) ·
         risk 20–39 published by someone who has not edited it since last publication (GB034) · apply link on the organisation's
         own domain unless admin (GB031) · quarantined needs admin (GB032). Then snapshots, emails savers if deadline or links
         changed, and queues a site build.
