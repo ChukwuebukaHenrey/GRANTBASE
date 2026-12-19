@@ -68,3 +68,78 @@ for (const code of [200, 503]) {
 console.log(
   "PASS: paused, accepted build, failed build, no email or GitHub calls",
 );
+
+// Run the actual Deno handler with an in-memory mail sink. No network permission.
+Deno.env.delete("STAGING_PAGES_HOOK");
+Deno.env.set("BREVO_API_KEY", "test-only");
+Deno.env.set("MAIL_FROM", "sender@example.invalid");
+Deno.env.set("UNSUBSCRIBE_SECRET", "test-only");
+Deno.env.set("EMAIL_DAILY_CAP", "300");
+const cycle = "b47f4109-da22-4a20-bac4-07690412fce1";
+const deadline = new Date(Date.now() + 2 * 86400000).toISOString();
+const recipient = "member@example.invalid";
+let handoff = true, sent = 0, complete = 0;
+globalThis.fetch = async (input, init) => {
+  const r = new Request(input, init);
+  if (r.url.startsWith(root + "/rest/v1/outbox?")) {
+    assert.equal(r.method, "HEAD");
+    return new Response(null, { headers: { "content-range": "*/0" } });
+  }
+  const body = await r.json();
+  if (r.url === "https://api.brevo.com/v3/smtp/email") {
+    const stage = "https://grantbase-staging.pages.dev";
+    assert.deepEqual(body.to, [{ email: recipient }]);
+    assert.equal(r.headers.get("api-key"), "test-only");
+    for (const content of [body.htmlContent, body.textContent]) {
+      assert.ok(content.includes(stage + "/go/" + cycle));
+      assert.ok(content.includes(stage + "/p/example"));
+      assert.ok(content.includes(stage + "/account#reminders"));
+      assert.ok(!content.includes("grantbase.ng"));
+    }
+    sent++;
+    return Response.json({ messageId: "test-only" }, { status: 201 });
+  }
+  assert.ok(r.url.startsWith(root + "/rest/v1/rpc/"));
+  if (r.url.endsWith("/consume_dispatch_ticket")) return Response.json(true);
+  if (r.url.endsWith("/outbox_claim")) {
+    assert.equal(body.p_channel, "email");
+    return Response.json([{
+      id: 12,
+      channel: "email",
+      priority: "P1",
+      recipient,
+      template: "deadline_reminder",
+      payload: { cycle_id: cycle, deadline_at: deadline },
+    }]);
+  }
+  if (r.url.endsWith("/email_context")) {
+    return Response.json({
+      status: "published",
+      deadline_at: deadline,
+      programme_name: "Grantbase rehearsal",
+      label: "2027",
+      page_url: "https://grantbase.ng/p/example",
+      go_url: "https://grantbase.ng/go/" + cycle,
+    });
+  }
+  if (r.url.endsWith("/outbox_handoff")) return Response.json(handoff);
+  if (r.url.endsWith("/outbox_complete")) {
+    assert.equal(body.p_ok, true);
+    complete++;
+    return Response.json("sent");
+  }
+  throw Error("unexpected request");
+};
+assert.equal((await (await call()).json()).paused, true);
+Deno.env.set("STAGING_ENABLE_EMAIL", "true");
+for (const permitted of [false, true]) {
+  handoff = permitted;
+  const out = await (await call()).json();
+  assert.equal(out.failed, 0);
+  assert.equal(out.sent, permitted ? 1 : 0);
+  assert.equal(sent, out.sent);
+  assert.equal(complete, out.sent);
+}
+console.log(
+  "PASS: off by default, cancellation before delivery, reminder links and one simulated send",
+);

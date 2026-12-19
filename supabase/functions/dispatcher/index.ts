@@ -5,7 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { dispatchOnce, brevoSender, type OutboxRow } from './lib/distribution/src/dispatch.ts';
 import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { reserveFor } from './lib/distribution/src/index.ts';
-import { consumeTicket, pagesHook, STAGING_ORIGIN, STAGING_URL } from './staging.ts';
+import { consumeTicket, pagesHook, stagingCycleLinks, STAGING_ORIGIN, STAGING_URL } from './staging.ts';
 import { authorise } from './auth.ts';
 
 Deno.serve(async (req) => {
@@ -34,7 +34,12 @@ Deno.serve(async (req) => {
   const dailyCap = Number(Deno.env.get('EMAIL_DAILY_CAP') ?? '300');
   const cache = new Map<string, CycleCtx | null>();
   const loadCycle = async (id: string) => {
-    if (!cache.has(id)) { const { data } = await db.rpc('email_context', { p_cycle: id }); cache.set(id, (data as CycleCtx) ?? null); }
+    if (!cache.has(id)) {
+      const { data, error } = await db.rpc('email_context', { p_cycle: id });
+      if (error) throw new Error('email context unavailable');
+      const cycle = data as CycleCtx | null;
+      cache.set(id, staging && cycle ? stagingCycleLinks(cycle) : cycle);
+    }
     return cache.get(id)!;
   };
   const rpc = async (fn: string, args: Record<string, unknown>) => { const { data, error } = await db.rpc(fn, args); if (error) throw error; return data; };

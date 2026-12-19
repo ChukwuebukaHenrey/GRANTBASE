@@ -65,3 +65,25 @@ test('the calendar endpoint rejects malformed or mislabeled upstream responses',
     assert.equal(r.headers.get('cache-control'),'no-store');
   }
 });
+
+test('only authenticated email webhook requests reach the staging Worker and unsuccessful events can retry',async()=>{
+  let calls=0;
+  const post=(path:string,headers:Record<string,string>,status=200,method='POST')=>onRequest({
+    request:new Request('https://grantbase-staging.pages.dev'+path,{method,headers}),
+    env:{ STAGING_EDGE:{fetch:async req=>{
+      calls++;
+      assert.equal(req.headers.get('Authorization'),'Bearer test-only');
+      return Response.json({suppressed:0},{status});
+    }}},
+  });
+  const url='/webhooks/email', header={Authorization:'Bearer test-only'};
+  assert.equal((await post(url,{})).status,401);
+  assert.equal((await post(url+'?key=query-only',header)).status,401);
+  assert.equal((await post(url,header,200,'GET')).status,405);
+  assert.equal((await post('/webhooks/paystack',header)).status,404);
+  assert.equal(calls,0);
+  assert.equal((await post(url,header,401)).status,401);
+  assert.equal((await post(url,header,503)).status,503);
+  assert.equal((await post(url,header)).status,200);
+  assert.equal(calls,3);
+});

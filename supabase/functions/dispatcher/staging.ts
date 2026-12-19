@@ -13,3 +13,21 @@ export function pagesHook(value?: string) {
   return value && /^https:\/\/api\.cloudflare\.com\/client\/v4\/pages\/webhooks\/deploy_hooks\/[a-zA-Z0-9_-]+$/.test(value)
     ? value : undefined;
 }
+
+// The database can return the default production origin. A staging email
+// may only link to the matching internal listing and application routes.
+export function stagingCycleLinks<T extends {page_url: string; go_url?: string}>(cycle: T): T {
+  function internal(value: string, path: RegExp) {
+    const url = new URL(value);
+    if (![STAGING_ORIGIN, 'https://grantbase.ng'].includes(url.origin) ||
+        url.username || url.password || url.search || url.hash || !path.test(url.pathname)) {
+      throw new Error('unexpected email link');
+    }
+    return STAGING_ORIGIN + url.pathname;
+  }
+  return {
+    ...cycle,
+    page_url: internal(cycle.page_url, /^\/p\/[a-z0-9-]+\/?$/),
+    ...(cycle.go_url ? {go_url: internal(cycle.go_url, /^\/go\/[0-9a-f-]{36}$/i)} : {}),
+  };
+}

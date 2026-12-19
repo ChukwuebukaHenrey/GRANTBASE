@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { consumeTicket, pagesHook } from '../../supabase/functions/dispatcher/staging.ts';
+import { consumeTicket, pagesHook, stagingCycleLinks } from '../../supabase/functions/dispatcher/staging.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,4 +49,16 @@ test('staging build hooks are restricted to Cloudflare Pages', () => {
   for (const value of [undefined, '', hook + '?x=y', hook.replace('https:', 'http:'), hook.replace('.com/', '.com.example/')]) {
     assert.equal(pagesHook(value), undefined);
   }
+});
+
+test('staging delivery uses the staging domain, even for email context with canonical URLs',()=>{
+  const page='/p/programme-2027', go='/go/0ec2bda1-84eb-4c02-9716-010a14a338b1';
+  const host='https://grantbase-staging.pages.dev';
+  const ctx={page_url:'https://grantbase.ng'+page,go_url:'https://grantbase.ng'+go,label:'2027'};
+  const expected={page_url:host+page,go_url:host+go,label:'2027'};
+  assert.deepEqual(stagingCycleLinks(ctx),expected);
+  assert.deepEqual(stagingCycleLinks(expected),expected);
+  assert.deepEqual(stagingCycleLinks({page_url:ctx.page_url}),{page_url:expected.page_url});
+  assert.throws(()=>stagingCycleLinks({...ctx,go_url:'https://example.org'+go}));
+  assert.throws(()=>stagingCycleLinks({...ctx,page_url:ctx.page_url+'?extra=1'}));
 });

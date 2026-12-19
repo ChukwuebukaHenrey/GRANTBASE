@@ -10,7 +10,6 @@ export const EMAIL_TOKENS = {
   canvas: '#F4F5F7',       // SLOT color.surface.canvas
   warn: '#8A4B00',         // SLOT color.status.warning.text
   font: "-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif",  // SLOT font.family.body
-  logoUrl: 'https://grantbase.ng/email/logo.png',                       // SLOT asset.logo.email (PNG, 2x, ≤ 20 KB)
 };
 
 const T = EMAIL_TOKENS;
@@ -23,7 +22,7 @@ export const layout = (body: string, footer: string) => `<!doctype html><html la
 <body style="margin:0;background:${T.canvas};font-family:${T.font};color:${T.text}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:${T.surface};border-radius:8px">
-<tr><td style="padding:24px 24px 0"><img src="${T.logoUrl}" alt="Grantbase" height="28" style="display:block;border:0"></td></tr>
+<tr><td style="padding:24px 24px 0"><strong style="font-size:23px;color:${T.brand}">Grantbase</strong></td></tr>
 <tr><td style="padding:16px 24px 24px;font-size:16px;line-height:1.5">${body}</td></tr>
 <tr><td style="padding:16px 24px 24px;border-top:1px solid #e5e5e5;font-size:13px;line-height:1.5;color:${T.muted}">${footer}
 <p style="margin:8px 0 0"><strong>Grantbase never charges you</strong> to find or apply for an opportunity. If anyone asks you to pay to apply, report it to us.</p>
@@ -43,7 +42,7 @@ export const TEMPLATES: Record<string, { priority: string; subject: string; html
 <p>Tap the button to start getting the Grantbase weekly digest: new scholarships, internships, fellowships and competitions, plus what closes soon.</p>
 <p style="margin:24px 0">${button('{{confirm_url}}', 'Confirm subscription')}</p>
 <p style="color:${T.muted};font-size:14px">If you didn't ask for this, ignore this email. Nothing happens unless you confirm. The link works for 7 days.</p>`,
-      `<p style="margin:0">You are getting this one email because someone entered this address on grantbase.ng.</p>`),
+      `<p style="margin:0">You are getting this one email because someone entered this address on Grantbase.</p>`),
     text: `Confirm your Grantbase weekly digest\n\nOpen this link to confirm: {{confirm_url}}\n\nIf you didn't ask for this, ignore this email. Nothing happens unless you confirm. The link works for 7 days.${textFooter}`,
   },
   deadline_reminder: {
