@@ -1,8 +1,11 @@
 name: ci
 on:
   pull_request:
-  push: { branches: [main] }
+  push: { branches: [main, feat/automated-source-collection] }
 permissions: { contents: read }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 # Actions are pinned to full commit SHAs (docs/09-operations.md, supply chain); Dependabot bumps them weekly.
 jobs:
   test:
@@ -32,28 +35,15 @@ jobs:
       - name: Build the site against an empty catalogue
         run: npm run build --workspace @grantbase/site
 
-  # Browser tests slot (owned by QA, task H1). Runs `npm run test:e2e` only once that script exists in the root
-  # package.json; until then the job is a no-op that passes, so merging this workflow never blocks on the tests.
   e2e:
     runs-on: ubuntu-24.04
     needs: test
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Detect test:e2e script
-        id: detect
-        run: |
-          if node -e 'process.exit(require("./package.json").scripts?.["test:e2e"] ? 0 : 1)'; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=e2e skipped::No test:e2e script in package.json yet."
-          fi
-      - if: steps.detect.outputs.present == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc }
-      - if: steps.detect.outputs.present == 'true'
-        run: npm ci
-      - if: steps.detect.outputs.present == 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.detect.outputs.present == 'true'
-        run: npm run test:e2e
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:build
+      - run: npm run test:e2e:strict
