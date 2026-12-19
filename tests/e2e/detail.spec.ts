@@ -3,7 +3,7 @@ import { test, expect, doc, watDays, known, BUILT_AT, DANGER_TEXT, CLAY_BG, FORB
 
 /** "Fri 12 Feb 2027, 23:59 WAT": written independently of packages/catalogue. */
 function wat(iso: string): string {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
   return `${p.weekday} ${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} WAT`;
 }
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();

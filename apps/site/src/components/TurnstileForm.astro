@@ -4,16 +4,18 @@
 import Arrow from './Arrow.astro';
 interface Props { id: string; endpoint: string; action: 'subscribe' | 'submit' | 'enquiry' | 'report'; success: string; submitLabel: string }
 const { id, endpoint, action, success, submitLabel } = Astro.props;
+const paused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
 ---
 <form id={id} class="gb-form" data-endpoint={endpoint} data-success={success} novalidate>
+  {paused && <p class="paused" role="status">Submissions are off while we set up verification on staging.</p>}
   <slot />
-  <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action}></div>
-  <button class="btn has-icon cta" type="submit">{submitLabel} <Arrow /></button>
+  {!paused && <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action}></div>}
+  <button class="btn has-icon cta" type="submit" disabled={paused}>{submitLabel} <Arrow /></button>
   <p class="form-msg" role="status" data-msg></p>
 </form>
 <script>
   import { postForm, loadTurnstile, resetTurnstile, FORM_COPY } from '../scripts/forms';
-  loadTurnstile();
+  if (document.querySelector('.cf-turnstile')) loadTurnstile();
   for (const f of document.querySelectorAll<HTMLFormElement>('form[data-endpoint]')) {
     f.addEventListener('input', () => {
       if (f.hasAttribute('data-complete')) {
@@ -23,6 +25,7 @@ const { id, endpoint, action, success, submitLabel } = Astro.props;
     });
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (f.querySelector('button[type=submit]:disabled')) return;
       if (!f.checkValidity()) { f.reportValidity(); return; }
       const out = f.querySelector<HTMLElement>('[data-msg]')!; const btn = f.querySelector<HTMLButtonElement>('button[type=submit]')!;
       const body: Record<string, unknown> = {};
@@ -37,6 +40,7 @@ const { id, endpoint, action, success, submitLabel } = Astro.props;
   }
 </script>
 <style>
+  .paused {background:var(--butter);padding:12px 16px;border-radius:14px;margin:0 0 12px;font-size:.95rem}
   .gb-form { display: grid; gap: var(--space-2); max-width: 36rem; }
   .cf-turnstile { min-height: 65px; margin: var(--space-2) 0; }
   .gb-form .btn { justify-self: start; }

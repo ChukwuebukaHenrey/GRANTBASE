@@ -20,6 +20,7 @@ const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? 
 const notice = d.status !== 'published' ? closedNotice(d) : null;
 const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
+const reportPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
 const destination = host(d.apply_url ?? d.official_url);
 const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
 const statusBadge = closed
@@ -107,6 +108,7 @@ const statusBadge = closed
 
   <section id="report" class="panel report" aria-labelledby="report-h" data-pagefind-ignore>
     <h2 id="report-h">Report a problem</h2>
+    {reportPaused ? <p>Reports are paused on staging. Check the <a href={d.official_url} rel="noopener nofollow">organiser’s page</a> before applying.</p> :
     <form data-report={d.cycle_id} novalidate>
       <fieldset><legend>What's wrong?</legend>
         {[['deadline','The deadline is wrong'],['link','The link is broken or goes somewhere else'],['eligibility','Who can apply is wrong'],['scam','This looks like a scam or asks for money'],['other','Something else']].map(([v, l]) =>
@@ -116,7 +118,7 @@ const statusBadge = closed
       <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action="report"></div>
       <button class="btn" type="submit">Send report</button>
       <p class="form-msg" role="status" data-report-msg></p>
-    </form>
+    </form>}
   </section>
 
   <script type="application/json" id="gb-eligibility" set:html={safeJson(fitData)} />

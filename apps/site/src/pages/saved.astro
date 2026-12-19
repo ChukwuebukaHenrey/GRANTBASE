@@ -3,6 +3,8 @@
 // what to do (QA-11); the script replaces it with "Loading…" and then the member's list.
 import Artwork from '../components/Artwork.astro';
 import Base from '../layouts/Base.astro';
+// Avoid replacing an existing private feed token while the staging calendar service is offline.
+const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && import.meta.env.PUBLIC_STAGING_CALENDAR_ENABLED !== 'true';
 ---
 <Base title="Saved opportunities" noindex current="saved">
   <div class="page-head">
@@ -18,8 +20,8 @@ import Base from '../layouts/Base.astro';
     <div id="list" class="saved-list"></div>
   <section class="card cal" id="cal" hidden>
     <h2>Add deadlines to your calendar</h2>
-    <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>
-    <button class="btn secondary" id="mkcal" type="button">Create calendar link</button>
+    {calendarPaused ? <p>Calendar links are paused on staging. Your saved opportunities are still available here.</p> : <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>}
+    <button class="btn secondary" id="mkcal" type="button" disabled={calendarPaused}>Create calendar link</button>
     <p id="calout" class="form-msg muted" role="status"></p>
   </section>
   </div>
