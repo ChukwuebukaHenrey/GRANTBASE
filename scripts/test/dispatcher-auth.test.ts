@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { consumeTicket, pagesHook } from '../../supabase/functions/dispatcher/staging.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -28,4 +30,23 @@ test('SEC-14 the edge function uses authorise() and no longer compares the heade
   const src = readFileSync(new URL('../../supabase/functions/dispatcher/index.ts', import.meta.url), 'utf8');
   assert.match(src, /authorise\(req\.headers\.get\('Authorization'\), Deno\.env\.get\('DISPATCH_SECRET'\)\)/);
   assert.ok(!/!== `Bearer/.test(src));
+});
+
+test('staging tickets require exact format and send only SHA-256 to the verifier', async () => {
+  const token = 'ab'.repeat(32);
+  const issued = new Set([createHash('sha256').update(token).digest('hex')]);
+  for (const h of [null, token, 'Bearer ', 'Bearer short', 'Bearer ' + token + 'x']) {
+    assert.equal(await consumeTicket(h, async () => assert.fail('malformed ticket reached verifier')), false);
+  }
+  const verify = async (digest: string) => issued.delete(digest);
+  assert.equal(await consumeTicket('Bearer ' + token, verify), true);
+  assert.equal(await consumeTicket('Bearer ' + token, verify), false);
+});
+
+test('staging build hooks are restricted to Cloudflare Pages', () => {
+  const hook = 'https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/1234-abcd';
+  assert.equal(pagesHook(hook), hook);
+  for (const value of [undefined, '', hook + '?x=y', hook.replace('https:', 'http:'), hook.replace('.com/', '.com.example/')]) {
+    assert.equal(pagesHook(value), undefined);
+  }
 });

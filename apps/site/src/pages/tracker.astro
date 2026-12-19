@@ -40,6 +40,7 @@ const stages = [
     </template>
   </section>
   <script>
+    import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { supabase } from '../lib/supabase';
     import { TYPE_LABEL,listingBoundary,type PublicDoc } from '../../../../packages/catalogue/src/index.ts';
     import { deadlineText,isOpen } from '../../../../packages/catalogue/src/display.ts';
@@ -78,6 +79,7 @@ const stages = [
             card.querySelector('.kind')!.textContent=TYPE_LABEL[d.type]??d.type;
             link.href='/p/'+encodeURIComponent(d.programme_slug);
             link.textContent=d.programme_name;
+            rememberListing(link, () => lanes.classList.contains('as-list') ? 'list' : 'board');
             card.querySelector('.date')!.textContent= isOpen(d,now) ? deadlineText(d) :
               d.open_when_checked && d.status==='published' ? 'Registration needs rechecking' : 'Closed';
             const select = card.querySelector('select')!;
@@ -110,7 +112,10 @@ const stages = [
       };
       const time=(x:Item)=>Date.parse(listingBoundary(x.doc)??'')||Infinity;
       items.sort((a,b)=>time(a)-time(b));
+      const visit = returningVisit();
+      if (visit?.view === 'list') root.querySelector<HTMLButtonElement>('[data-layout=list]')!.click();
       render();
+      restoreListing(lanes, visit);
     });
   </script>
 </Workspace>

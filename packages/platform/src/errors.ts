@@ -36,6 +36,8 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB067: { who: 'staff', message: 'Record the terms or written permission that allow this feed to be collected.' },
   GB068: { who: 'staff', message: 'This URL already exists as a different source. Check the source registry.' },
   GB069: { who: 'staff', message: 'Choose whether to accept or dismiss this lead.' },
+  GB080: { who: 'staff', message: 'Someone changed this draft. Copy your edits, reload the listing and review the latest version before continuing.' },
+  GB081: { who: 'staff', message: 'Complete the programme, listing and evidence together. Each quote needs a field and a source URL.' },
   GB070: { who: 'staff', message: 'Enter a source name between 3 and 160 characters.' },
 };
 

@@ -1,0 +1,170 @@
+/* Native selector keeps platform keyboard controls and the OS choice picker on phones. */
+.theme-picker { display:none }
+html[data-appearance] .theme-picker {
+  position:relative;display:flex;align-items:center;justify-content:center;
+  flex:none;width:50px;height:50px;background:var(--forest);color:var(--citron);border-radius:50%
+}
+.theme-picker svg { pointer-events:none;position:absolute }
+.theme-picker :is(.theme-system,.theme-light,.theme-dark) {display:none}
+html[data-appearance=system] .theme-system,
+html[data-appearance=light] .theme-light,
+html[data-appearance=dark] .theme-dark {display:block}
+.theme-picker:focus-within {outline:3px solid var(--color-brand);outline-offset:3px}
+#theme-choice {
+  position:relative;cursor:pointer;height:100%;min-height:44px;border-radius:inherit;
+  padding:0;border:none;opacity:0
+}
+@media(min-width:900px) {
+  html[data-appearance] .theme-picker {width:134px;height:60px;border-radius:30px}
+  .theme-picker svg {left:15px}
+  #theme-choice {
+    background-color:transparent;color:white;opacity:1;padding:0 28px 0 43px;font-size:.92rem;
+    background-position:right 14px center;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E")
+  }
+  #theme-choice:focus-visible {outline:none}
+}
+#theme-choice option {color:CanvasText;background:Canvas}
+@media(max-width:359px) {
+  html .journey .topbar .logo {padding-inline:10px;font-size:1.1rem;gap:6px}
+  html .journey .topbar .nav-mobile summary {padding-inline:10px;gap:6px}
+}
+.staff-return {display:flex;flex-wrap:wrap;gap:1.5rem;border-top:1px solid var(--color-border)}
+.staff-return a {display:flex;align-items:center;min-height:48px}
+
+/* Keep the artwork's inks and original category accents. Differentiate layers by
+   depth, using category tints on the large surfaces instead of lighting a full screen. */
+html[data-theme=dark] {
+  color-scheme:dark;
+  --ink:#f4f7ee;
+  --muted:#bfd2c5;
+  --color-text:var(--ink);
+  --color-text-muted:var(--muted);
+  --color-brand:var(--citron);
+  --color-canvas:#0b1916;
+  --color-surface:#172e28;
+  --color-panel:#223e36;
+  --color-border:#39594d;
+  --color-input-border:#88a69b;
+  --color-action:var(--citron);
+  --color-action-text:var(--forest);
+  --color-accent-text:var(--forest);
+  --color-danger:#ffc0ac;
+  --color-danger-bg:#532e2d;
+  --color-urgent:#ffe09b;
+  --color-urgent-bg:#513c20;
+  --color-ok:#dcffaa;
+  --color-ok-bg:#334c25;
+  --color-neutral-bg:#304d42;
+  --color-sponsored-bg:#382e28;
+  --field:#0e211c;
+  --tint-blue:#1b3942;
+  --tint-lilac:#363149;
+  --tint-gold:#403827;
+  --tint-green:#253d29;
+  background:var(--color-canvas)
+}
+html[data-theme=dark] .journey {
+  --canvas:var(--color-canvas);
+  --color-text:var(--ink);
+  color:var(--ink)
+}
+html[data-theme=dark] ::selection {background:var(--citron);color:var(--forest)}
+html[data-theme=dark] .journey :focus-visible {outline-color:var(--citron)}
+html[data-theme=dark] .journey .skip-link {color:var(--forest)}
+html[data-theme=dark] .journey :is(.topbar .logo,.topbar .nav-desktop,.nav-mobile summary,.theme-picker,.workspace-side,.prefs-top,.footer-panel,.spotlight,.service-end) {background-color:var(--color-panel)}
+html[data-theme=dark] .journey .nav-mobile[open] summary {background:var(--citron);color:var(--forest)}
+html[data-theme=dark] .journey .nav-mobile nav {background:var(--color-panel)}
+html[data-theme=dark] .journey .nav-mobile nav a {color:var(--forest)}
+html[data-theme=dark] .journey .btn:not(.secondary,.danger,.queues .btn) {color:var(--forest)}
+html[data-theme=dark] .journey .btn.secondary:not(.queues .btn) {color:var(--ink);border-color:var(--color-input-border)}
+html[data-theme=dark] .journey .btn.secondary:not(.queues .btn):hover {background-color:var(--color-panel)}
+html[data-theme=dark] .journey .btn.danger {background:var(--color-danger);color:var(--forest)}
+html[data-theme=dark] .journey .btn .btn-icon {background:var(--forest);color:var(--ink)}
+html[data-theme=dark] .journey .btn[disabled] {background:#365249;color:var(--muted);border-color:var(--color-border);opacity:1}
+html[data-theme=dark] .journey :is(.eyebrow,.sponsored-label,.kind,.paused,#eligible-count) {color:var(--forest)}
+html[data-theme=dark] .journey :is(.card h2,.detail-head h1,.award strong,.cutoff,.results-head h2,.track-link,.tools button,.prefs-layout,.opp h3 a,.deadline .meta) {color:var(--ink)}
+html[data-theme=dark] .journey :is(.service-head .lead,.service-lead,.hero p,.desk-heading p,.ticket p,.foot,.measure,.award,.sub,.opp .cost,.opp .summary,.opp-foot,.query label,.review-fields span) {color:var(--muted)}
+html[data-theme=dark] .journey :is(input:not([type=checkbox],[type=radio],[type=search]),textarea,select:not(#theme-choice,#queue-picker)) {
+  color:var(--ink);background-color:var(--field);border-color:var(--color-input-border)
+}
+html[data-theme=dark] .journey select:not(#theme-choice,#queue-picker) {
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E")
+}
+html[data-theme=dark] .journey input:is([type=checkbox],[type=radio]) {accent-color:var(--citron)}
+html[data-theme=dark] .journey :is(.search-row,.form-paper,.opp,.fit-card,.report,.evidence,.empty,.filter-panel,.decision:has(.actions),.actions,.letter,.ticket,.saved-state,.saved-list li,.saved-filters button,#desk-load,#desk-error,#no-results,#tracker-note,#prefs-form,.prefs-preview,.cal-paper,#cal-undated,.notification-grid section,#queue .card,#queue>p:only-child,#editor,#summary-card article,.review-fields button,.document table) {
+  background-color:var(--color-surface);border-color:var(--color-border)
+}
+html[data-theme=dark] .journey :is(.search-row:focus-within,.chip:focus-within span,.opp:focus-within) {outline-color:var(--citron)}
+html[data-theme=dark] .journey :is(.search-row,.saved-filters button,.fields a) {border-color:var(--color-input-border)}
+html[data-theme=dark] .journey :is(.opp .deadline,.award,.auth-options p) {border-color:var(--color-border)}
+html[data-theme=dark] .journey :is(.filter-panel,.tools div,.prefs-top,.badge.neutral,.badge.outline,.badge.unsure,.form-paper .form-msg,.other-updates dd,.document nav,.document th,.document blockquote,.gb-form .muted,.quotes li,#editor fieldset,#cal-source,#reminder-label) {background-color:var(--color-panel)}
+html[data-theme=dark] .journey :is(.fields a:hover,.fields a:focus-visible,.workspace-links a[aria-current],.workspace-links a:hover,.tools button[aria-pressed=true],.prefs-types label:has(:checked)) {background:var(--citron);color:var(--forest)}
+html[data-theme=dark] .journey :is(.saved-filters button,.workspace-links a) {color:var(--ink)}
+html[data-theme=dark] .journey .saved-filters button[aria-pressed=false]:hover {background:var(--color-panel)}
+html[data-theme=dark] #saved-tools .saved-filters button[aria-pressed=true] {background:var(--citron);color:var(--forest)}
+html[data-theme=dark] #saved-tools .saved-filters button[aria-pressed=true] span {color:white;background:var(--forest)}
+html[data-theme=dark] .journey .art-sun,
+html[data-theme=dark] .journey .stamp {filter:drop-shadow(0 1px 0 #f4f7ee85)}
+html[data-theme=dark] .journey .opp .badge.outline {color:var(--ink)}
+html[data-theme=dark] .journey .opp.sponsored {background:var(--color-sponsored-bg);border-color:var(--clay)}
+html[data-theme=dark] .journey .opp .btn-icon {border-color:var(--color-border)}
+html[data-theme=dark] .journey .opp:is(:hover,:focus-within) .btn-icon {color:var(--forest)}
+html[data-theme=dark] .journey .opp:is(:hover,:focus-within) {border-color:var(--accent)}
+html[data-theme=dark] #filters .chip span {background:var(--color-surface);border-color:var(--color-input-border)}
+html[data-theme=dark] #filters .chip small {color:inherit;opacity:1}
+html[data-theme=dark] #filters .chip input:checked+span {background:var(--accent);color:var(--forest)}
+html[data-theme=dark] #filters .chip:first-of-type input:checked+span {background:var(--citron);color:var(--forest)}
+html[data-theme=dark] #filters .chip:first-of-type input:checked+span small {color:inherit}
+html[data-theme=dark] #filters .chip input:focus-visible+span {outline-color:var(--citron)}
+html[data-theme=dark] .journey .detail-head {background:color-mix(in srgb,var(--accent) 16%,var(--color-surface))}
+html[data-theme=dark] .journey .detail-head .badge.ok {background:var(--accent);color:var(--forest)}
+html[data-theme=dark] .journey .detail-head .badge:not(.ok,.danger,[data-tone=urgent]) {background:var(--field);color:var(--ink)}
+html[data-theme=dark] .journey .detail-head .actions a .btn-icon {background:var(--forest)}
+html[data-theme=dark] .journey .fit-card {background:var(--tint-green)}
+html[data-theme=dark] .journey .closed-banner {background:var(--color-danger-bg)}
+html[data-theme=dark] .journey .service-split .poster {background:color-mix(in srgb,var(--tint,var(--citron)) 16%,var(--color-surface))}
+html[data-theme=dark] .journey .poster p {color:var(--ink)}
+html[data-theme=dark] .journey :is(.letter span,.offers span,legend span),
+html[data-theme=dark] .journey .steps summary::before {color:var(--forest)}
+html[data-theme=dark] .journey :is(.digest,.steps li:nth-child(3),.offers li,.notification-grid .digest-choice) {background:var(--tint-lilac)}
+html[data-theme=dark] .journey :is(.nf,.steps li:nth-child(5),.offers li:first-child,.checklist,#gate) {background:var(--tint-gold)}
+html[data-theme=dark] .journey :is(.steps li:first-child,.offers li:last-child,.notification-grid .email-settings,.review,.workspace-heading,.cal-agenda,#reminders) {background:var(--tint-blue)}
+html[data-theme=dark] .journey :is(.cal,.steps li:nth-child(2),.event-intro,#summary-card,.form-paper [data-complete] .form-msg) {background:var(--tint-green)}
+html[data-theme=dark] .journey .steps li:nth-child(4) {background:var(--color-sponsored-bg)}
+html[data-theme=dark] .journey :is(#reminders .form-msg,.cal #calout,#prefs-message:not(:empty)) {color:var(--ink)}
+html[data-theme=dark] .journey :is(.danger-zone summary,#editor .review-fields [data-attention] strong) {color:var(--color-danger)}
+html[data-theme=dark] .journey .lane {background:color-mix(in srgb,var(--paper) 20%,var(--color-canvas))}
+html[data-theme=dark] .journey .lane [data-size] {background:var(--paper);color:var(--forest)}
+html[data-theme=dark] .journey .hint {border-color:var(--color-input-border)}
+html[data-theme=dark] .journey .prefs-tiles label {background:color-mix(in srgb,var(--accent) 18%,var(--color-surface))}
+html[data-theme=dark] .journey #prefs-form label:has(:checked) {border-color:var(--citron);box-shadow:inset 0 0 0 1px var(--citron)}
+html[data-theme=dark] .journey #prefs-form input[type=checkbox] {accent-color:var(--citron)}
+html[data-theme=dark] .journey #deadline-calendar {--line:var(--color-border)}
+html[data-theme=dark] .journey #deadline-calendar button:not(.btn,.link-btn) {color:var(--ink)}
+html[data-theme=dark] .journey #deadline-calendar table button.due {background:var(--tint-green);color:var(--citron)}
+html[data-theme=dark] .journey #deadline-calendar table [aria-current=date] {box-shadow:inset 0 0 0 2px var(--ink)}
+html[data-theme=dark] .journey #deadline-calendar :is(table [aria-selected=true] button,#cal-source button[aria-pressed=true],.cal-move button:hover,#cal-source button:hover,table button:hover) {background:var(--citron);color:var(--forest)}
+html[data-theme=dark] .journey .notification-grid #reminder-toggle {border-color:var(--color-input-border);background:var(--field)}
+html[data-theme=dark] .journey #reminder-toggle::before {background:var(--ink)}
+html[data-theme=dark] .journey #reminder-toggle:checked {background:var(--citron)}
+html[data-theme=dark] .journey #reminder-toggle:checked::before {background:var(--forest)}
+html .journey #queue-picker {appearance:auto;color-scheme:light}
+html[data-theme=dark] .journey #editor input:is([type=date],[type=datetime-local]) {background:var(--field);color:var(--ink)}
+html[data-theme=dark] .journey #editor legend {color:var(--forest)}
+html[data-theme=dark] .journey #editor .review-fields button:hover {background:var(--color-panel)}
+html[data-theme=dark] .journey #editor .checklist input {accent-color:var(--citron)}
+html[data-theme=dark] .journey #check-progress::-webkit-progress-value {background:var(--citron)}
+html[data-theme=dark] .journey #check-progress::-webkit-progress-bar {background:var(--field)}
+
+/* Explicit shapes survive Windows high contrast and the loss of fill colours. */
+@media (forced-colors:active) {
+  .journey :is(.theme-picker,.btn,.ticket,.workspace-links a,.chip span,.lane,.opp,.search-row,.cal-paper,.filter-panel) {outline:1px solid CanvasText}
+  .journey :is([aria-current=page],[aria-pressed=true],[aria-selected=true] button,.chip input:checked+span) {text-decoration:underline double;text-underline-offset:.24em}
+  .journey :is([aria-current=page],[aria-pressed=true],[aria-selected=true] button,.chip input:checked+span) {outline:2px solid Highlight;outline-offset:-3px}
+  .journey :focus-visible,.journey .theme-picker:focus-within {outline:3px dashed Highlight!important;outline-offset:2px!important}
+  .journey select:not(#theme-choice,#queue-picker) {appearance:auto;background-image:none!important}
+  /* Hiding via text colour alone exposes the placeholder beneath the floating label. */
+  .journey .query input:not(:focus)::placeholder {opacity:0}
+  .journey #reminder-toggle::before {display:none}
+}

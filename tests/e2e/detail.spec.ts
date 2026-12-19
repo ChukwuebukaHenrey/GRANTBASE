@@ -99,7 +99,7 @@ test.describe('S3 open listing', () => {
   });
 
   test('Save while signed out goes to /account?next=/p/{slug}&save={id}', async ({ page }) => {
-    await page.getByRole('link', { name: 'Save and remind me' }).click();
+    await page.getByRole('link', { name: 'Save', exact: true }).click();
     await page.waitForURL(/\/account\?/);
     const u = new URL(page.url());
     expect(u.pathname).toBe('/account');
@@ -167,8 +167,8 @@ test.describe('S3 closed listing', () => {
     await expect(page.locator('.detail-head .badges')).toContainText('Closed');
     await expect(headBadge(page)).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Apply on the official site/ })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: /Save and remind me/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Save and remind me/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /^Save$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Save$/ })).toHaveCount(0);
     expect(norm(await deadlineDd(page).innerText())).toContain(wat(d.deadline_at));
   });
 });
@@ -244,37 +244,39 @@ test.describe('S3 report a problem', () => {
 
 test.describe('S3 islands: check my fit', () => {
   const d = doc('fixture-open-scholarship');
-  test('no profile: prompt copy and profile link', async ({ page }) => {
+  test('unverified requirements do not ask students for a profile', async ({ page }) => {
     await page.goto(`/p/${d.programme_slug}`);
     await openFit(page);
-    const box = page.locator('[data-fit]');
-    await expect(box).toContainText('Add your level, course and state on your profile to check your fit. It stays on this device.');
-    await expect(box.getByRole('link', { name: 'profile' })).toHaveAttribute('href', '/account#profile');
+    const box = page.locator('#fit');
+    await expect(box).toContainText('Organiser requirements');
+    await expect(box.locator('a[href="/account#profile"]')).toHaveCount(0);
+    await expect(box.getByRole('link', { name: 'Check the official page' })).toHaveAttribute('href', d.official_url);
   });
 
-  test('with a stored profile a verdict badge appears and never promises eligibility', async ({ page }) => {
+  test('an unverified rule never generates a verdict even with a profile', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('gb.profile', JSON.stringify({ level: '200L', state_of_origin: 'LA', citizenship: ['NG'] })));
     await page.goto(`/p/${d.programme_slug}`);
     await openFit(page);
-    const txt = norm(await page.locator('[data-fit]').innerText());
-    expect(txt).toMatch(/You meet the listed criteria|Nothing rules you out|Check the official page|Doesn't match your profile/);
+    const txt = norm(await page.locator('#fit').innerText());
+    await expect(page.locator('[data-fit]')).toHaveCount(0);
+    expect(txt).toContain('Check the official page');
     expect(txt).not.toMatch(/you are eligible|you will (be accepted|win|get)|guarantee/i);
     expect(txt).toMatch(/official page|organiser/i);
   });
 
   test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
-    test('static content is complete; Save and Check my fit degrade to a link', async ({ page }) => {
+    test('static content is complete with Save and organiser requirements', async ({ page }) => {
       await page.goto(`/p/${d.programme_slug}`);
       await expect(page.locator('h1')).toHaveText(d.programme_name);
       await expect(page.getByRole('link', { name: 'Apply on the official site' })).toHaveAttribute('href', `/go/${d.cycle_id}?s=web`);
       await expect(page.locator('footer')).toContainText('Grantbase never charges you');
-      // QA-11: Save is a real link to sign-in and the fit panel explains itself
-      const save = page.getByText('Save and remind me');
+      // QA-11: Save is a real link to sign-in and requirements are available without JavaScript
+      const save = page.locator('[data-save]');
       expect(await save.evaluate((e) => e.tagName)).toBe('A');
       await expect(save).toHaveAttribute('href', `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`);
       await openFit(page);
-      await expect(page.locator('[data-fit]')).toHaveText('Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.');
+      await expect(page.locator('#fit a')).toHaveAttribute('href', d.official_url);
     });
   });
 });

@@ -69,12 +69,13 @@ export function renderTemplate(t: Templates, name: string, vars: Record<string, 
 }
 
 // ---------------------------------------------------------------- provider adapter: Brevo transactional API
-// Verify request shape against Brevo's current API reference before go-live (docs/07-notifications.md).
+// Brevo rejects an empty headers object. Keep populated headers for digests and sandbox checks.
 export function brevoSender(apiKey: string, from: { email: string; name: string }, fetcher: typeof fetch = fetch) {
   return async (to: string, msg: Rendered): Promise<SendResult> => {
     const res = await fetcher('https://api.brevo.com/v3/smtp/email', {
       method: 'POST', headers: { 'api-key': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ sender: from, to: [{ email: to }], subject: msg.subject, htmlContent: msg.html, textContent: msg.text, headers: msg.headers }),
+      body: JSON.stringify({ sender: from, to: [{ email: to }], subject: msg.subject, htmlContent: msg.html, textContent: msg.text,
+        headers: Object.keys(msg.headers).length ? msg.headers : undefined }),
     });
     return res.ok ? { ok: true } : { ok: false, error: `brevo ${res.status}` };
   };

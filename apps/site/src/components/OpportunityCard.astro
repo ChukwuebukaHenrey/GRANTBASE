@@ -4,19 +4,18 @@
 import Artwork from './Artwork.astro';
 import Arrow from './Arrow.astro';
 import { freeToApply, countdownLabel, countdownTone, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
-import { deadlineText, levelsText, statesText, fundingText, shortDate, disciplineLabel, levelLabel, stateLabel } from '../../../../packages/catalogue/src/display.ts';
+import { deadlineText, levelsText, statesText, fundingText, shortDate } from '../../../../packages/catalogue/src/display.ts';
 import { TYPE_LABEL, type PublicDoc } from '../lib/data';
-interface Props { doc: PublicDoc; now: string; sponsored?: boolean; heading?: 'h2' | 'h3' }
-const { doc, now, sponsored = false, heading = 'h3' } = Astro.props;
+import { directoryRow, searchable } from '../lib/directory';
+interface Props { skeleton?: boolean; doc: PublicDoc; now: string; sponsored?: boolean; heading?: 'h2' | 'h3' }
+const { doc, now, skeleton = false, sponsored = false, heading = 'h3' } = Astro.props;
 const H = heading;
 const funding = fundingText(doc.funding_level);
 const states = statesText(doc.eligible_states);
-const levels = doc.levels.length ? levelsText(doc.levels) : null;
+const levels = doc.levels.length ? levelsText(doc.levels) : 'Level not stated';
 const context = [levels, states].filter(Boolean).join(' · ');
 // Text the Discover search matches against (all words must appear); Pagefind adds full-page matches when available.
-const search = [doc.programme_name, doc.org_name, doc.summary, doc.label, doc.benefit, funding, TYPE_LABEL[doc.type], doc.type,
-  ...doc.disciplines.map(disciplineLabel), ...doc.levels.map(levelLabel), ...doc.eligible_states.map(stateLabel)]
-  .filter(Boolean).join(' ').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const search = searchable(directoryRow(doc));
 ---
 <article class:list={['card', 'opp', { sponsored }]} data-cycle={doc.cycle_id} data-type={doc.type} data-funding={doc.funding_level ?? ""} data-disciplines={doc.disciplines.join(' ')}
   data-levels={doc.levels.join(' ')} data-states={doc.eligible_states.join(' ')} data-deadline={listingBoundary(doc) ?? ''} data-fee={String(freeToApply(doc) !== true)}
@@ -24,19 +23,19 @@ const search = [doc.programme_name, doc.org_name, doc.summary, doc.label, doc.be
   {sponsored && <p class="sponsored-label">Sponsored</p>}
   <div class="result-mark"><Artwork kind={doc.type} /></div>
   <p class="badges"><span class="badge type">{TYPE_LABEL[doc.type] ?? doc.type}</span>
-    {doc.fee_required && <span class="badge danger">Application fee</span>}
-    {freeToApply(doc) === true && <span class="cost">Free to apply</span>}
-    {funding && <span class="badge outline">{funding}</span>}
+    {(skeleton || doc.fee_required) && <span class="badge danger">Application fee</span>}
+    {(skeleton || freeToApply(doc) === true) && <span class="cost">Free to apply</span>}
+    {(skeleton || funding) && <span class="badge outline">{funding}</span>}
     <Arrow /></p>
   <H><a href={`/p/${doc.programme_slug}`}>{doc.programme_name}</a></H>
-  {doc.org_name && <p class="meta">{doc.org_name}</p>}
-  {doc.benefit && <p class="award">{doc.benefit}</p>}
+  {(skeleton || doc.org_name) && <p class="meta organisation">{doc.org_name}</p>}
+  {(skeleton || doc.benefit) && <p class="award">{doc.benefit}</p>}
   <p class="summary">{doc.summary}</p>
-  {context && <p class="meta">{context}</p>}
+  {context && <p class="meta context">{context}</p>}
   <p class="badges deadline">
-    {listingBoundary(doc) && <span class="meta">Deadline {deadlineText(doc)}</span>}
-    {doc.open_when_checked && <span class="meta">Open when checked</span>}
+    {(skeleton || listingBoundary(doc)) && <span class="meta">Deadline {deadlineText(doc)}</span>}
+    {!skeleton && doc.open_when_checked && <span class="meta">Open when checked</span>}
     <span class="badge" data-tone={countdownTone(listingBoundary(doc), now)} data-countdown={listingBoundary(doc) ?? ''} data-rolling={String(doc.rolling)} data-review-expires={reviewExpiry(doc)}>{doc.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(doc), now, doc.rolling)}</span>
   </p>
-  <p class="opp-foot"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg>{doc.last_checked_at ? `Checked ${shortDate(doc.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</p>
+  <p class="opp-foot"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg><span>{doc.last_checked_at ? `Checked ${shortDate(doc.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</span></p>
 </article>

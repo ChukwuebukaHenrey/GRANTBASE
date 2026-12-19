@@ -1,0 +1,94 @@
+# Staging handoff
+
+## Scheduler and dispatcher (18 Dec 2026)
+
+Project `gucafmihsysrqftdeico` has the application tracker migration 0015. It uses seven jobs in [db/cron.sql](../db/cron.sql). The Pages project `grantbase-staging` builds branch `feat/automated-source-collection`. GitHub's `site_build` event targets production. Keep it out of staging.
+
+### Recreate or redeploy
+
+1. In the staging SQL editor, enable `pg_cron` and `pg_net` with `create extension if not exists pg_cron;` and `create extension if not exists pg_net with schema extensions;`. Apply [staging-dispatch.sql](../db/staging-dispatch.sql) as postgres on this project only.
+2. Run `bash scripts/bundle-dispatcher.sh`, then `deno run --allow-env --node-modules-dir=manual tests/dispatcher-smoke.ts` after installing dependencies. Deploy with `supabase functions deploy dispatcher --project-ref gucafmihsysrqftdeico --no-verify-jwt`. The function authenticates each request itself. Staging consumes a SHA-256 digest through a service-only RPC. The random bearer is usable once for 60 seconds. This avoids a persistent secret in the pg_net queue.
+3. Apply [db/cron.sql](../db/cron.sql). Check that the dispatch command is `select app.enqueue_staging_dispatch()`. To pause it, run `select cron.alter_job(jobid, active := false) from cron.job where jobname='dispatch';`. Use true to resume.
+4. In Cloudflare Pages → grantbase-staging → Settings → Builds → Deploy hooks, create a hook for `feat/automated-source-collection`. Save the full URL in Supabase Edge Function secrets as `STAGING_PAGES_HOOK`. Treat the URL as a credential. After a test publish, check the build row, Cloudflare deployment status and /catalogue-meta.json. An accepted hook alone does not prove deployment.
+5. For email, configure a verified Brevo sender, `BREVO_API_KEY`, `MAIL_FROM` and a shared `UNSUBSCRIBE_SECRET` matching the staging Worker. Review pending recipients before setting `STAGING_ENABLE_EMAIL=true`. Unconfigured channels leave their work pending.
+
+### Verify in the SQL editor
+
+```sql
+select j.jobname, j.active, j.schedule, r.status, r.end_time
+from cron.job j left join lateral (
+  select status, end_time from cron.job_run_details
+  where jobid = j.jobid order by start_time desc limit 1
+) r on true order by j.jobname;
+
+-- An HTTP request runs after commit. Read its response in a separate query.
+select app.enqueue_staging_dispatch();
+-- Replace 123 with the returned request ID.
+select status_code, error_msg, content from net._http_response where id = 123;
+select channel, status, count(*) from public.outbox group by 1,2;
+```
+
+HTTP 200 confirms authenticated invocation. Check `buildsEnabled` and `emailEnabled` independently. A paused response means neither channel will claim rows. Never log the queue headers.
+
+### Staging email prerequisites
+
+The scheduled dispatcher and Worker are separate. Before enabling email, configure the Worker service key, IP hash, Turnstile, unsubscribe and email webhook secrets from `.env.example`. Pages forwards form posts, confirmation, unsubscribe and calendar requests to `grantbase-edge-staging` through the `STAGING_EDGE` binding. Unconfigured routes return 503. Keep public forms and recurring private calendar links paused until verified.
+
+1. Under **Workers & Pages → grantbase-edge-staging → Settings → Variables and Secrets**, store `SUPABASE_SERVICE_KEY` from the staging Supabase project as a Worker secret. Keep it out of Pages and browser code. Set `IP_HASH_SECRET` on the Worker. Use the same `UNSUBSCRIBE_SECRET` on the Worker and dispatcher. Set `EMAIL_WEBHOOK_SECRET` on the Worker and verify the provider callback before enabling sends.
+2. Bind `RATE_LIMITER` on the staging Worker. Set up Turnstile for `grantbase-staging.pages.dev`, store `TURNSTILE_SECRET` on the Worker and verify the form action and hostname. Set `PUBLIC_TURNSTILE_SITE_KEY` on grantbase-staging Pages only when ready to accept submissions. Rebuild and test the staging forms with controlled inputs.
+3. Check calendar links using a test member. Verify that a rotated link stops working before setting `PUBLIC_STAGING_CALENDAR_ENABLED=true` on Pages. Single-event calendar downloads work independently.
+4. Test confirmation, unsubscribe, reminder consent and suppression with a controlled inbox. Review pending recipients before enabling regular delivery.
+
+### Recovery drill
+
+On an isolated local Postgres instance run `npm run test:db` followed by `bash scripts/test-restore.sh`. The first command recreates the fixture database. The second streams its dump to a temporary database and compares cycle and public catalogue hashes plus publication, member, outbox and job counts. CI repeats the drill. A real hosted backup restore still needs a separate recovery environment.
+
+## Source collection (2 Dec 2026)
+
+### Verified on staging
+
+- At 19:18 UTC, a Cloudflare scheduled invocation signed into Supabase as the dedicated non-staff collector, polled the [Grantbase-owned RSS fixture](../tests/fixtures/staging-source-feed.xml), and recorded one fictional lead. The feed reported `ok`.
+- The collector account could not read the lead. A temporary staging admin acting through the same functions as the editor console could read and dismiss it. The fixture was paused, its allowlist binding was removed, and the temporary admin account was removed. No listing draft was created.
+- The live Worker `grantbase-edge-staging` is back on the `*/15 * * * *` schedule. It has `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SOURCE_COLLECTOR_EMAIL`, and `SOURCE_COLLECTOR_PASSWORD` in Cloudflare secrets. The key binding uses the staging Supabase publishable key. The collector password was generated for the Worker and rotated directly on the existing staging Auth record.
+- The Worker compatibility flag `fetch_redirect_error` is set on staging and in Wrangler config on `main` and the feature branch. The flag lets the collector reject redirects on its Auth and feed requests. The legacy Supabase key was rejected with a 401, while the publishable key authenticated the collector and its database calls.
+- Staging Pages is at https://grantbase-staging.pages.dev. The staging Supabase project is `gucafmihsysrqftdeico`, with migrations through `0010_source_collection.sql`.
+
+### Enable the first publisher feed
+
+1. Confirm the existing `admin` is the owner’s verified staging account in `public.staff` as described in [Accounts and sign-in](04-auth.md). Keep the collector outside `public.staff`. Test delivery of a staging Auth email separately if the owner has trouble signing in.
+2. Document publisher permission and have the owner approve a feed in the editor console. Opportunity Desk and Opportunities For Africans remain candidates. Grantbase does not control `grantbase.ng`. Use a Grantbase-controlled contact URL if including one in the collector User-Agent for publisher feeds.
+3. Set `SOURCE_FEED_URLS` on `grantbase-edge-staging` to the exact approved HTTPS feed URL. The collector exits before signing in when the allowlist is empty.
+4. Observe a scheduled check in **Source feeds** and inspect its private **Collected leads**. Staff verify each real lead against the organiser before publishing. See the [source collection runbook](13-sources.md#scheduled-feed-collection).
+
+## Testing the staging deploy hook
+
+With an empty staging queue, run the following in the Grantbase SQL editor. It requests a fresh catalogue build without changing a listing. The dispatcher processes all eligible queued work, so check pending rows before running it.
+
+```sql
+select app.enqueue_build('staging-hook-test');
+select app.enqueue_staging_dispatch();
+```
+
+Use the returned request ID in the response query above. Expect HTTP 200, `buildsEnabled=true`, one build and zero failures. Check Cloudflare Pages for a new successful deployment of the staging branch before recording a pass.
+
+## Brevo checks
+
+- For sign-in codes, use the SMTP login and SMTP key from Brevo → SMTP & API → SMTP in Supabase Auth → SMTP settings. Use `smtp-relay.brevo.com`, port 587, STARTTLS and an active sender. Install the [email code template](../emails/supabase-magic-link.html) for both confirmation and magic links. Disable email link tracking for sign-in links.
+- For reminders and digests use a separate API key. To validate the request format, run `npm run brevo:check` with `BREVO_API_KEY` and `MAIL_FROM` supplied by a local secret manager. The check uses [Brevo sandbox mode](https://developers.brevo.com/docs/using-sandbox-mode) with a synthetic recipient. It never reads the outbox or requests delivery. Supabase secrets are separate from local environment variables.
+
+## Staging application links and catalogue checks (18 Dec 2026)
+
+The Pages host has no custom Worker route. Its [staging handler](../functions/go/%5Bcycle%5D.ts) serves GET and HEAD requests under `/go/` on `grantbase-staging.pages.dev` only. Apply [staging-go.sql](../db/staging-go.sql) after staging dispatch. Pages uses the same public Supabase URL and publishable key as the site. No service key is needed.
+
+- The resolver allows only an unexpired, published, low-risk listing on its verified organisation domain, with no blocklist entry. An unknown ID or a refused destination returns 410. A 503 means the status could not be checked. Inspect the `X-Grantbase-Link` response header. Never follow redirects from the Supabase RPC itself.
+- This route has no click accounting, elevated-risk interstitials or third-party application redirects. Keep production on the Worker. When moving staging to a Worker route, retire the Pages handler and its dedicated SQL functions together.
+- For an unconfirmed cost, leave the fee checkbox clear and record a short caveat in the fee note. The listing shows the note, omits the free claim from structured data and stays out of the no-fee filter.
+- Check the live catalogue count, Discover links, version, name, date in WAT, organiser URL and fee against the approved snapshots. Follow each Apply link to the organiser before marking the versions live.
+
+## First publisher requests
+
+[Opportunity Desk](https://opportunitydesk.org/contact/) lists `info@opportunitydesk.org`. [Opportunities For Africans](https://www.opportunitiesforafricans.com/contact-us/) lists `opportunitiesforafricans@gmail.com`. The old info address bounced. Both organisations have already been contacted. Gmail Sent shows two copies to the replacement address. Check for replies before any follow-up. See the [source acquisition plan](research/ACQUISITION.md). Keep the reply and any limits on retention, attribution, commercial use or polling frequency. The current collector keeps titles, links, item IDs and discovery dates for editorial review. It checks each approved feed daily by default and does not retrieve article bodies.
+
+> May Grantbase check your RSS or Atom feed once daily and store each item's title, link, ID and discovery date for private editorial review? We verify opportunities with organisers and write our own public listings. Please confirm permission in writing, the exact feed URL and any attribution, retention or usage conditions.
+
+Until permission is documented, leave these feeds disabled. Once the terms are compatible, record written permission in **Source feeds** and set the identical URL in the staging Worker's `SOURCE_FEED_URLS`. Check the first run before approving any lead.

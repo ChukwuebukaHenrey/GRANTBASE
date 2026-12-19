@@ -1,5 +1,5 @@
 // S2 Discover (docs/05-screens.md, ADR-40). Filter oracle below is written from the spec, independent of packages/catalogue.
-import { test, expect, OPEN, OPEN_BY_DEADLINE, watDays, known, doc } from './lib/base.ts';
+import { test, expect, SPONSORED_URL, OPEN, OPEN_BY_DEADLINE, watDays, known, doc } from './lib/base.ts';
 
 type Q = { type?: string; discipline?: string; level?: string; closing?: 'week' | 'month'; nofee?: boolean };
 const GENERIC = 'general';
@@ -48,6 +48,19 @@ test.describe('S2 discover', () => {
     expect(['polite', 'status', 'assertive', 'alert']).toContain(live);
     expect((await shown(page)).length).toBe(OPEN.length);
     await expect(page.locator('#results')).not.toContainText('Closed Research Grant');
+  });
+
+  test('suggestions filter locally and an out-of-range page returns to matching results', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('gb.discovery', JSON.stringify({ types: ['scholarship'] })));
+    await page.goto('/discover?suggested=1&page=99');
+    const expected = oracle({ type: 'scholarship' });
+    await expect(page.locator('#count')).toHaveText(`${expected.length} open`);
+    expect(await shown(page)).toEqual(expected);
+    await expect(page).toHaveURL(/\/discover\?suggested=1$/);
+    await page.getByRole('button', { name: 'Remove My suggestions' }).click();
+    await expect(page).toHaveURL(/\/discover$/);
+    expect(await shown(page)).toEqual(oracle({}));
+    await expect(page.locator('input[name=q]')).toBeFocused();
   });
 
   test('sort: deadline soonest first, rolling and undated last', async ({ page }) => {
@@ -280,8 +293,44 @@ test.describe('S2 desktop layout', () => {
   });
 });
 
+test('large directory loads the index on demand and restores the page and focused result', async ({ page }) => {
+  let requests = 0;
+  page.on('request', r => { if (r.url().endsWith('/discover-catalogue.json')) requests++; });
+  await page.goto(SPONSORED_URL + '/discover');
+  await expect(page.locator('#results article')).toHaveCount(24);
+  expect(requests).toBe(0);
+  await chip(page, 'training').click();
+  const total = oracle({ type: 'training' }).length + 25;
+  await expect(page.locator('#count')).toHaveText(`${total} open`);
+  expect(requests).toBe(1);
+  await page.locator('#next-page').click();
+  await expect(page).toHaveURL(/discover\?type=training&page=2$/);
+  await expect(page.locator('#results article')).toHaveCount(total - 24);
+  await expect(page.locator('#results-h')).toBeFocused();
+  const result = page.locator('#results h3 a').first();
+  const title = await result.innerText();
+  await result.click();
+  await page.locator('.crumbs a').first().click();
+  await expect(page.locator('#page-number')).toHaveText('Page 2 of 2');
+  await expect(result).toHaveText(title);
+  await expect(result).toBeFocused();
+  await page.locator('#previous-page').click();
+  await expect(page.locator('#results article')).toHaveCount(24);
+  await page.goBack();
+  await expect(result).toHaveText(title);
+});
+
 test.describe('S2 without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
+  test('large directory has working static pagination', async ({ page }) => {
+    await page.goto(SPONSORED_URL + '/discover');
+    await page.locator('#next-page').click();
+    await expect(page).toHaveURL(/\/discover\/2$/);
+    await expect(page.locator('#results article')).toHaveCount(OPEN.length + 25 - 24);
+    await page.locator('#previous-page').click();
+    await expect(page.locator('#results article')).toHaveCount(24);
+  });
+
   test('all cards shown, Filters button not shown, filters inert, empty message hidden', async ({ page }) => {
     await page.goto('/discover');
     await expect(page.locator('#results article')).toHaveCount(OPEN.length);

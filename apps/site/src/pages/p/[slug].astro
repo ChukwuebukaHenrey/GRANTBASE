@@ -17,11 +17,14 @@ const quoted = new Set(evidence.map((e) => e.field.split('.')[0]));
 const pageUrl = new URL(`/p/${d.programme_slug}`, Astro.site).href;
 const jsonLd = listingJsonLd(d, pageUrl);
 const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
+const canAssess = !!d.eligibility?.verified && !!d.eligibility.rule && !d.eligibility.source_conflict;
+const criteria = evidence.filter(e => e.field.split('.')[0] === 'eligibility' && e.quote.trim());
 const notice = d.status !== 'published' ? closedNotice(d) : null;
 const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
 const reportPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
 const destination = host(d.apply_url ?? d.official_url);
+const remindersPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && import.meta.env.PUBLIC_STAGING_REMINDERS_ENABLED !== 'true';
 const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
 const statusBadge = closed
   ? (d.status === 'published' && d.open_when_checked ? 'Registration needs rechecking' : 'Closed')
@@ -49,17 +52,17 @@ const statusBadge = closed
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
       {!closed && listingBoundary(d) && <p class="mobile-date">Deadline · {deadlineText(d)}</p>}
       <p class="summary">{d.summary}</p>
-      <a class="jump" href="#fit">Check my fit <span aria-hidden="true">↓</span></a>
+      <a class="jump" href="#fit">{canAssess ? 'Check my fit' : 'See requirements'} <span aria-hidden="true">↓</span></a>
       </div>
       <div class="decision">
       {!closed && d.benefit && <p class="award"><strong>{funding || 'What you get'}</strong>{d.benefit}</p>}
       {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
-          <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow">Apply<span class="wide"> on the official site</span> <Arrow /></a>
-          <a class="btn secondary" href={saveHref} aria-label={d.deadline_at ? 'Save and remind me' : 'Save'} data-save={d.cycle_id} data-reminders={String(!!d.deadline_at)}>
+          <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow"><span>Apply on the official site</span> <Arrow /></a>
+          <a class="btn secondary" href={saveHref} aria-label="Save" data-save={d.cycle_id} data-paused={String(remindersPaused)}>
             <svg width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 3q0-1.5 2-1.5h10q2 0 2 1.5v16l-7-5-7 5Z"/></svg>
-            Save{d.deadline_at && <span class="wide"> and remind me</span>}
+            Save
           </a>
         </div>
       )}
@@ -86,13 +89,24 @@ const statusBadge = closed
       </section>
 
       <section class="card fit-card" aria-labelledby="fit-h" data-pagefind-ignore>
-        <h2 id="fit-h">Is this a fit for you?</h2>
-        <p class="muted">Requirements are checked on your device against what the organiser lists, independently of ranking and sponsorship.</p>
+        <h2 id="fit-h">{canAssess ? 'Is this a fit for you?' : 'Who can apply?'}</h2>
+        {canAssess && <p class="muted">Your device checks the listed requirements. Sponsorship never affects your result.</p>}
         <details id="fit" open>
-          <summary>Check my fit</summary>
-          <div data-fit={d.cycle_id}>
-            <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>
-          </div>
+          <summary>{canAssess ? 'Check my fit' : 'Organiser requirements'}</summary>
+          {canAssess ? (
+            <div data-fit={d.cycle_id}>
+              <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>
+            </div>
+          ) : (
+            <div class="requirements">
+              {d.eligibility?.source_conflict && <p>Sources disagree. Confirm the requirements with the organiser before applying.</p>}
+              {criteria.length ? <>
+                <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
+                <p>These excerpts may omit requirements. Check the full list before applying.</p>
+              </> : <p>We haven’t confirmed the full requirements. Check them with the organiser before applying.</p>}
+              <a href={d.official_url} rel="nofollow noopener">Check the official page <span aria-hidden="true">↗</span></a>
+            </div>
+          )}
         </details>
       </section>
     </div>
@@ -127,15 +141,21 @@ const statusBadge = closed
     // Keep the same search and filters on a trip back to the directory.
     if (document.referrer) {
       const source = new URL(document.referrer);
-      if (source.origin === location.origin && source.pathname === '/saved') {
+      const workspace = new Map([
+        ['/saved', 'Saved'], ['/calendar', 'Calendar'], ['/tracker', 'Applications'], ['/preferences', 'Preferences'],
+      ]);
+      const name = workspace.get(source.pathname);
+      if (source.origin === location.origin && name) {
         const back = document.querySelector<HTMLAnchorElement>('.crumbs a')!;
-        back.href = '/saved'; back.textContent = 'Saved';
+        back.href = source.pathname;
+        back.textContent = name;
       }
       if (source.origin === location.origin && source.pathname === '/discover' && source.search) {
         document.querySelector<HTMLAnchorElement>('.crumbs a')!.href = '/discover' + source.search;
       }
     }
     // Save: a plain link to sign-in without JavaScript; with it, saves directly when a session exists (RLS: own rows only).
+    import { takeSave } from '../../lib/save-intent';
     const save = document.querySelector<HTMLAnchorElement>('[data-save]');
     function saved(a: HTMLAnchorElement) {
       a.classList.add('is-saved');
@@ -143,21 +163,31 @@ const statusBadge = closed
       a.href = '/saved';
       a.setAttribute('aria-label', 'Saved — view saved opportunities');
     }
-    save?.addEventListener('click', async (e) => {
-      if (save.classList.contains('is-saved')) return;
-      e.preventDefault();
-      if (save.hasAttribute('aria-busy')) return;
-      const a = e.currentTarget as HTMLAnchorElement; const msg = document.getElementById('save-msg')!;
+    async function saveNow(a: HTMLAnchorElement, expectedMember?: string) {
+      if (a.hasAttribute('aria-busy')) return;
+      const msg = document.getElementById('save-msg')!;
       a.setAttribute('aria-busy', 'true');
       try {
-        const { supabase } = await import('../../lib/supabase');
-        const { data } = await supabase.auth.getUser();
-        if (!data.user) { location.href = a.href; return; }
-        const { error } = await supabase.from('save').upsert({ member_id: data.user.id, cycle_id: a.dataset.save });
-        if (!error) saved(a);
-        msg.textContent = error ? 'Could not save. Please try again.' : a.dataset.reminders !== 'true' ? 'Saved. No timed deadline is available for reminders.' : 'Saved. We will remind you 7 days and 2 days before the deadline.';
-      } catch { msg.textContent = 'Could not save. Please try again.'; }
-      a.removeAttribute('aria-busy');
+        const { saveOpportunity } = await import('../../lib/save-opportunity');
+        const result = await saveOpportunity(a, expectedMember);
+        if (!result) return;
+        if (result.saved) saved(a);
+        msg.textContent = result.message;
+        if (result.saved) {
+          msg.append(' ', Object.assign(document.createElement('a'), { href: '/tracker', textContent: 'View applications' }));
+          msg.append(' · ', Object.assign(document.createElement('a'), { href: '/notifications', textContent: 'Settings' }));
+        }
+      } catch {
+        msg.textContent = 'Could not save. Tap Save to try again.';
+      } finally {
+        a.removeAttribute('aria-busy');
+        if (msg.textContent && !expectedMember) msg.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    save?.addEventListener('click', e => {
+      if (save.classList.contains('is-saved')) return;
+      e.preventDefault();
+      void saveNow(save);
     });
     // Only request the bookmark state for an existing member session.
     async function syncSaved() {
@@ -169,7 +199,9 @@ const statusBadge = closed
         if (!error && data?.length && !save.hasAttribute('aria-busy')) saved(save);
       } catch { /* Keep the sign-in link usable if storage is blocked. */ }
     }
-    void syncSaved();
+    const member = takeSave(save?.dataset.save);
+    if (save && member) void saveNow(save, member);
+    else void syncSaved();
     // A cached history entry can outlive a removal, sign-out or deadline.
     window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
     // Report form: Turnstile loads only when the form comes into view or is used (keeps it off first load).
@@ -196,28 +228,30 @@ const statusBadge = closed
     // "gb.profile"). Nothing is sent to Grantbase. Verdict copy is owned by packages/eligibility (VERDICT_COPY).
     import { fitView } from '../../../../../packages/eligibility/src/ui.ts';
     import { todayWAT } from '../../../../../packages/eligibility/src/engine.ts';
-    const box = document.querySelector<HTMLElement>('[data-fit]')!;
-    const { e, completeness, deadline } = JSON.parse(document.getElementById('gb-eligibility')!.textContent!);
-    let profile = null; try { profile = JSON.parse(localStorage.getItem('gb.profile') ?? 'null'); } catch { /* storage blocked */ }
-    const p = (text: string, cls?: string) => Object.assign(document.createElement('p'), { textContent: text, className: cls ?? '' });
-    const list = (title: string, items: string[]) => {
-      const wrap = document.createElement('div'); wrap.append(p(title, 'fit-list-title'));
-      const ul = document.createElement('ul'); for (const i of items) ul.append(Object.assign(document.createElement('li'), { textContent: i }));
-      wrap.append(ul); return wrap;
-    };
-    box.replaceChildren();
-    if (!profile) {
-      const msg = p('Add your level, course and state on your '); const a = Object.assign(document.createElement('a'), { href: '/account#profile', textContent: 'profile' });
-      msg.append(a, ' to check your fit. It stays on this device.'); box.append(msg);
-    } else {
-      const v = fitView(e, completeness, profile, todayWAT(), deadline);
-      const badge = Object.assign(document.createElement('span'), { className: `badge ${v.tone}`, textContent: v.badge });
-      const head = document.createElement('p'); head.append(badge); box.append(head, p(v.line));
-      if (v.reasons.length) box.append(list("Doesn't match:", v.reasons));
-      if (v.advantages.length) box.append(list('Preferred by the organiser (an advantage, not a requirement):', v.advantages));
-      if (v.ask.length) box.append(list('Add to your profile for a clearer answer:', v.ask));
-      const upd = Object.assign(document.createElement('a'), { href: '/account#profile', className: 'btn secondary small', textContent: 'Update your profile' });
-      box.append(upd);
+    const box = document.querySelector<HTMLElement>('[data-fit]');
+    if (box) {
+      const { e, completeness, deadline } = JSON.parse(document.getElementById('gb-eligibility')!.textContent!);
+      let profile = null; try { profile = JSON.parse(localStorage.getItem('gb.profile') ?? 'null'); } catch { /* storage blocked */ }
+      const p = (text: string, cls?: string) => Object.assign(document.createElement('p'), { textContent: text, className: cls ?? '' });
+      const list = (title: string, items: string[]) => {
+        const wrap = document.createElement('div'); wrap.append(p(title, 'fit-list-title'));
+        const ul = document.createElement('ul'); for (const i of items) ul.append(Object.assign(document.createElement('li'), { textContent: i }));
+        wrap.append(ul); return wrap;
+      };
+      box.replaceChildren();
+      if (!profile) {
+        const msg = p('Add details to your '); const a = Object.assign(document.createElement('a'), { href: '/account#profile', textContent: 'profile' });
+        msg.append(a, ' to check your fit. It stays on this device.'); box.append(msg);
+      } else {
+        const v = fitView(e, completeness, profile, todayWAT(), deadline);
+        const badge = Object.assign(document.createElement('span'), { className: `badge ${v.tone}`, textContent: v.badge });
+        const head = document.createElement('p'); head.append(badge); box.append(head, p(v.line));
+        if (v.reasons.length) box.append(list("Doesn't match:", v.reasons));
+        if (v.advantages.length) box.append(list('Preferred by the organiser (an advantage, not a requirement):', v.advantages));
+        if (v.ask.length) box.append(list('Add to your profile for a clearer answer:', v.ask));
+        const upd = Object.assign(document.createElement('a'), { href: '/account#profile', className: 'btn secondary small', textContent: 'Update your profile' });
+        box.append(upd);
+      }
     }
   </script>
 </Base>
@@ -258,6 +292,10 @@ const statusBadge = closed
   .facts dd { padding-bottom: 10px; }
   .facts dd:not(:last-child) { border-bottom: 1px solid #e1e4de; }
   .quotes li { padding-left: 14px; border-left: 3px solid #9ac655; }
+  .requirements ul {margin:4px 0 16px;padding-left:1.2em}
+  .requirements li+li {margin-top:12px}
+  .requirements p {font-size:.94rem;margin:8px 0}
+  .requirements a {display:inline-flex;align-items:center;min-height:44px;gap:6px;font-weight:600}
   #fit > summary { font-weight: 600; }
   :global(.fit-list-title) { font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
   :global([data-fit] ul) { margin: 0 0 var(--space-3); padding-left: 1.2em; }
@@ -310,13 +348,12 @@ const statusBadge = closed
     .detail-head {border-radius:24px;gap:14px;padding:20px}
     .summary {font-size:1rem;margin-bottom:6px}
     .detail-head .badge {font-size:.76rem}
-    #save-msg:not(:empty) {position:fixed;bottom:calc(68px + env(safe-area-inset-bottom));left:8px;right:8px;z-index:9;background:var(--forest);color:white;padding:12px;border-radius:16px;pointer-events:none;animation:notice 4s forwards}
-    @keyframes notice {0%,86%{opacity:1}100%{opacity:0;visibility:hidden}}
-    @media(prefers-reduced-motion:reduce){#save-msg:not(:empty){position:static}}
+    #save-msg:not(:empty) {margin-top:12px;padding:12px;border-radius:16px;background:var(--forest);color:white}
+    #save-msg a {color:inherit;text-decoration:underline}
     .actions {position:fixed;inset:auto 0 0;z-index:8;margin:0;background:white;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px #142c2512;gap:8px;flex-wrap:nowrap}
     .actions .wide {display:none}
     .actions a {font-size:.94rem}
-    .actions .cta {flex:1.25}
+    .actions .cta {flex:1.6;line-height:1.15;text-align:center;text-wrap:balance;white-space:normal}
     .actions [data-save] {flex:1}
     :global(body:has(.detail-head .actions:not([hidden]))) {padding-bottom:calc(80px + env(safe-area-inset-bottom))}
     :global(html:has(.detail-head)) {scroll-padding-bottom:90px}

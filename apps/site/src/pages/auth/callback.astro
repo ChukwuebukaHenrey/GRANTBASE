@@ -20,7 +20,7 @@ import Base from '../../layouts/Base.astro';
   <script>
     import type { User } from '@supabase/supabase-js';
     import { supabase } from '../../lib/supabase';
-    import { applyReminderChoice, memberState, rememberReminderChoice } from '../../lib/auth-flow';
+    import { cancelIntent, clearPreferences, finishIntent, matchingIntent, memberState } from '../../lib/auth-flow';
     import { safeNextPath } from '../../../../../packages/catalogue/src/web.ts';
     const params = new URLSearchParams(location.search);
     const fragment = new URLSearchParams(location.hash.slice(1));
@@ -45,10 +45,24 @@ import Base from '../../layouts/Base.astro';
     async function showSession(user: User, applyConsent = false) {
       signIn.hidden = true;
       const member = await memberState(user);
-      if (applyConsent && member === 'ready') await applyReminderChoice();
+      const method = tokenHash ? 'email' : 'google';
+      const intent = applyConsent ? await matchingIntent(user, method, next) : null;
       msg.textContent = user.email ? 'You are signed in as ' + user.email + '.' : 'You are signed in.';
       continueLink.href = member === 'ready' ? next : retry;
       continueLink.textContent = member === 'ready' ? 'Continue' : 'Finish setting up your account';
+      if (applyConsent && member === 'ready') {
+        if (intent?.save) {
+          continueLink.href = intent.save.path;
+          continueLink.textContent = 'Continue and save opportunity';
+        }
+        continueLink.onclick = async event => {
+          event.preventDefault();
+          if (continueLink.hasAttribute('aria-busy')) return;
+          continueLink.setAttribute('aria-busy', 'true');
+          signOut.disabled = true;
+          await finishIntent(user, method, next);
+        };
+      }
       continueLink.hidden = false;
       signOut.hidden = false;
       continueLink.focus();
@@ -86,12 +100,15 @@ import Base from '../../layouts/Base.astro';
     }
 
     signOut.onclick = async () => {
-      const { error } = await supabase.auth.signOut();
+      continueLink.hidden = true;
+      signOut.disabled = true;
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      signOut.disabled = false;
       if (error) {
         msg.textContent = 'We couldn’t sign you out. Try again.';
         return;
       }
-      rememberReminderChoice(false);
+      cancelIntent(); clearPreferences();
       continueLink.hidden = true;
       signOut.hidden = true;
       showRetry('You are signed out.');

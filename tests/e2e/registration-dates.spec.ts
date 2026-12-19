@@ -15,7 +15,9 @@ test('admin can find expiring registrations and the date-only input', async ({ p
   });
   await page.goto('/admin');
   await expect(page.locator('#queue')).toHaveText('Nothing here.');
-  await page.getByRole('button', { name: 'Weekly registration checks' }).click();
+  const picker = page.getByRole('combobox', { name: 'Choose queue' });
+  if (await picker.isVisible()) await picker.selectOption('registrations');
+  else await page.getByRole('button', { name: 'Weekly registration checks' }).click();
   await expect(page.locator('#queue')).toContainText('recheck by 26/12/2026, 05:00:00 WAT');
   await page.getByRole('button', { name: '+ New listing' }).click();
   await expect(page.getByLabel('Closing date only', { exact: false })).toBeVisible();

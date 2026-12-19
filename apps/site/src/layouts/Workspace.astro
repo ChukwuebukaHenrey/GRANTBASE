@@ -36,6 +36,7 @@ const catalogue = ['calendar','preferences'].includes(current) ? DOCS.map(d=>({
   </div>
   <script type="application/json" id="catalogue" set:html={safeJson(catalogue)}/>
   <script>
+    import { shortlist } from '../lib/shortlist';
     import { supabase } from '../lib/supabase';
     import type { PublicDoc } from '../lib/data';
     const catalogue = JSON.parse(document.getElementById('catalogue')!.textContent!) as PublicDoc[];
@@ -48,17 +49,11 @@ const catalogue = ['calendar','preferences'].includes(current) ? DOCS.map(d=>({
       const items: Array<{doc:PublicDoc;stage:string}> = [];
       let userId:string|null=null;
       try {
-        const { data } = await supabase.auth.getUser();
+        const { data, error } = await supabase.auth.getUser();
+        if (error && error.name !== 'AuthSessionMissingError') throw error;
         userId = data.user?.id ?? null;
         if (userId && location.pathname !== '/preferences') {
-          const {data:saves,error} = await supabase.from('save').select('cycle_id,application_stage').eq('member_id',userId);
-          if (error) throw error;
-          const stages = new Map(saves.map(s => [s.cycle_id, s.application_stage]));
-          for (let i=0; i<saves.length; i+=50) {
-            const {data:records,error} = await supabase.from('v_public_cycle').select('doc').in('cycle_id',saves.slice(i,i+50).map(s=>s.cycle_id));
-            if (error) throw error;
-            for (const {doc} of records) items.push({doc,stage:stages.get(doc.cycle_id) ?? 'considering'});
-          }
+          items.push(...(await shortlist(userId)).items);
         }
         state.hidden = true;
         document.dispatchEvent(new CustomEvent('gb:workspace',{detail:{items,userId,catalogue}}));

@@ -1,0 +1,41 @@
+-- Local pg_net stub only. Roll back staging-only objects and schedule after testing.
+begin;
+\ir ../staging-dispatch.sql
+\ir ../cron.sql
+select t.ok((select command = 'select app.enqueue_staging_dispatch()' from cron.jobs where name='dispatch'),
+  'D01 staging selects the one-use dispatch path');
+select t.ok(not has_function_privilege('anon','public.consume_dispatch_ticket(text)','execute')
+  and not has_function_privilege('authenticated','public.consume_dispatch_ticket(text)','execute')
+  and not has_function_privilege('service_role','app.enqueue_staging_dispatch()','execute')
+  and not has_table_privilege('service_role','app.dispatch_ticket','select'),
+  'D02 ticket permissions are restricted');
+select app.enqueue_staging_dispatch();
+select t.ok((select count(*) = 1 from app.dispatch_ticket where length(digest)=64 and expires_at > now()),
+  'D03 enqueue stores only a fresh digest');
+select digest as issued from app.dispatch_ticket \gset
+insert into app.dispatch_ticket values ('expired',now()-interval '1 minute',2);
+set local role service_role;
+select public.consume_dispatch_ticket('expired') as expired_ok,
+       public.consume_dispatch_ticket('wrong') as wrong_ok \gset
+select public.consume_dispatch_ticket(:'issued') as first_ok \gset
+select public.consume_dispatch_ticket(:'issued') as replay_ok \gset
+reset role;
+select t.ok(:'first_ok'::boolean and not :'replay_ok'::boolean and not :'expired_ok'::boolean and not :'wrong_ok'::boolean,
+  'D04 a valid ticket works once, invalid and expired tickets fail');
+rollback;
+
+-- Plain Postgres does not enforce the Data API's safe-update rule.
+begin;
+select t.ok(pg_get_functiondef('public.outbox_claim(text,integer,integer,integer)'::regprocedure)
+  !~* 'delete[[:space:]]+from[[:space:]]+(pg_temp\.)?_gb_claimed[[:space:]]*;',
+  'D05 no unfiltered DELETE in dispatcher scratch-table cleanup');
+update public.outbox set next_attempt_at = now() + interval '1 day'
+ where channel='build' and status='pending';
+insert into public.outbox(channel, priority, template, dedupe_key)
+ values ('build', 'P1', 'site_build', 'test:staging-hook');
+set local role service_role;
+select count(*) as claimed from public.outbox_claim('build',1000,0,5) where dedupe_key='test:staging-hook' \gset
+select count(*) as repeated from public.outbox_claim('build',1000,0,5) \gset
+reset role;
+select t.ok(:claimed = 1 and :repeated = 0, 'D06 the dispatcher claims the queued build only once across calls');
+rollback;

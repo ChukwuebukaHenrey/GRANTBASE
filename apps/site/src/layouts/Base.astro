@@ -4,6 +4,7 @@
 import '../styles/tokens.css';
 import '../styles/journey.css';
 import '../styles/services.css';
+import '../styles/theme.css';
 import Arrow from '../components/Arrow.astro';
 import { canonicalPath } from '../../../../packages/catalogue/src/web.ts';
 interface Props { title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean }
@@ -11,6 +12,7 @@ const { title, description = 'Verified scholarships, internships, fellowships an
   current = '', workspace = false } = Astro.props;
 const path = canonicalPath(Astro.url.pathname);
 
+const staff = path === '/admin' || path.startsWith('/admin/');
 const canonical = new URL(path, Astro.site).href;
 const ogImage = new URL('/social-share.png', Astro.site).href;
 const fullTitle = `${title} · Grantbase`;
@@ -26,6 +28,7 @@ const year = new Date().getFullYear();
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script is:inline src="/theme.js"></script>
   <title>{fullTitle}</title>
   <meta name="description" content={description} />
   {noindex && <meta name="robots" content="noindex" />}
@@ -67,10 +70,31 @@ const year = new Date().getFullYear();
           </ul>
         </nav>
       </details>
+      <div class="theme-picker" title="Colour theme">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <g class="theme-system"><circle cx="12" cy="12" r="8.5"/><path fill="currentColor" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></g>
+          <g class="theme-light"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+          <path class="theme-dark" d="M21 13.5a9 9 0 1 1-10.5-10.4A8 8 0 0 0 21 13.5Z"/>
+        </svg>
+        <select id="theme-choice" aria-label="Colour theme" autocomplete="off">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
     </div>
   </header>
-  <main id="main" class="wrap"><slot /></main>
+  <main id="main" class="wrap">
+    <p class="flash" id="consent-error" role="alert" hidden>We couldn’t update email reminders. <a href="/notifications">Check notification settings</a>.</p>
+    <slot />
+  </main>
   <footer class="wrap site-footer">
+    {staff ? (
+      <nav aria-label="Staff shortcuts" class="staff-return">
+        <a href="/discover">← Return to student view</a>
+        <a href="/account">Account</a>
+      </nav>
+    ) : (
     <div class="footer-panel">
       <div class="footer-cta">
         <p class="footer-cta-title">Your next move starts here.</p>
@@ -99,8 +123,10 @@ const year = new Date().getFullYear();
         <p>© {year} Grantbase. Organisers decide eligibility and selection. Sponsored placements are labelled and kept apart from editorial listings.</p>
       </div>
     </div>
+    )}
   </footer>
   <script>
+    import '../scripts/consent-error';
     import { markSignedIn } from '../scripts/auth-label';
     import { refreshCountdowns } from '../scripts/countdown';
     const menu = document.querySelector<HTMLDetailsElement>('.journey .nav-mobile');

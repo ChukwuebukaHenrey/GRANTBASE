@@ -72,9 +72,11 @@ export function deadlineText(d: Pick<PublicDoc, 'deadline_at' | 'deadline_on' | 
   return d.rolling ? 'Rolling: applications reviewed as they arrive' : 'Not announced';
 }
 
+const watShortDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric' });
+
 /** Date only, in WAT, e.g. "3 Jan 2027". */
 export function shortDate(iso: string): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+  return watShortDate.format(new Date(iso));
 }
 
 /** True when the listing is published and its deadline (if any) has not passed. */

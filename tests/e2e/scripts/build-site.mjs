@@ -58,7 +58,13 @@ try {
   ];
   build('default', 'tests/e2e/.site-dist', rows, null, builtAt);
   build('empty', 'tests/e2e/.site-dist-empty', [], null, builtAt);
-  build('sponsored', 'tests/e2e/.site-dist-sponsored', rows, placements, builtAt);
+  // Exercise real HTML pagination and the lazy index without another build.
+  const training = rows.find(r => r.doc.programme_slug === 'fixture-rolling-training');
+  const extra = Array.from({ length: 25 }, (_, i) => ({
+    ...training, doc: { ...training.doc, cycle_id: '00000000-0000-4000-8000-000000000' + (100 + i),
+      programme_slug: 'fixture-page-' + i, programme_name: 'Fixture training page ' + i },
+  }));
+  build('sponsored', 'tests/e2e/.site-dist-sponsored', [...rows, ...extra], placements, builtAt);
 } finally {
   restore();
   if (existsSync(backup)) rmSync(backup, { force: true });

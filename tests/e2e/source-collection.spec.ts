@@ -43,7 +43,10 @@ test('admin approves and pauses a source, then accepts a lead for editorial draf
   });
 
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Source feeds' }).click();
+  await expect(page.locator('#app')).toBeVisible();
+  const picker = page.getByRole('combobox', { name: 'Choose queue' });
+  if (await picker.isVisible()) await picker.selectOption('source_feeds');
+  else await page.getByRole('button', { name: 'Source feeds' }).click();
   await page.getByLabel('Source name').fill('Foundation feed');
   await page.getByLabel('Feed URL').fill(feedUrl);
   await page.getByLabel('Where permission is recorded').fill('Publisher permits scheduled access.');
@@ -52,7 +55,8 @@ test('admin approves and pauses a source, then accepts a lead for editorial draf
   await page.getByRole('button', { name: 'Pause feed' }).click();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Collected leads' }).click();
+  if (await picker.isVisible()) await picker.selectOption('source_leads');
+  else await page.getByRole('button', { name: 'Collected leads' }).click();
   await expect(page.getByRole('link', { name: lead.title })).toHaveAttribute('href', lead.url);
   await page.getByRole('button', { name: 'Accept lead' }).click();
   await expect(page.getByText('No leads awaiting review.')).toBeVisible();
@@ -62,6 +66,7 @@ test('admin approves and pauses a source, then accepts a lead for editorial draf
   await expect(page.getByLabel('Official programme page')).toHaveValue('');
   await expect(page.getByText('Collected lead. Verify the official page and evidence before publishing.')).toBeVisible();
   expect(calls).not.toContain('publish_cycle');
+  expect(calls).not.toContain('publish_editor_draft');
 });
 
 test('editors can see collected leads but cannot approve them', async ({ page }) => {
@@ -73,7 +78,10 @@ test('editors can see collected leads but cannot approve them', async ({ page })
     return route.fulfill({ json: path.endsWith('/source_lead') ? [lead] : [] });
   });
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Collected leads' }).click();
+  await expect(page.locator('#app')).toBeVisible();
+  const picker = page.getByRole('combobox', { name: 'Choose queue' });
+  if (await picker.isVisible()) await picker.selectOption('source_leads');
+  else await page.getByRole('button', { name: 'Collected leads' }).click();
   await expect(page.getByRole('link', { name: lead.title })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Source feeds' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Accept lead' })).toHaveCount(0);

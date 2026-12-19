@@ -1,0 +1,17 @@
+---
+// Fully rendered fallbacks for visitors without JavaScript or with an unavailable index.
+import { browse } from '../../../../../packages/catalogue/src/index.ts';
+import { isOpen } from '../../../../../packages/catalogue/src/display.ts';
+import { DOCS } from '../../lib/data';
+import { PAGE_SIZE } from '../../lib/directory';
+import Discover from '../discover.astro';
+
+export function getStaticPaths() {
+  const now = new Date().toISOString();
+  const count = browse(DOCS, {}, now).filter(d => isOpen(d, now)).length;
+  return Array.from({ length: Math.max(0, Math.ceil(count / PAGE_SIZE) - 1) }, (_, i) => ({
+    params: { page: String(i + 2) }, props: { page: i + 2 },
+  }));
+}
+---
+<Discover page={Astro.props.page} />

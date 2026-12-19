@@ -8,20 +8,23 @@ export function slugify(input: string): string {
 }
 
 const WAT = 'Africa/Lagos';
+// Reuse the two fixed formats across cards, countdown refreshes and deadline filters.
+const watDeadline = new Intl.DateTimeFormat('en-GB', {
+  timeZone: WAT, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+const watCalendar = new Intl.DateTimeFormat('en-CA', { timeZone: WAT, year: 'numeric', month: '2-digit', day: '2-digit' });
 
 /** Formats a deadline for display in West Africa Time, e.g. "Fri 12 Feb 2027, 23:59 WAT". */
 export function formatDeadline(iso: string): string {
   const d = new Date(iso);
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: WAT, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
-  }).formatToParts(d);
+  const parts = watDeadline.formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   return `${get('weekday')} ${get('day')} ${get('month')} ${get('year')}, ${get('hour')}:${get('minute')} WAT`;
 }
 
 /** Whole calendar days until the deadline in WAT (0 = today). Negative when past. */
 export function daysLeft(deadlineIso: string, nowIso: string): number {
-  const ymd = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: WAT, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  const ymd = (iso: string) => watCalendar.format(new Date(iso));
   const a = Date.parse(ymd(nowIso) + 'T00:00:00Z'), b = Date.parse(ymd(deadlineIso) + 'T00:00:00Z');
   return Math.round((b - a) / 86_400_000);
 }

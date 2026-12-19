@@ -1,0 +1,148 @@
+import { type Page, type Route } from '@playwright/test';
+import { test, expect, isolate, seedSession } from './lib/base.ts';
+
+const id = '20000000-0000-4000-9000-000000000004';
+const cycle = {
+  id, programme_id: 'p1', status: 'in_review', label: '2027', official_url: 'https://example.org/apply', deadline_at: '2027-01-17T14:30:54.523156Z', risk_score: 76,
+  programme: { name: 'Training award', slug: 'training-award', type: 'scholarship', official_home_url: 'https://example.org/',
+    summary: 'Free tuition for eligible applicants enrolled at a participating university.', disciplines: ['general', 'arts'] },
+};
+const evidence = [{ field: 'deadline', quote: 'Apply by 17 January 2027.', url: cycle.official_url }];
+
+async function staff(page: Page, onRequest: (route: Route, name: string) => Promise<void> | undefined, role = 'admin') {
+  await isolate(page, true);
+  await seedSession(page);
+  await page.route(/fixture-test\.supabase\.co\/rest\/v1\//, async route => {
+    const key = new URL(route.request().url()).pathname.split('/').pop()!;
+    const handled = onRequest(route, key);
+    if (handled) return handled;
+    const tables: Record<string, unknown> = {
+      staff: [{ role }], opp_type: [{ code: 'scholarship', label: 'Scholarship' }], discipline: [{code:'arts',label:'Arts'}, { code:'general', label:'General' }],
+      cycle: [cycle], load_editor_draft: { cycle, evidence, revision: 'old' },
+    };
+    return route.fulfill({ json: tables[key] ?? [] });
+  });
+  await page.goto('/admin');
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator('#staff-role')).toHaveText(role === 'admin' ? 'Staff · Admin' : 'Staff · Editor');
+}
+
+async function queue(page: Page, key: string) {
+  if (key !== 'new' && await page.locator('#queue-picker').isVisible()) {
+    await page.locator('#queue-picker').selectOption(key);
+  } else await page.locator('[data-q=' + key + ']').click();
+}
+
+test('staff queue protects unsaved edits, supports both screen sizes and reflects roles', async ({ page }) => {
+  await staff(page, () => undefined, 'editor');
+  await expect(page.locator('.staff-mode a')).toHaveAttribute('href','/discover');
+  await expect(page.locator('#queue-picker option[value=hackathons]')).toHaveCount(0);
+  await expect(page.locator('[data-q=source_feeds]')).toBeHidden();
+  expect(await page.locator('.queues').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await queue(page, 'new');
+  const name = page.locator('#ed input[name=name]');
+  await name.fill('Unfinished idea');
+  await expect(page.locator('#draft-status')).toBeVisible();
+  page.once('dialog', d => d.dismiss());
+  await queue(page, 'reports');
+  await expect(name).toHaveValue('Unfinished idea');
+  await expect(page.locator('#queue-picker')).toHaveValue('new');
+  page.once('dialog', d => d.accept());
+  await queue(page, 'reports');
+  await expect(page.locator('#queue')).toHaveText('No open reports.');
+  await expect(page.locator('#editor')).toBeHidden();
+});
+
+test('failed report and submission reads expose Retry, never an empty state', async ({ page }) => {
+  const failed = new Set<string>();
+  await staff(page, (r,key) => {
+    if (!['report','submission'].includes(key) || failed.has(key)) return;
+    failed.add(key);
+    // A PostgREST error returned on a 4xx is final, unlike a 503 which the client retries.
+    return r.fulfill({status:403, json:{message:'denied'}});
+  });
+  for (const [key,empty] of [['reports','No open reports.'],['submissions','No new submissions.']]) {
+    await queue(page, key);
+    const list = page.locator('#queue');
+    await expect(list.getByRole('alert')).toContainText('Could not load');
+    await expect(list).not.toContainText(empty);
+    await list.getByRole('button', {name:'Try again'}).click();
+    await expect(list).toHaveText(empty);
+  }
+});
+
+test('editor pages through the review queue with stable ordering', async ({ page }) => {
+  await staff(page, (r,key) => {
+    if (key !== 'cycle') return;
+    const params = new URL(r.request().url()).searchParams;
+    const next = params.get('offset') === '25';
+    return r.fulfill({json: next ? [cycle] : Array.from({length:25}, () => cycle),
+      headers:{'access-control-expose-headers':'content-range','content-range':next ? '25-25/26' : '0-24/26'}});
+  });
+  const nav = page.getByRole('navigation',{name:'Queue pages'});
+  await expect(nav).toContainText('1–25 of 26');
+  await nav.getByRole('button',{name:'Next'}).click();
+  await expect(nav).toContainText('26–26 of 26');
+  await expect(page.locator('#queue .card')).toHaveCount(1);
+  await nav.getByRole('button',{name:'Previous'}).click();
+  await expect(nav).toContainText('1–25 of 26');
+});
+
+test('editor rejects a stale revision without losing evidence and checks before publishing', async ({ page }) => {
+  const saves: Record<string,unknown>[] = [];
+  let published: unknown;
+  let withdrawn: unknown;
+  await staff(page, (r,key) => {
+    if (key === 'load_editor_draft' && saves.length) {
+      return r.fulfill({json:{cycle,evidence,revision:'latest'}});
+    }
+    if (key === 'save_editor_draft') {
+      saves.push(r.request().postDataJSON());
+      if (saves.length === 1) return r.fulfill({status:409, json:{message:'GB080 conflict'}});
+      return r.fulfill({json:{cycle_id:id, programme_id:'p1', revision:'saved'}});
+    }
+    if (key === 'withdraw_editor_draft') {
+      withdrawn = r.request().postDataJSON();
+      return r.fulfill({status:409,json:{message:'GB080 conflict'}});
+    }
+    if (key === 'publish_editor_draft') {
+      published = r.request().postDataJSON();
+      return r.fulfill({json:{version_id:9, revision:'published'}});
+    }
+  });
+  await page.locator('#queue [data-open]').first().click();
+  await page.locator('#ed input[name=name]').fill('Edited opportunity');
+  await page.getByRole('button',{name:'Save draft'}).click();
+  await expect(page.locator('#ed-msg')).toContainText('changed elsewhere');
+  await expect(page.locator('[name=ev_quote]')).toHaveValue(evidence[0].quote);
+  await expect(page.locator('#draft-status')).toBeVisible();
+  expect(saves[0]).toMatchObject({p_cycle_id:id,p_revision:'old', p_evidence:evidence,
+    p_cycle:{deadline_at:cycle.deadline_at,risk_score:cycle.risk_score}, p_programme:{disciplines:cycle.programme.disciplines}});
+  page.once('dialog', d => d.accept());
+  await page.locator('#close-editor').click();
+  await page.locator('#queue [data-open]').first().click();
+  await expect(page.locator('#ed input[name=name]')).toHaveValue(cycle.programme.name);
+  await expect(page.locator('#publish')).toBeDisabled();
+  for (const checkbox of await page.locator('.checklist input').all()) await checkbox.check();
+  await expect(page.locator('#publish')).toBeEnabled();
+  await page.locator('#publish').click();
+  await expect(page.locator('#ed-msg')).toContainText('Version 9 approved');
+  expect(saves[1]).toMatchObject({p_cycle_id:id,p_revision:'latest',p_evidence:evidence});
+  expect(published).toEqual({p_cycle_id:id, p_revision:'saved',p_confirm_open:false});
+  page.once('dialog', d => d.accept('Incorrect eligibility'));
+  await page.locator('#withdraw').click();
+  await expect(page.locator('#ed-msg')).toContainText('changed elsewhere');
+  expect(withdrawn).toEqual({p_cycle_id:id,p_revision:'published',p_reason:'Incorrect eligibility'});
+  await expect(page.locator('#publish')).toBeDisabled();
+});
+
+test('a draft never drops an unavailable organisation', async ({ page }) => {
+  await staff(page, (r,key) => {
+    if (key === 'load_editor_draft') return r.fulfill({json:{
+      cycle:{...cycle,programme:{...cycle.programme,org_id:'missing'}},evidence,revision:'current',
+    }});
+  });
+  await page.locator('#queue [data-open]').first().click();
+  await expect(page.locator('#review-load')).toContainText('unavailable editor settings');
+  await expect(page.locator('#editor')).toBeHidden();
+});

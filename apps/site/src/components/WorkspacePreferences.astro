@@ -77,13 +77,15 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
       <p>Listings with missing requirements can appear here. Check eligibility with the organiser.</p>
       <ul id="prefs-list"></ul>
       <p id="prefs-empty" hidden>Try clearing a choice or browsing the full catalogue.</p>
-      <button id="prefs-more" type="button" class="link-btn" aria-controls="prefs-list" aria-expanded="false" hidden>Show all</button>
-      <a href="/discover" class="btn secondary">Explore Discover</a>
+      <button id="prefs-more" type="button" class="btn" hidden>See suggestions</button>
+      <a href="/discover" class="btn secondary">Browse all opportunities</a>
     </section>
   </div>
 </section>
 
 <script>
+  import { readLocalObject, readSuggestions, matchesSuggestion } from '../lib/suggestions';
+  import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
   import { browse, TYPE_LABEL, type PublicDoc } from '../../../../packages/catalogue/src/index.ts';
   import { isOpen, deadlineText } from '../../../../packages/catalogue/src/display.ts';
 
@@ -97,21 +99,13 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
     const list = root.querySelector<HTMLUListElement>('#prefs-list')!;
     const checks = Array.from(form.querySelectorAll<HTMLInputElement>('input[name=types]'));
     const field = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
-    const read = (key: string): Record<string, unknown> => {
-      const data = JSON.parse(localStorage.getItem(key) ?? '{}');
-      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
-    };
-    try {
-      const profile = read('gb.profile');
-      const discovery = read('gb.discovery');
-      field('discipline').value = String(discovery.discipline ?? '');
-      field('level').value = String(profile.level ?? '');
-      field('state_of_origin').value = String(profile.state_of_origin ?? '');
-      if (Array.isArray(profile.citizenship)) citizenship.value = profile.citizenship.join(', ');
-      for (const box of checks) box.checked = Array.isArray(discovery.types) && discovery.types.includes(box.value);
-    } catch {
-      message.textContent = 'Could not load saved choices. You can still preview suggestions.';
-    }
+    const saved = readSuggestions();
+    field('discipline').value = saved.discipline ?? '';
+    field('level').value = saved.level ?? '';
+    field('state_of_origin').value = saved.state_of_origin ?? '';
+    citizenship.value = saved.citizenship.join(', ');
+    for (const box of checks) box.checked = saved.types.includes(box.value);
+    let changed = false;
 
     function choices() {
       const codes = citizenship.value.trim().toUpperCase();
@@ -129,64 +123,64 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
     function preview() {
       const selected = choices();
       const now = new Date().toISOString();
-      const results = browse(catalogue, {}, now).filter(doc =>
-        isOpen(doc, now) &&
-        (!selected.types.length || selected.types.includes(doc.type)) &&
-        (!selected.discipline || !doc.disciplines.length || doc.disciplines.includes('general') || doc.disciplines.includes(selected.discipline)) &&
-        (!selected.level || !doc.levels.length || doc.levels.includes('any') || doc.levels.includes(selected.level)) &&
-        (!selected.state_of_origin || !doc.eligible_states.length || doc.eligible_states.includes(selected.state_of_origin)) &&
-        (!selected.citizenship.length || !doc.eligible_nationalities.length || selected.citizenship.some(code => doc.eligible_nationalities.includes(code)))
-      );
+      const results = browse(catalogue, {}, now).filter(doc => isOpen(doc, now) && matchesSuggestion(doc, selected));
       root.querySelector('#prefs-count')!.textContent = results.length === 1 ? '1 open opportunity' : results.length + ' open opportunities';
       root.querySelector<HTMLElement>('#prefs-empty')!.hidden = results.length > 0;
-      list.replaceChildren(...results.map((doc, index) => {
+      list.replaceChildren(...results.slice(0, 3).map(doc => {
         const row = document.createElement('li');
-        row.hidden = index >= 3;
         const link = document.createElement('a');
         link.href = '/p/' + encodeURIComponent(doc.programme_slug);
         link.textContent = doc.programme_name;
+        rememberListing(link);
         const note = document.createElement('small');
         note.textContent = (TYPE_LABEL[doc.type] ?? doc.type) + ' · ' + deadlineText(doc);
         row.append(link, note);
         return row;
       }));
-      more.hidden = results.length <= 3;
-      more.setAttribute('aria-expanded', 'false');
-      more.textContent = 'Show all ' + results.length;
+      more.hidden = !results.length;
+      more.textContent = (changed ? 'Save and see ' : 'See ') + results.length +
+        (results.length === 1 ? ' suggestion' : ' suggestions');
     }
 
     more.addEventListener('click', () => {
-      const expand = more.getAttribute('aria-expanded') !== 'true';
-      Array.from(list.children).forEach((row, index) => (row as HTMLElement).hidden = !expand && index >= 3);
-      more.setAttribute('aria-expanded', String(expand));
-      more.textContent = expand ? 'Show fewer' : 'Show all ' + list.children.length;
+      if (!changed || saveChoices()) location.assign('/discover?suggested=1');
     });
     form.addEventListener('input', () => {
+      changed = true;
       preview();
       message.textContent = 'Preview updated. Save to keep these choices.';
     });
     root.querySelector('#prefs-clear')!.addEventListener('click', () => {
+      changed = true;
       form.reset();
       preview();
       message.textContent = 'Save preferences to clear all these choices from this browser.';
     });
-    form.addEventListener('submit', event => {
-      event.preventDefault();
+    function saveChoices(): boolean {
       const { types, discipline, ...profile } = choices();
-      if (!form.reportValidity()) return;
+      if (!form.reportValidity()) return false;
       try {
-        const updatedProfile = { ...read('gb.profile'), ...profile };
-        const updatedDiscovery = { ...read('gb.discovery'), types, discipline };
+        const updatedProfile = { ...readLocalObject('gb.profile'), ...profile };
+        const updatedDiscovery = { ...readLocalObject('gb.discovery'), types, discipline };
         localStorage.setItem('gb.profile', JSON.stringify(updatedProfile));
         localStorage.setItem('gb.discovery', JSON.stringify(updatedDiscovery));
         citizenship.value = profile.citizenship.join(', ');
+        changed = false;
+        preview();
         message.textContent = 'Preferences saved in this browser.';
+        return true;
       } catch {
         message.textContent = 'Could not save all choices. Check your browser storage settings.';
+        return false;
       }
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      saveChoices();
     });
     preview();
     root.hidden = false;
+    restoreListing(list, returningVisit());
   }, { once: true });
 </script>
 
@@ -228,7 +222,7 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
   #prefs-list :global(a) { line-height: 1.28; font-weight: 600; text-decoration: none; }
   #prefs-list :global(a:hover) { text-decoration: underline; }
   #prefs-list :global(small) { color: var(--color-text-muted); font-size: .85rem; line-height: 1.45; }
-  #prefs-more { display: flex; }
+  #prefs-more { font-size: .96rem; padding-inline: .7rem; }
   .prefs-preview .btn { margin-top: .75rem; width: 100%; }
   @container prefs (min-width: 34rem) {
     .prefs-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }

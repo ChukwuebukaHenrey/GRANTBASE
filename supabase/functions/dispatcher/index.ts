@@ -1,20 +1,36 @@
 // Supabase Edge Function (Deno). Thin wrapper: all logic lives in packages/distribution and is tested in Node.
-// Invoked every 5 minutes by pg_cron + pg_net (db/cron.sql) with a shared bearer secret.
+// Invoked every 5 minutes by pg_cron + pg_net (db/cron.sql) using one-use staging tickets or a production shared secret.
 // Not executed in this repository's CI. Bundle with scripts/bundle-dispatcher.sh, then `supabase functions deploy dispatcher`.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { dispatchOnce, brevoSender, type OutboxRow } from './lib/distribution/src/dispatch.ts';
 import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { reserveFor } from './lib/distribution/src/index.ts';
+import { consumeTicket, pagesHook, STAGING_ORIGIN, STAGING_URL } from './staging.ts';
 import { authorise } from './auth.ts';
 
 Deno.serve(async (req) => {
-  const auth = authorise(req.headers.get('Authorization'), Deno.env.get('DISPATCH_SECRET'));
-  if (!auth.ok) {
-    if (auth.status === 500) console.error(JSON.stringify({ event: 'misconfigured', detail: 'DISPATCH_SECRET unset or shorter than 32 characters' }));
-    return new Response(auth.message, { status: auth.status });
+  if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  const url = Deno.env.get('SUPABASE_URL')!;
+  const staging = url.replace(/\/$/, '') === STAGING_URL;
+  const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  if (staging) {
+    const valid = await consumeTicket(req.headers.get('Authorization'), async p_digest => {
+      const { data, error } = await db.rpc('consume_dispatch_ticket', { p_digest });
+      if (error) throw new Error('ticket verification unavailable');
+      return data === true;
+    });
+    if (!valid) return new Response('forbidden', { status: 403 });
+  } else {
+    const auth = authorise(req.headers.get('Authorization'), Deno.env.get('DISPATCH_SECRET'));
+    if (!auth.ok) return new Response(auth.message, { status: auth.status });
   }
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  const origin = Deno.env.get('SITE_ORIGIN') ?? 'https://grantbase.ng';
+  const origin = staging ? STAGING_ORIGIN : Deno.env.get('SITE_ORIGIN') ?? 'https://grantbase.ng';
+  const hook = pagesHook(Deno.env.get('STAGING_PAGES_HOOK'));
+  const buildsEnabled = staging ? !!hook : !!(Deno.env.get('GITHUB_REPO') && Deno.env.get('GITHUB_DISPATCH_TOKEN'));
+  const emailEnabled = !!(Deno.env.get('BREVO_API_KEY') && Deno.env.get('MAIL_FROM') && Deno.env.get('UNSUBSCRIBE_SECRET'))
+    && (!staging || Deno.env.get('STAGING_ENABLE_EMAIL') === 'true');
+  // Leave rows pending until their channel is configured. Never spend retries on missing credentials.
+  if (!buildsEnabled && !emailEnabled) return Response.json({ buildsEnabled, emailEnabled, paused: true });
   const dailyCap = Number(Deno.env.get('EMAIL_DAILY_CAP') ?? '300');
   const cache = new Map<string, CycleCtx | null>();
   const loadCycle = async (id: string) => {
@@ -27,11 +43,14 @@ Deno.serve(async (req) => {
     dailyCap, reserve: reserveFor(dailyCap), batch: 100,
     sentToday: async () => {
       const lagosMidnight = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' }) + 'T00:00:00+01:00').toISOString();
-      const { count } = await db.from('outbox').select('id', { count: 'exact', head: true })
+      if (!emailEnabled) return 0;
+      const { count, error } = await db.from('outbox').select('id', { count: 'exact', head: true })
         .eq('channel', 'email').eq('status', 'sent').gte('sent_at', lagosMidnight);
-      return count ?? 0;
+      if (error || count === null) throw new Error('email quota unavailable');
+      return count;
     },
     claim: async (channel, remaining, reserve, limit) =>
+      (channel === 'build' ? !buildsEnabled : !emailEnabled) ? [] :
       ((await rpc('outbox_claim', { p_channel: channel, p_remaining: remaining, p_reserve: reserve, p_limit: limit })) ?? []) as OutboxRow[],
     complete: async (id, ok, err) => (await rpc('outbox_complete', { p_id: id, p_ok: ok, p_error: err ?? null })) as string,
     skip: async (id, reason) => { await rpc('outbox_skip', { p_id: id, p_reason: reason }); },
@@ -39,6 +58,15 @@ Deno.serve(async (req) => {
     renderEmail: (row) => buildEmail(row, { origin, unsubscribeSecret: Deno.env.get('UNSUBSCRIBE_SECRET')!, loadCycle }),
     sendEmail: brevoSender(Deno.env.get('BREVO_API_KEY')!, { email: Deno.env.get('MAIL_FROM') ?? 'hello@mail.grantbase.ng', name: 'Grantbase' }),
     triggerBuild: async (reason) => {
+      if (staging) {
+        if (!hook) throw new Error('staging hook unavailable');
+        try {
+          const response = await fetch(hook, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000) });
+          return response.ok ? { ok: true } : { ok: false, error: 'pages ' + response.status };
+        } catch {
+          return { ok: false, error: 'pages request failed' };
+        }
+      }
       const r = await fetch(`https://api.github.com/repos/${Deno.env.get('GITHUB_REPO')}/dispatches`, {
         method: 'POST', headers: { Authorization: `Bearer ${Deno.env.get('GITHUB_DISPATCH_TOKEN')}`, Accept: 'application/vnd.github+json' },
         body: JSON.stringify({ event_type: 'site_build', client_payload: { reason } }) });
@@ -46,5 +74,5 @@ Deno.serve(async (req) => {
     },
     log: (event, detail) => console.log(JSON.stringify({ event, ...detail })),
   });
-  return Response.json(result);
+  return Response.json({ ...result, buildsEnabled, emailEnabled });
 });

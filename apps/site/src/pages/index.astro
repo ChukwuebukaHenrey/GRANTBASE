@@ -12,7 +12,20 @@ import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
 const now = new Date().toISOString();
 const sponsored = placementsFor('home_featured', PLACEMENTS, DOCS, now).slice(0, 1);
 const { spotlight, featured } = homeSelection(DOCS, now, { exclude: sponsored.map((d) => d.cycle_id), n: 3 });
+const paused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
 const open = browse(DOCS, {}, now);
+// Give limited home slots to open categories. Keep all types on Discover.
+const counts = new Map<string, number>();
+for (const doc of open) counts.set(doc.type, (counts.get(doc.type) ?? 0) + 1);
+const priority: string[] = [...HOME_CATEGORIES.map(c => c.type), 'competition'];
+const titles: Record<string, string> = { ...Object.fromEntries(HOME_CATEGORIES.map(c => [c.type, c.title])),
+  competition:'Competitions', research:'Research', hackathon:'Hackathons', training:'Training',
+  award:'Awards', job:'Jobs', volunteer:'Volunteering', exchange:'Exchanges', conference:'Conferences',
+  siwes:'SIWES', graduate_programme:'Graduate roles', accelerator:'Accelerators', bootcamp:'Bootcamps' };
+const extra = [...counts.keys()].filter(k => !priority.includes(k))
+  .sort((a,b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
+const categories = priority.filter(k => counts.has(k)).concat(extra).slice(0,4)
+  .map(type => ({type, title:titles[type] ?? TYPE_LABEL[type] ?? 'Other', count:counts.get(type)!}));
 const { disciplines } = filterOptions(open);
 const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.levels) : null, statesText(spotlight.eligible_states)].filter(Boolean).join(' · ') : '';
 ---
@@ -20,20 +33,20 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   <p id="flash" class="flash" role="status" hidden></p>
   <section class="hero" aria-labelledby="hero-h">
     <h1 id="hero-h">Find your next <Artwork kind="sun" /> <span>opportunity.</span></h1>
-    <p>Verified scholarships, grants and more for Nigerian students.</p>
+    <p>Verified scholarships, grants and internships for Nigerian students. Apply on the organiser’s site.</p>
     <form action="/discover" method="get" role="search" class="hero-search">
       <SearchField label="Search opportunities" />
     </form>
   </section>
 
-  <section class="categories" aria-labelledby="cat-h">
+  {categories.length > 0 && <section class="categories" aria-labelledby="cat-h">
     <div class="section-line">
       <h2 id="cat-h">Browse by category</h2>
       <a href="/discover" aria-label="Browse all opportunities">View all <Arrow /></a>
     </div>
     <ul class="tiles">
-      {HOME_CATEGORIES.map((c) => {
-        const n = open.filter((d) => d.type === c.type).length;
+      {categories.map((c) => {
+        const n = c.count;
         return <li><a class="tile" href={`/discover?type=${c.type}`} data-type={c.type} aria-label={`${c.title}, ${n} open`}>
           <svg class="tab" viewBox="0 0 300 52" preserveAspectRatio="none" aria-hidden="true">
             <path fill="currentColor" d="M0 52V28Q0 0 28 0H91C114 0 112 26 135 26H272Q300 26 300 52Z"/>
@@ -44,7 +57,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
         </a></li>
       })}
     </ul>
-  </section>
+  </section>}
 
   <section class="panel-dark spotlight" aria-labelledby="spot-h">
       <div><p>Opportunity spotlight</p>
@@ -63,7 +76,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
           <span class="spot-link" aria-hidden="true">View opportunity <Arrow /></span>
         </article>
       ) : (
-        <p>New opportunities appear here once an editor has checked them against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear when they do.</p>
+        <p>New opportunities appear here once an editor has checked them against the organiser’s official page.{!paused && <> <a href="/subscribe">Get the weekly digest</a> to hear when they do.</>}</p>
       )}
     </section>
   {sponsored.length > 0 && (
@@ -98,8 +111,8 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
 
   <section class="card digest" aria-labelledby="digest-h">
     <h2 id="digest-h">Get the weekly digest</h2>
-    <p>New opportunities and what closes soon, every Thursday morning. One email a week. Unsubscribe in one click.</p>
-    <a class="btn secondary" href="/subscribe">Subscribe</a>
+    {!paused && <p>New opportunities and what closes soon, every Thursday morning. One email a week. Unsubscribe in one click.</p>}
+    {paused ? <p class="lead">New subscriptions are paused on staging.</p> : <a class="btn secondary" href="/subscribe">Subscribe</a>}
   </section>
   <p class="verify">Our editors check listings against official sources. <a href="/about/verification">How it works</a></p>
   <script>
@@ -110,7 +123,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
 <style>
   .hero {padding:clamp(54px,6.3vw,108px) 0 clamp(50px,5.1vw,80px);text-align:center}
   .hero h1 {font-size:clamp(2.5rem,5.8vw,5.25rem);line-height:1.06;letter-spacing:-.057em;margin:0}
-  .hero p {font-size:clamp(1rem,1.56vw,1.35rem);line-height:1.42;margin:18px auto 30px;color:#42594e;letter-spacing:-.015em;text-wrap:balance}
+  .hero p {max-width:55ch;font-size:clamp(1rem,1.56vw,1.35rem);line-height:1.42;margin:18px auto 30px;color:#42594e;letter-spacing:-.015em;text-wrap:balance}
   .hero-search {max-width:640px;margin:auto}
   .section-line,.tile-title,.section-line a {display:flex;align-items:center;justify-content:space-between}
   .section-line {margin-bottom:16px}
@@ -127,7 +140,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   .tab {position:absolute;inset:0 0 auto;width:100%;height:17.5cqw;color:var(--accent);z-index:-1}
   .total {position:absolute;top:4.5cqw;left:8cqw;font-variant-numeric:tabular-nums;font-size:clamp(.75rem,5.1cqw,1rem);font-weight:600}
   .tile :global(.art){width:72cqw;margin:auto;position:absolute;top:17cqw;left:14cqw;transition:transform .52s var(--ease-out)}
-  .tile-title {line-height:1.15;letter-spacing:-.045em;font-size:9.3cqw;font-weight:600}
+  .tile-title {overflow-wrap:anywhere;line-height:1.15;letter-spacing:-.045em;font-size:9.3cqw;font-weight:600}
   .tile :global(.btn-icon) {width:13cqw;height:13cqw;display:grid;place-items:center;background:var(--forest);color:white;border-radius:50%;transition:transform .28s var(--ease-out)}
   .tile :global(.btn-icon svg) {width:6.4cqw}
   .tile:focus-visible {transform:translateY(-6px)}

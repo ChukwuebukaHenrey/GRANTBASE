@@ -3,7 +3,7 @@ import { test, expect, OPEN, OPEN_BY_DEADLINE, doc, specCountdown, known, EMPTY_
 
 const card = (page: any, name: string) => page.locator('article.card', { hasText: name });
 const TYPE_LABELS: Record<string, string> = { scholarship: 'Scholarship', grant: 'Grant', internship: 'Internship', fellowship: 'Fellowship' };
-const CATEGORIES = [['Scholarships', 'scholarship'], ['Grants', 'grant'], ['Internships', 'internship'], ['Fellowships', 'fellowship']] as const;
+const CATEGORIES = [['Scholarships', 'scholarship'], ['Competitions', 'competition'], ['Internships', 'internship'], ['Fellowships', 'fellowship']] as const;
 const featuredSection = (page: any) => page.locator('section[aria-labelledby=feat-h]');
 const spotlightSection = (page: any) => page.locator('section[aria-labelledby=spot-h]');
 
@@ -60,7 +60,9 @@ test.describe('S1 home', () => {
   });
 
   test('a category with no open listing is still selectable and shows the honest empty state', async ({ page }) => {
-    await page.locator('section[aria-labelledby=cat-h]').getByRole('link', { name: /^Grants/ }).click();
+    await expect(page.locator('.tiles [data-type=grant]')).toHaveCount(0);
+    await page.locator('section[aria-labelledby=cat-h] a[href="/discover"]').click();
+    await page.locator('label[data-type=grant]').click();
     await page.waitForURL(/\/discover\?type=grant/);
     await expect(page.locator('input[name=type][value=grant]')).toBeChecked();
     expect(OPEN.filter((d) => d.type === 'grant').length).toBe(0);
@@ -127,6 +129,7 @@ test.describe('S1 home', () => {
 test.describe('S1 home states', () => {
   test('empty catalogue: honest spotlight and featured copy, zero cards, no filler', async ({ page }) => {
     await page.goto(`${EMPTY_URL}/`);
+    await expect(page.locator('.tiles')).toHaveCount(0);
     await expect(spotlightSection(page).locator('h2')).toHaveText('Nothing to spotlight yet');
     await expect(spotlightSection(page)).toContainText("New opportunities appear here once an editor has checked them against the organiser's official page. Get the weekly digest to hear when they do.".replace("'", '’'));
     await expect(featuredSection(page)).toContainText('There are no open listings right now. We only show opportunities an editor has checked; new ones are added every week.');
@@ -167,8 +170,8 @@ test.describe('S1 home states', () => {
     await expect(slot).toHaveCount(1);
     await expect(slot.locator('article')).toContainText('Sponsored');
     await expect(page.locator('#results')).not.toContainText(/sponsored/i);
-    await expect(page.locator('#results article')).toHaveCount(OPEN.length);
-    await expect(page.locator('#count')).toHaveText(`${OPEN.length} open`);
+    await expect(page.locator('#results article')).toHaveCount(24);
+    await expect(page.locator('#count')).toHaveText(`${OPEN.length + 25} open`);
   });
 });
 

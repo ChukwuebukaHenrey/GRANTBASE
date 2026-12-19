@@ -5,6 +5,7 @@ import Stamp from '../components/Stamp.astro';
 import WorkspaceNav from "../components/WorkspaceNav.astro";
 import Base from '../layouts/Base.astro';
 import { LEVEL_LABEL, STATE_LABEL } from '../../../../packages/catalogue/src/display.ts';
+const paused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && import.meta.env.PUBLIC_STAGING_REMINDERS_ENABLED !== 'true';
 const levels = Object.keys(LEVEL_LABEL).filter((l) => l !== 'any');
 const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1]));
 ---
@@ -19,10 +20,13 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
       <p class="lead">Sign in to save opportunities and manage deadline reminders.</p>
     </div>
     <div class="form-paper">
+    <p id="save-pending" hidden>We’ll save this opportunity when you finish signing in on this browser.</p>
     <form id="magic" class="acct-form" novalidate>
       <label class="check"><input name="adult" type="checkbox" required /> <span>I am 18 or older</span></label>
       <p class="muted">Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.</p>
-      <label class="check"><input name="reminders" type="checkbox" checked /> <span>Email me deadline reminders for opportunities I save (7 and 2 days before)</span></label>
+      {paused && <p class="muted">Staging saves your preference. Reminder emails are paused.</p>}
+      <label class="check"><input name="reminders" type="checkbox" /> <span>Turn on email reminders for saved opportunities with confirmed deadline times</span></label>
+      <p class="muted">Leave unchecked to keep your current preference.</p>
       <p class="muted">By continuing you agree to the <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
       <div id="google-option" class="auth-options" hidden>
         <button class="btn cta" id="google-login" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24"><path d="M20 6a10 10 0 1 0 1.5 6H12" stroke="currentColor" fill="none" stroke-width="3.8"/></svg>Continue with Google</button>
@@ -64,8 +68,10 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     <div class="acct-grid">
       <section id="reminders" class="form-paper">
         <Stamp kind="clock" /><h2>Deadline reminders</h2>
-        <label class="check"><input id="rem" type="checkbox" /> <span>Email me 7 days and 2 days before a saved opportunity closes</span></label>
+        {paused && <p class="muted">Staging saves your preference. Reminder emails are paused.</p>}
+        <label class="check"><input id="rem" type="checkbox" disabled data-paused={String(paused)} /> <span>Email me 7 and 2 days before confirmed deadline times</span></label>
         <p id="rem-msg" class="form-msg muted" role="status"></p>
+        <a href="/notifications">Manage notifications</a>
       </section>
       <section id="profile" class="form-paper">
         <h2>Your profile (for "Check my fit")</h2>
@@ -80,6 +86,9 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
       </section>
       <section class="card form-paper">
         <h2>Sign out or delete</h2>
+        <p>Your profile and preferences are cleared from this browser when you sign out.</p>
+        <button class="btn secondary" id="clear-device" type="button">Clear preferences on this device</button>
+        <p id="device-msg" role="status"></p>
         <button class="btn secondary" id="out" type="button">Sign out</button>
         <details class="danger-zone"><summary>Delete my account</summary>
           <p>This deletes your account, saved list and calendar link straight away. We keep a record that you agreed to and withdrew consent, as the law requires. It cannot be undone.</p>
@@ -91,7 +100,9 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   <script>
     import { supabase } from '../lib/supabase';
     import { safeNextPath } from '../../../../packages/catalogue/src/web.ts';
-    import { applyReminderChoice, consentVersion, googleAvailable, memberState, rememberReminderChoice } from '../lib/auth-flow';
+    import { bindPreferences, cancelIntent, clearPreferences, consentVersion, finishIntent, googleAvailable, memberState, rememberIntent } from '../lib/auth-flow';
+    import { pendingSave } from '../lib/save-intent';
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
     const next = safeNextPath(new URLSearchParams(location.search).get('next'), '/saved');
     const status = document.getElementById('account-status')!;
     const loading = document.getElementById('nojs')!;
@@ -101,6 +112,8 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     if (!user) {
       loading.hidden = true;
       document.getElementById('signin')!.hidden = false;
+      const save = pendingSave(next, new URLSearchParams(location.search).get('save'));
+      document.getElementById('save-pending')!.hidden = !save;
       const form = document.getElementById('magic') as HTMLFormElement;
       const adult = form.elements.namedItem('adult') as HTMLInputElement;
       const emailInput = form.elements.namedItem('email') as HTMLInputElement;
@@ -123,7 +136,12 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         send.disabled = value;
         google.disabled = value;
         confirmCode.disabled = value;
+        reminders.disabled = value;
       }
+
+      reminders.onchange = () => {
+        if (codeEmail) void rememberIntent(save, reminders.checked, codeEmail);
+      };
 
       void googleAvailable().then(enabled => {
         document.getElementById('google-option')!.hidden = !enabled;
@@ -133,7 +151,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         if (busy || !adult.reportValidity()) return;
         setBusy(true);
         msg.textContent = 'Opening Google…';
-        rememberReminderChoice(reminders.checked);
+        await rememberIntent(save, reminders.checked);
         try {
           const { error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
@@ -141,6 +159,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
           });
           if (!error) return;
         } catch { /* show the email alternative below */ }
+        cancelIntent();
         setBusy(false);
         msg.textContent = 'We couldn’t open Google sign-in. Try again or use email.';
       };
@@ -162,7 +181,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
               : 'We couldn’t send a code. Check the email address and try again.';
             return;
           }
-          rememberReminderChoice(reminders.checked);
+          await rememberIntent(save, reminders.checked, email);
           codeEmail = email;
           codeForm.reset();
           codeMsg.textContent = '';
@@ -198,8 +217,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
             location.reload();
             return;
           }
-          await applyReminderChoice();
-          location.assign(next);
+          await finishIntent(data.user, 'email', next);
         } catch {
           codeMsg.textContent = 'We couldn’t check the code. Check your connection and try again.';
         } finally {
@@ -227,13 +245,12 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
               return;
             }
             if (result === 'cancelled') {
-              rememberReminderChoice(false);
+              cancelIntent();
               await supabase.auth.signOut({ scope: 'local' });
               location.assign('/account');
               return;
             }
-            await applyReminderChoice();
-            location.assign(next);
+            await finishIntent(user!, 'google', next);
           } catch {
             msg.textContent = 'We couldn’t update your account. Check your connection and try again.';
           } finally {
@@ -244,16 +261,34 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         cancel.onclick = () => { void finish(false); };
       } else {
         loading.hidden = true;
+        bindPreferences(user.id);
         document.getElementById('me')!.hidden = false;
         document.getElementById('who')!.textContent = `Signed in as ${user.email}`;
         void supabase.from('staff').select('role').eq('user_id', user.id).maybeSingle().then(({ data: staff }) => {
           if (staff) document.getElementById('editor-console')!.hidden = false;
         });
         const rem = document.getElementById('rem') as HTMLInputElement;
-        const { data: settings } = await supabase.rpc('my_settings');
-        rem.checked = !!settings?.reminders;
-        rem.onchange = async () => { const { error } = await supabase.rpc('set_reminder_consent', { p_granted: rem.checked, p_text_version: consentVersion });
-          document.getElementById('rem-msg')!.textContent = error ? 'Could not save. Try again.' : rem.checked ? 'Reminders on.' : 'Reminders off. We will not email you about deadlines.'; };
+        const remMsg = document.getElementById('rem-msg')!;
+        const { data: settings, error: settingsError } = await supabase.rpc('my_settings');
+        if (settingsError || typeof settings?.reminders !== 'boolean') {
+          remMsg.textContent = 'Could not load preferences. Retry in notification settings.';
+        } else {
+          rem.checked = settings.reminders;
+          rem.disabled = false;
+        }
+        rem.onchange = async () => {
+          const requested = rem.checked;
+          rem.disabled = true;
+          try {
+            const { error } = await supabase.rpc('set_reminder_consent', { p_granted: requested, p_text_version: consentVersion });
+            if (error) throw error;
+            remMsg.textContent = !requested ? 'Reminders off. We will not email you about deadlines.'
+              : rem.dataset.paused === 'true' ? 'Preference saved. Reminder emails are paused.' : 'Reminders on.';
+          } catch {
+            rem.checked = !requested;
+            remMsg.textContent = 'Could not save. Try again.';
+          } finally { rem.disabled = false; }
+        };
         const pf = document.getElementById('pf') as HTMLFormElement;
         try { const p = JSON.parse(localStorage.getItem('gb.profile') ?? '{}'); for (const k of ['level', 'state_of_origin']) if (p[k]) (pf.elements.namedItem(k) as HTMLInputElement).value = p[k];
           if (Array.isArray(p.citizenship) && p.citizenship.length) (pf.elements.namedItem('citizenship') as HTMLInputElement).value = p.citizenship.join(', '); } catch { /* ignore */ }
@@ -263,11 +298,23 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
               citizenship: String(f.get('citizenship') || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) }));
             document.getElementById('pf-msg')!.textContent = 'Saved on this device.';
           } catch { document.getElementById('pf-msg')!.textContent = 'Your browser is blocking storage on this device, so the profile could not be saved.'; } };
-        document.getElementById('out')!.onclick = async () => { await supabase.auth.signOut(); location.href = '/'; };
+        const deviceMsg = document.getElementById('device-msg')!;
+        document.getElementById('clear-device')!.onclick = () => {
+          clearPreferences();
+          bindPreferences(user.id);
+          pf.reset();
+          document.getElementById('pf-msg')!.textContent = '';
+          deviceMsg.textContent = 'Profile and discovery preferences cleared from this browser.';
+        };
+        document.getElementById('out')!.onclick = async () => {
+          const { error } = await supabase.auth.signOut({ scope: 'local' });
+          if (error) { deviceMsg.textContent = 'We couldn’t sign you out. Please try again.'; return; }
+          cancelIntent(); clearPreferences(); location.replace('/');
+        };
         document.getElementById('del')!.onclick = async () => {
           if (!confirm('Delete your Grantbase account permanently?')) return;
           const { error } = await supabase.rpc('delete_me'); if (error) { alert('Could not delete your account. Please contact privacy@grantbase.ng.'); return; }
-          await supabase.auth.signOut(); try { localStorage.removeItem('gb.profile'); localStorage.removeItem('gb.discovery'); } catch { /* ignore */ } location.href = '/?deleted=1'; };
+          await supabase.auth.signOut({ scope: 'local' }); cancelIntent(); clearPreferences(); location.replace('/?deleted=1'); };
       }
     }
   </script>

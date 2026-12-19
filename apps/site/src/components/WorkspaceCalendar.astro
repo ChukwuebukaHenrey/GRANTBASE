@@ -70,6 +70,7 @@ import Stamp from './Stamp.astro';
 </section>
 
 <script>
+  import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
   import type { PublicDoc } from '../lib/data';
   import { listingBoundary } from '../../../../packages/catalogue/src/index.ts';
   import { isOpen } from '../../../../packages/catalogue/src/display.ts';
@@ -139,6 +140,7 @@ import Stamp from './Stamp.astro';
     const item = (el('entry') as HTMLTemplateElement).content.cloneNode(true) as DocumentFragment;
     const link = item.querySelector('a')!;
     link.textContent = doc.programme_name;
+    rememberListing(link, () => (all ? 'all:' : 'mine:') + chosen);
     link.href = '/p/' + encodeURIComponent(doc.programme_slug);
     item.querySelector('p')!.textContent = doc.deadline_at ? 'Closes at ' + timeLabel.format(new Date(doc.deadline_at)) + ' WAT'
       : doc.deadline_on ? 'Time not stated' : doc.rolling ? 'Rolling applications' : 'Open when checked';
@@ -235,9 +237,17 @@ import Stamp from './Stamp.astro';
     const reset = !data || incoming.userId !== data.userId;
     data = incoming;
     if (reset) all = !!data.catalogue && !data.items.some(({doc}) => isOpen(doc, new Date().toISOString()));
+    const visit = returningVisit();
+    const previous = /^(all|mine):(\d{4}-\d{2}-\d{2})$/.exec(visit?.view ?? '');
+    const restoreDate = !!previous && Number.isFinite(Date.parse(previous[2]));
+    if (restoreDate) {
+      all = previous[1] === 'all';
+      chosen = previous[2];
+    }
     if (!data.catalogue) all = false;
     calendar.hidden = false;
-    update(reset);
+    update(reset && !restoreDate);
+    restoreListing(calendar, visit);
   });
   el('mine').onclick = () => { all = false; update(true); };
   el('all').onclick = () => { all = true; update(true); };

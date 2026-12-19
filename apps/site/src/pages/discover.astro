@@ -1,16 +1,26 @@
 ---
 // S2 Discover (ADR-40: canonical discovery route; /browse redirects here with its query string). Static cards plus a
 // small filter script. Filter rules and URL state come from packages/catalogue (matchesFilters, parseDiscover), so the
-// client cannot drift from browse(). Without JavaScript every open card is listed and the filters are inert.
+// client cannot drift from browse(). Unfiltered pagination works even with scripts disabled.
 import Artwork from '../components/Artwork.astro';
 import Base from '../layouts/Base.astro';
 import Card from '../components/OpportunityCard.astro';
 import SearchField from '../components/SearchField.astro';
-import { browse } from '../../../../packages/catalogue/src/index.ts';
-import { filterOptions, placementsFor, disciplineLabel, levelLabel, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
+import { browse, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
+import { isOpen, filterOptions, placementsFor, disciplineLabel, levelLabel, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
 import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
+import { safeJson } from '../../../../packages/catalogue/src/web.ts';
+import { directoryRow, PAGE_SIZE } from '../lib/directory';
+interface Props { page?: number }
+const { page = 1 } = Astro.props;
 const now = new Date().toISOString();
-const all = browse(DOCS, {}, now);
+const all = browse(DOCS, {}, now).filter(d => isOpen(d, now));
+const lastPage = Math.ceil(all.length / PAGE_SIZE);
+const pageRows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+const expires = all.reduce((min,d) => {
+  const end = listingBoundary(d) ?? reviewExpiry(d);
+  return end ? Math.min(min, Date.parse(end)) : min;
+}, Infinity);
 const sponsored = placementsFor('browse_inline', PLACEMENTS, DOCS, now).slice(0, 1);
 const opts = filterOptions(all);
 // Type chips: the home-page categories always (so a category link never lands on a missing chip), then any other live type.
@@ -56,7 +66,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
 
       <div class="results-col">
         <div class="results-head">
-          <h2 id="results-h">Explore opportunities</h2>
+          <h2 id="results-h" tabindex="-1">Explore opportunities</h2>
           <p id="count" class="muted" role="status" aria-live="polite">{all.length} open</p>
           <div class="toolbar">
             <button type="button" class="btn secondary filters-toggle" id="filters-open" aria-controls="filter-panel" aria-expanded="false" hidden>
@@ -83,7 +93,18 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           <div class="card empty"><h3>There are no open listings right now.</h3>
             <p>We only list opportunities an editor has checked against the organiser’s official page. <a href="/subscribe">Get the weekly digest</a> to hear about new ones.</p></div>
         )}
-        <div id="results" class="opp-grid" role="region" aria-labelledby="results-h">{all.map((d) => <Card doc={d} now={now} />)}</div>
+        <div id="index-error" role="alert" hidden>
+          Couldn’t load all opportunities. <button type="button" class="link-btn" id="index-retry">Try again</button>
+        </div>
+        <div id="results" class="opp-grid" role="region" aria-labelledby="results-h">{pageRows.map((d) => <Card doc={d} now={now} />)}</div>
+        <nav id="pages" aria-label="Result pages" hidden={lastPage <= 1}>
+          <a class="btn secondary small" id="previous-page" rel="prev" hidden={page <= 1} href={page <= 2 ? '/discover' : '/discover/' + (page - 1)}>Previous</a>
+          <span id="page-number" aria-live="polite">Page {page} of {lastPage}</span>
+          <a class="btn secondary small" id="next-page" rel="next" hidden={page >= lastPage} href={page < lastPage ? '/discover/' + (page + 1) : undefined}>Next</a>
+        </nav>
+        {lastPage > 1 && <template id="card-template"><Card doc={all[0]} now={now} skeleton /></template>}
+        <script type="application/json" id="directory-data" data-page={page} data-expires={expires}
+          set:html={safeJson(lastPage <= 1 ? all.map(directoryRow) : null)} />
       </div>
     </div>
   </form>
@@ -91,9 +112,46 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     import { TYPE_LABEL, matchesFilters, compareListings } from '../../../../packages/catalogue/src/index.ts';
     import { parseDiscover, discoverQuery, appliedFilterCount, matchesQuery, type DiscoverState } from '../../../../packages/catalogue/src/display.ts';
 
+    import { indexRows, PAGE_SIZE, type DirectoryRow } from '../lib/directory';
+    import { matchesSuggestion, readSuggestions } from '../lib/suggestions';
+    import { resultCard } from '../scripts/directory-card';
+    import { refreshCountdowns } from '../scripts/countdown';
+
     const form = document.getElementById('filters') as HTMLFormElement;
     const list = document.getElementById('results')!;
-    const cards = [...list.querySelectorAll<HTMLElement>('article[data-cycle]')];
+    const data = document.getElementById('directory-data')!;
+    const embedded: DirectoryRow[] | null = JSON.parse(data.textContent!);
+    let rows = embedded && indexRows(embedded);
+    let loading: Promise<void> | undefined;
+    const template = document.querySelector<HTMLTemplateElement>('#card-template');
+    const cards = new Map([...list.querySelectorAll<HTMLElement>('article[data-cycle]')].map(c => [c.dataset.cycle!, c]));
+    const pages = document.getElementById('pages')!;
+    const prev = document.getElementById('previous-page') as HTMLAnchorElement;
+    const next = document.getElementById('next-page') as HTMLAnchorElement;
+    const error = document.getElementById('index-error')!;
+    let currentPage = Number(data.dataset.page);
+    let suggested = false;
+    let choices = readSuggestions();
+
+    function loadIndex() {
+      return loading ??= (async () => {
+        const response = await fetch('/discover-catalogue.json');
+        if (!response.ok) throw new Error('Catalogue unavailable');
+        const docs = await response.json() as DirectoryRow[];
+        rows = indexRows(docs);
+        // The previous HTML may come from an older deploy.
+        const versions = new Map(docs.map(d => [d.cycle_id, String(d.version_id)]));
+        for (const [id, card] of cards) if (versions.get(id) !== card.dataset.version) cards.delete(id);
+      })().finally(() => { loading = undefined; });
+    }
+
+    function url(s: DiscoverState, page: number) {
+      const params = new URLSearchParams(discoverQuery(s));
+      if (suggested) params.set('suggested', '1');
+      if (page > 1) params.set('page', String(page));
+      return '/discover' + (params.size ? '?' + params.toString() : '');
+    }
+
     // Restore the same result when returning via the listing breadcrumb.
     list.addEventListener('click', (event) => {
       const card = (event.target as Element).closest<HTMLElement>('article[data-slug]');
@@ -141,6 +199,14 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     const active = document.getElementById('active')!;
     function showFilters(s: DiscoverState) {
       active.replaceChildren();
+      if (suggested) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.textContent = 'My suggestions';
+        item.setAttribute('aria-label', 'Remove My suggestions');
+        item.onclick = () => { suggested = false; update(); el<HTMLInputElement>('q')?.focus(); };
+        active.append(item);
+      }
       for (const key of ['type', 'discipline', 'level', 'closing', 'funded', 'nofee'] as const) {
         if (!s[key]) continue;
         const item = document.createElement('button');
@@ -168,7 +234,8 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     const mark = document.querySelector<HTMLElement>('.directory-mark')!;
     const marks = [...document.querySelectorAll<HTMLTemplateElement>('template[data-mark]')];
     const original = mark.firstElementChild!;
-    function apply(s: DiscoverState) {
+    function apply(s: DiscoverState, requested: number) {
+      if (!rows) return;
       if ((mark.dataset.type ?? '') !== s.type) {
         const icon = marks.find((m) => m.dataset.mark === s.type);
         mark.dataset.type = s.type;
@@ -177,78 +244,134 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       const now = new Date().toISOString();
       const query = { discipline: s.discipline || undefined, level: s.level || undefined, closing: s.closing || undefined, noFee: s.nofee, fullyFunded: s.funded };
       const totals = new Map<string, number>();
-      let shown = 0;
-      for (const c of cards) {
-        const d = c.dataset;
-        const facts = { type: d.type ?? '', disciplines: (d.disciplines ?? '').split(' ').filter(Boolean), levels: (d.levels ?? '').split(' ').filter(Boolean),
-          states: (d.states ?? '').split(' ').filter(Boolean), deadline: d.deadline || null, funding: d.funding, fee: d.fee === 'true' };
-        const open = d.closed === undefined && !(d.deadline && Date.parse(d.deadline) <= Date.parse(now));
-        const textHit = !s.q || matchesQuery(d.search ?? '', s.q) || (searchHits?.has(d.slug ?? '') ?? false);
-        const match = open && textHit && matchesFilters(facts, query, now);
-        if (match) {
-          for (const type of ['', facts.type]) totals.set(type, (totals.get(type) ?? 0) + 1);
+      const nowMs = Date.parse(now);
+      const matching = rows.filter(row => {
+        if (row.expires <= nowMs || (suggested && !matchesSuggestion(row.doc, choices))) return false;
+        if (s.q && !matchesQuery(row.search, s.q) && !searchHits?.has(row.doc.programme_slug)) return false;
+        if (!matchesFilters(row, query, now)) return false;
+        for (const type of ['', row.type]) totals.set(type, (totals.get(type) ?? 0) + 1);
+        return !s.type || row.type === s.type;
+      });
+      const shown = matching.length;
+      // The static index already has deadline order.
+      if (s.sort === 'recent') matching.sort((a, b) => compareListings(s.sort, a, b));
+      const last = Math.max(1, Math.ceil(shown / PAGE_SIZE));
+      currentPage = Math.max(1, Math.min(last, requested));
+      const visible = matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+      const nodes = visible.map(({doc}) => {
+        let card = cards.get(doc.cycle_id);
+        if (!card) {
+          card = resultCard(template!, doc, marks.find(m => m.dataset.mark === doc.type));
+          // Keep memory bounded even after paging through an entire catalogue.
+          if (cards.size >= 3 * PAGE_SIZE) cards.delete(cards.keys().next().value!);
+          cards.set(doc.cycle_id, card);
         }
-        const ok = match && (!s.type || facts.type === s.type);
-        c.hidden = !ok; if (ok) shown++;
-      }
+        return card;
+      });
+      if (nodes.length !== list.children.length || nodes.some((node, i) => node !== list.children[i])) list.replaceChildren(...nodes);
+      refreshCountdowns(list);
+      pages.hidden = last <= 1;
+      prev.hidden = currentPage <= 1;
+      next.hidden = currentPage >= last;
+      prev.href = url(s, currentPage - 1);
+      next.href = url(s, currentPage + 1);
+      document.getElementById('page-number')!.textContent = 'Page ' + currentPage + ' of ' + last;
       for (const radio of form.querySelectorAll<HTMLInputElement>('input[name=type]')) {
         const count = radio.nextElementSibling?.querySelector('small');
         if (count) count.textContent = String(totals.get(radio.value) ?? 0);
       }
       document.getElementById('preview-count')!.textContent = '(' + shown + ')';
-      const key = (c: HTMLElement) => ({ deadline: c.dataset.deadline || null, version: Number(c.dataset.version), name: c.querySelector('h3')?.textContent ?? '' });
-      cards.sort((a, b) => compareListings(s.sort, key(a), key(b))).forEach((c, i) => {
-        if (list.children[i] !== c) list.insertBefore(c, list.children[i] ?? null);
-      });
       document.getElementById('count')!.textContent = `${shown} open`;
       const body = document.getElementById('empty-body')!;
-      body.hidden = shown > 0 || cards.length === 0;
-      const onlySearch = !!s.q && appliedFilterCount(s) === 0;
+      body.hidden = shown > 0 || rows.length === 0;
+      const onlySearch = !!s.q && !suggested && appliedFilterCount(s) === 0;
       document.getElementById('empty-title')!.textContent = onlySearch ? `No matches for “${s.q}”.` : 'No open opportunities match these filters.';
       document.getElementById('empty-text')!.firstElementChild!.textContent = onlySearch ? 'Clear the search' : 'Clear filters';
       if (onlySearch) document.getElementById('empty-text')!.dataset.search = '1'; else delete document.getElementById('empty-text')!.dataset.search;
-      const n = appliedFilterCount(s); const badge = document.getElementById('applied')!;
+      const n = appliedFilterCount(s) + Number(suggested); const badge = document.getElementById('applied')!;
       badge.hidden = n === 0; const detail = document.createElement('span');
       detail.textContent = ' applied';
       badge.replaceChildren('(' + n, detail, ')');
-      history.replaceState(null, '', location.pathname + discoverQuery(s));
+      history.replaceState(null, '', url(s, currentPage));
     }
 
     let request = 0;
     let timer: number | undefined;
-    function update(delay = 0) {
+    let retryPage = 1;
+    async function update(delay = 0, requested = 1, move = false) {
       const id = ++request;
       window.clearTimeout(timer);
       const s = read();
       searchHits = null;
       showFilters(s);
-      apply(s);
+      error.hidden = true;
+      if (!rows) {
+        list.setAttribute('aria-busy', 'true');
+        document.getElementById('count')!.textContent = 'Finding opportunities…';
+        try { await loadIndex(); }
+        catch {
+          if (id === request) {
+            retryPage = requested;
+            error.hidden = false;
+            list.hidden = true;
+            document.getElementById('count')!.textContent = 'Results unavailable';
+          }
+          return;
+        } finally { if (id === request) list.removeAttribute('aria-busy'); }
+        if (id !== request) return;
+      }
+      list.hidden = false;
+      apply(s, requested);
+      if (move) {
+        const heading = document.getElementById('results-h')!;
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+      }
       if (s.q) timer = window.setTimeout(async () => {
         const hits = await pagefindSlugs(s.q);
-        if (hits && id === request) { searchHits = hits; apply(s); }
+        if (hits && id === request) { searchHits = hits; apply(s, requested); }
       }, delay);
     }
 
-    function restore() { write(parseDiscover(new URLSearchParams(location.search))); update(); }
+    async function restore() {
+      const params = new URLSearchParams(location.search);
+      const state = parseDiscover(params);
+      suggested = params.get('suggested') === '1';
+      choices = readSuggestions();
+      write(state);
+      const page = Number(params.get('page') || location.pathname.split('/')[2] || 1);
+      const requested = Number.isSafeInteger(page) && page > 0 ? page : 1;
+      // Page one already works offline. Defer the larger index until a query or page change.
+      if (!loading && error.hidden && !rows && !suggested && !discoverQuery(state) && requested === currentPage && Date.now() < Number(data.dataset.expires)) {
+        history.replaceState(null, '', url(state, requested));
+      } else await update(0, requested);
+      try {
+        const previous = JSON.parse(sessionStorage.getItem('gb.directory') ?? 'null');
+        if (previous && previous.url === location.pathname + location.search && document.referrer &&
+            new URL(document.referrer).origin === location.origin && new URL(document.referrer).pathname === '/p/' + previous.slug) {
+          requestAnimationFrame(() => {
+            scrollTo(0, previous.y);
+            [...list.querySelectorAll<HTMLElement>('[data-slug]')].find(c => c.dataset.slug === previous.slug)?.querySelector('a')?.focus({ preventScroll: true });
+          });
+        }
+      } catch { /* the URL still restores filters */ }
+    }
+    document.getElementById('index-retry')!.onclick = () => { void update(0, retryPage, true); };
+    for (const link of [prev, next]) link.addEventListener('click', e => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !error.hidden) return;
+      e.preventDefault();
+      const requested = currentPage + (link === prev ? -1 : 1);
+      history.pushState(null, '', url(read(), requested));
+      void update(0, requested, true);
+    });
     el<HTMLInputElement>('q')!.addEventListener('input', () => update(220));
     form.addEventListener('change', (e) => { if (e.target !== el('q')) update(); });
     form.addEventListener('submit', (e) => { e.preventDefault(); update(); });
-    document.getElementById('clear-all')!.addEventListener('click', () => { const q = read().q; write({ ...parseDiscover(new URLSearchParams()), q }); update(); });
-    document.getElementById('empty-clear')!.addEventListener('click', (e) => { e.preventDefault(); write(parseDiscover(new URLSearchParams())); update(); (el<HTMLInputElement>('q')!).focus(); });
+    document.getElementById('clear-all')!.addEventListener('click', () => { suggested = false; const q = read().q; write({ ...parseDiscover(new URLSearchParams()), q }); update(); });
+    document.getElementById('empty-clear')!.addEventListener('click', (e) => { e.preventDefault(); suggested = false; write(parseDiscover(new URLSearchParams())); update(); (el<HTMLInputElement>('q')!).focus(); });
     window.addEventListener('pageshow', (e) => { if (e.persisted) restore(); });
     window.addEventListener('popstate', restore);
     restore();
-
-    try {
-      const prev = JSON.parse(sessionStorage.getItem('gb.directory') ?? 'null');
-      if (prev && prev.url === location.pathname + location.search && document.referrer &&
-          new URL(document.referrer).origin === location.origin && new URL(document.referrer).pathname === '/p/' + prev.slug) {
-        requestAnimationFrame(() => {
-          scrollTo(0, prev.y);
-          cards.find((c) => c.dataset.slug === prev.slug)?.querySelector('a')?.focus({ preventScroll: true });
-        });
-      }
-    } catch { /* the URL still restores filters */ }
 
     // Mobile filters: the panel becomes a modal dialog with focus kept inside; closing returns focus to the button.
     const mq = window.matchMedia('(min-width: 900px)');
@@ -378,5 +501,16 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   .empty {background:#fff; padding:36px 22px; border-radius:24px}
   .empty p {margin:0}
   .results-head #count {white-space:nowrap}
+  #pages {display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:32px 0}
+  #pages [aria-live] {font-size:.92rem;font-variant-numeric:tabular-nums}
+  #results-h {scroll-margin-top:110px}
+  #index-error {margin:18px 0}
+  @media(max-width:899px) {
+    .chips {position:relative;display:flex;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;min-inline-size:0;padding:4px;scroll-padding:8px}
+    .chip {flex:none;white-space:nowrap}
+    .chip span {width:auto;min-height:40px;padding-inline:13px}
+    .page-head {padding-bottom:10px}
+  }
+  @media(forced-colors:active){.chip input:checked + span {border:3px solid Highlight;text-decoration:underline}}
   .filter-actions {padding-bottom:env(safe-area-inset-bottom)}
 </style>

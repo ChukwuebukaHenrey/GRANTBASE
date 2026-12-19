@@ -3,6 +3,7 @@ import Arrow from './Arrow.astro';
 import Stamp from './Stamp.astro';
 
 const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
+const remindersPaused = staging && import.meta.env.PUBLIC_STAGING_REMINDERS_ENABLED !== 'true';
 const digestPaused = staging && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
 ---
 <div class="notification-grid" id="workspace-notifications" hidden>
@@ -14,13 +15,13 @@ const digestPaused = staging && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
       <label id="reminder-label" hidden>
         <span>Email reminders</span>
         <span class="choice" id="reminder-choice" aria-hidden="true"></span>
-        <input type="checkbox" id="reminder-toggle" aria-describedby="reminder-rule" disabled />
+        <input type="checkbox" id="reminder-toggle" data-paused={String(remindersPaused)} aria-describedby="reminder-rule" disabled />
       </label>
       <p id="reminder-feedback" role="status">Loading your settings…</p>
       <a id="reminder-login" class="btn has-icon" href="/account?next=/notifications" hidden>Sign in to manage <Arrow /></a>
       <button id="reminder-retry" type="button" class="btn secondary small" hidden>Try again</button>
     </div>
-    {staging && <p class="note">Staging saves your preference. Email delivery is still being set up.</p>}
+    {remindersPaused && <p class="note">Staging saves your preference. Reminder emails are paused.</p>}
   </section>
 
   <section class="upcoming" aria-labelledby="upcoming-heading">
@@ -110,7 +111,8 @@ const digestPaused = staging && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
       if (currentUser !== user) return;
       if (error) throw error;
       savedChoice = requested;
-      feedback.textContent = requested ? 'Email reminders turned on.' : 'Email reminders turned off.';
+      feedback.textContent = !requested ? 'Email reminders turned off.'
+        : toggle.dataset.paused === 'true' ? 'Preference saved. Reminder emails are paused.' : 'Email reminders turned on.';
     } catch {
       if (currentUser === user) feedback.textContent = 'Could not save your preference. Please try again.';
     } finally {

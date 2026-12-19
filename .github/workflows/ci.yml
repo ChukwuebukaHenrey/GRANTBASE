@@ -26,6 +26,7 @@ jobs:
       - run: npm test
       - run: sudo apt-get install -y postgresql-client
       - run: npm run test:db
+      - run: bash scripts/test-restore.sh
       - name: Astro check (site + admin) against an empty catalogue
         run: mkdir -p apps/site/src/data && echo '[]' > apps/site/src/data/catalogue.json && npm run check --workspace @grantbase/site
       - name: Build the site against an empty catalogue
