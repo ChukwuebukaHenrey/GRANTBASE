@@ -1,0 +1,338 @@
+---
+import Stamp from './Stamp.astro';
+---
+<section id="deadline-calendar" aria-label="Application deadlines" hidden>
+  <div class="cal-tools">
+    <div id="cal-source" role="group" aria-label="Show deadlines for" hidden>
+      <button type="button" id="cal-mine" aria-pressed="true">Saved</button>
+      <button type="button" id="cal-all" aria-pressed="false">All open</button>
+    </div>
+    <span>West Africa Time (WAT)</span>
+  </div>
+  <div class="cal-layout">
+    <section class="cal-paper" aria-labelledby="cal-month">
+      <div class="cal-bar">
+        <h2 id="cal-month" aria-live="polite"></h2>
+        <div class="cal-move">
+          <button id="cal-prev" type="button" aria-label="Previous month">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M13 4l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="cal-today" type="button">Today</button>
+          <button id="cal-next" type="button" aria-label="Next month">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 4l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <p id="cal-help" class="visually-hidden">Move between days with the arrow keys. Use Page Up and Page Down to change month.</p>
+      <table role="grid" aria-labelledby="cal-month" aria-describedby="cal-help">
+        <thead>
+          <tr>{['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map(day =>
+            <th scope="col" aria-label={day}>{day.slice(0,3)}</th>)}</tr>
+        </thead>
+        <tbody id="cal-days"></tbody>
+      </table>
+      <div class="cal-foot">
+        <span id="cal-count"></span>
+        <button id="cal-jump" class="link-btn" type="button" hidden>Next deadline</button>
+      </div>
+    </section>
+    <section class="cal-agenda" aria-labelledby="cal-day">
+      <div class="cal-date">
+        <div>
+          <p id="cal-weekday"></p>
+          <h2 id="cal-day"></h2>
+        </div>
+        <Stamp kind="flag" />
+      </div>
+      <p role="status" id="cal-status"></p>
+      <ul id="cal-list"></ul>
+      <a href="/discover" class="btn" id="cal-discover" hidden>Explore opportunities</a>
+    </section>
+  </div>
+  <section id="cal-undated" hidden>
+    <h2>No fixed deadline</h2>
+    <ul id="cal-rolling"></ul>
+  </section>
+  <template id="cal-entry">
+    <li>
+      <div>
+        <p></p>
+        <a class="cal-name"></a>
+      </div>
+      <button type="button" class="btn small">
+        <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/>
+        </svg>
+        Download .ics
+      </button>
+    </li>
+  </template>
+</section>
+
+<script>
+  import type { PublicDoc } from '../lib/data';
+  import { listingBoundary } from '../../../../packages/catalogue/src/index.ts';
+  import { isOpen } from '../../../../packages/catalogue/src/display.ts';
+  import { todayWAT } from '../../../../packages/eligibility/src/engine.ts';
+
+  type CalendarData = { items: {doc: PublicDoc; stage: string}[]; userId: string | null; catalogue?: PublicDoc[] };
+  const calendar = document.querySelector<HTMLElement>('#deadline-calendar')!;
+  const el = (key: string) => calendar.querySelector<HTMLElement>('#cal-' + key)!;
+  const monthLabel = new Intl.DateTimeFormat('en-GB', { month:'long', year:'numeric', timeZone:'UTC' });
+  const dateLabel = new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'long', timeZone:'UTC' });
+  const weekdayLabel = new Intl.DateTimeFormat('en-GB', { weekday:'long', timeZone:'UTC' });
+  const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone:'Africa/Lagos', hour:'2-digit', minute:'2-digit', hour12:false });
+
+  // Keys are Lagos calendar dates. UTC arithmetic keeps month boundaries independent of the browser's time zone.
+  const asKey = (date: Date) => date.toISOString().slice(0, 10);
+  const dayAfter = (key: string, offset: number) => asKey(new Date(Date.parse(key) + offset * 86400000));
+  const weekday = (date: Date) => (date.getUTCDay() + 6) % 7;
+  function shiftMonth(key: string, delta: number) {
+    const date = new Date(key);
+    const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + delta + 1, 0));
+    last.setUTCDate(Math.min(last.getUTCDate(), date.getUTCDate()));
+    return asKey(last);
+  }
+
+  // RFC 5545 text escaping and folding. A continuation space counts towards the 75-octet limit.
+  function fold(line: string) {
+    const encoder = new TextEncoder();
+    let size = 0, result = '';
+    for (const ch of line) {
+      const bytes = encoder.encode(ch).length;
+      if (size + bytes > 75) { result += '\r\n '; size = 1; }
+      size += bytes;
+      result += ch;
+    }
+    return result;
+  }
+  function download(doc: PublicDoc) {
+    const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const clean = (s: string) => s.replace(/\\/g, '\\\\').replace(/[;,]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
+    const url = new URL('/p/' + encodeURIComponent(doc.programme_slug), location.origin);
+    // A date without a time is an all-day event. Never export the internal end-of-day sort key.
+    const start = doc.deadline_at ? 'DTSTART:' + stamp(new Date(doc.deadline_at))
+      : 'DTSTART;VALUE=DATE:' + doc.deadline_on!.replaceAll('-', '');
+    const lines = [
+      'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Grantbase//Application deadlines//EN','BEGIN:VEVENT',
+      'UID:' + encodeURIComponent(doc.cycle_id) + '@' + location.hostname,
+      'DTSTAMP:' + stamp(new Date()), start, 'TRANSP:TRANSPARENT',
+      'SUMMARY:' + clean('Deadline for ' + doc.programme_name),
+      'DESCRIPTION:' + (doc.deadline_at ? '' : 'Time not stated. ') + 'Check the official page before applying.',
+      'URL:' + url.href,'END:VEVENT','END:VCALENDAR',
+    ];
+    const file = new Blob([lines.map(fold).join('\r\n') + '\r\n'], {type:'text/calendar;charset=utf-8'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = doc.programme_slug + '.ics';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+
+  let data: CalendarData;
+  let all = false;
+  let chosen = '';
+  let dates: string[] = [];
+  const entries = new Map<string, PublicDoc[]>();
+  const countLabel = (count: number) => count + (count === 1 ? ' deadline' : ' deadlines');
+  function entry(doc: PublicDoc) {
+    const item = (el('entry') as HTMLTemplateElement).content.cloneNode(true) as DocumentFragment;
+    const link = item.querySelector('a')!;
+    link.textContent = doc.programme_name;
+    link.href = '/p/' + encodeURIComponent(doc.programme_slug);
+    item.querySelector('p')!.textContent = doc.deadline_at ? 'Closes at ' + timeLabel.format(new Date(doc.deadline_at)) + ' WAT'
+      : doc.deadline_on ? 'Time not stated' : doc.rolling ? 'Rolling applications' : 'Open when checked';
+    const button = item.querySelector('button')!;
+    button.hidden = !listingBoundary(doc);
+    button.setAttribute('aria-label', 'Download .ics for ' + doc.programme_name);
+    button.onclick = () => download(doc);
+    return item;
+  }
+
+  function show(key: string, focus = false) {
+    chosen = key;
+    const date = new Date(key);
+    const month = key.slice(0,7);
+    const first = month + '-01';
+    const length = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    const offset = weekday(new Date(first));
+    const today = todayWAT();
+    const grid = el('days');
+    grid.replaceChildren();
+    const title = monthLabel.format(date);
+    if (el('month').textContent !== title) el('month').textContent = title;
+    let count = 0;
+    for (let row = 0; row < Math.ceil((offset + length) / 7); row++) {
+      const tr = document.createElement('tr');
+      for (let col = 0; col < 7; col++) {
+        const number = row * 7 + col - offset + 1;
+        const cell = tr.insertCell();
+        if (number < 1 || number > length) continue;
+        const day = month + '-' + String(number).padStart(2, '0');
+        const n = entries.get(day)?.length ?? 0;
+        count += n;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = String(number);
+        button.dataset.day = day;
+        button.tabIndex = day === chosen ? 0 : -1;
+        button.setAttribute('aria-label', [weekdayLabel.format(new Date(day)),number,title, countLabel(n)].join(' '));
+        if (day === today) button.setAttribute('aria-current', 'date');
+        if (n) button.className = 'due';
+        cell.setAttribute('aria-selected', String(day === chosen));
+        cell.append(button);
+      }
+      grid.append(tr);
+    }
+    el('count').textContent = countLabel(count) + ' this month';
+    const next = dates.find(day => day > key);
+    el('jump').hidden = !next && (!dates.length || dates[0] === key);
+    el('jump').textContent = next ? 'Next deadline' : 'First deadline';
+    el('jump').onclick = () => show(next ?? dates[0], true);
+    el('weekday').textContent = weekdayLabel.format(date);
+    el('day').textContent = dateLabel.format(date);
+    const docs = entries.get(key) ?? [];
+    const empty = !entries.size && el('undated').hidden;
+    el('status').textContent = empty
+      ? (all ? 'No open opportunities right now.' : 'Save an open opportunity to see it on your calendar.')
+      : docs.length ? countLabel(docs.length) + ' on ' + dateLabel.format(date) : 'No deadlines on ' + dateLabel.format(date) + '.';
+    el('status').classList.toggle('visually-hidden', docs.length > 0);
+    el('list').replaceChildren(...docs.map(entry));
+    const discover = el('discover') as HTMLAnchorElement;
+    discover.hidden = !empty;
+    const guest = !all && !data.userId;
+    if (guest) el('status').textContent = 'Sign in to see deadlines for your saved opportunities.';
+    discover.href = guest ? '/account?next=/calendar' : '/discover';
+    discover.textContent = guest ? 'Sign in' : 'Explore opportunities';
+    if (focus) grid.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus({preventScroll:true});
+  }
+
+  function update(reset: boolean) {
+    const now = new Date().toISOString();
+    const docs = all && data.catalogue ? data.catalogue : data.items.map(item => item.doc);
+    const undated: PublicDoc[] = [];
+    entries.clear();
+    for (const doc of docs.filter(d => isOpen(d, now))) {
+      const deadline = listingBoundary(doc);
+      if (!deadline) { undated.push(doc); continue; }
+      const key = todayWAT(deadline);
+      const list = entries.get(key) ?? [];
+      list.push(doc);
+      entries.set(key, list);
+    }
+    for (const list of entries.values()) list.sort((a,b) => Date.parse(listingBoundary(a)!) - Date.parse(listingBoundary(b)!));
+    dates = [...entries.keys()].sort();
+    el('source').hidden = !data.catalogue;
+    el('mine').setAttribute('aria-pressed', String(!all));
+    el('all').setAttribute('aria-pressed', String(all));
+    el('undated').hidden = !undated.length;
+    el('rolling').replaceChildren(...undated.map(entry));
+    show(reset ? dates[0] || todayWAT() : chosen);
+  }
+
+  document.addEventListener('gb:workspace', event => {
+    const incoming = (event as CustomEvent<CalendarData>).detail;
+    const reset = !data || incoming.userId !== data.userId;
+    data = incoming;
+    if (reset) all = !!data.catalogue && !data.items.some(({doc}) => isOpen(doc, new Date().toISOString()));
+    if (!data.catalogue) all = false;
+    calendar.hidden = false;
+    update(reset);
+  });
+  el('mine').onclick = () => { all = false; update(true); };
+  el('all').onclick = () => { all = true; update(true); };
+  el('prev').onclick = () => show(shiftMonth(chosen,-1));
+  el('next').onclick = () => show(shiftMonth(chosen,1));
+  el('today').onclick = () => show(todayWAT());
+  el('days').onclick = e => {
+    const key = (e.target as HTMLElement).closest('button')?.dataset.day;
+    if (key) show(key, true);
+  };
+  el('days').onkeydown = event => {
+    const offsets: Record<string, number> = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7,
+      Home:-weekday(new Date(chosen)), End:6-weekday(new Date(chosen)) };
+    if (event.key in offsets) show(dayAfter(chosen, offsets[event.key]), true);
+    else if (event.key === 'PageUp' || event.key === 'PageDown') show(shiftMonth(chosen, event.key === 'PageUp' ? -1 : 1), true);
+    else return;
+    event.preventDefault();
+  };
+</script>
+
+<style>
+  #deadline-calendar {container-type:inline-size;font-variant-numeric:tabular-nums;min-width:0;--line:color-mix(in srgb,var(--forest) 17%,transparent)}
+  .cal-tools,.cal-bar,.cal-date,.cal-foot {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .cal-tools {margin-bottom:18px;color:var(--muted);font-size:.94rem}
+  #cal-source,.cal-move {display:inline-flex;align-items:center;gap:4px}
+  #cal-source {background:var(--white);border-radius:var(--radius-pill);padding:4px}
+  #deadline-calendar :global(button:not(.btn,.link-btn)) {font:inherit;color:var(--forest);background:transparent;cursor:pointer;border:0;min-height:44px;padding:0;transition:background-color .18s var(--ease-out)}
+  #deadline-calendar #cal-source button {padding:0 22px;font-weight:600;border-radius:var(--radius-pill)}
+  #deadline-calendar #cal-source button[aria-pressed=true] {background:var(--forest);color:var(--citron)}
+  .cal-layout {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start;gap:18px}
+  .cal-paper,.cal-agenda,#cal-undated {background:var(--white);border-radius:var(--radius-xl);padding:28px}
+  #deadline-calendar h2 {margin:0;font-size:1.85rem;letter-spacing:-.04em;font-weight:600}
+  #deadline-calendar .cal-move button {display:grid;place-items:center;min-width:44px;border-radius:var(--radius-pill);background:var(--canvas)}
+  #deadline-calendar #cal-today {padding:0 16px}
+  table {width:100%;table-layout:fixed;margin:16px 0 6px}
+  th {font-weight:500;font-size:.91rem;color:var(--muted);height:40px}
+  table :global(td) {padding:3px}
+  #deadline-calendar table :global(td button) {width:100%;min-height:56px;border-radius:16px;position:relative;font-size:1.1rem}
+  #deadline-calendar table :global(.due) {background:var(--citron);font-weight:600}
+  table :global(.due::after) {content:'';position:absolute;bottom:12%;left:50%;transform:translateX(-50%);width:14px;height:3px;border-radius:4px;background:currentColor}
+  #deadline-calendar table :global([aria-current=date]) {box-shadow:inset 0 0 0 2px var(--forest)}
+  #deadline-calendar table :global([aria-selected=true] button) {background:var(--forest);color:var(--white);font-weight:600}
+  #deadline-calendar table :global([aria-selected=true] .due) {color:var(--citron)}
+  .cal-foot {margin:12px 3px 0;border-top:1px solid var(--line);padding-top:10px;min-height:50px;font-size:.93rem;color:var(--muted)}
+  .cal-agenda {background:var(--sky);overflow-wrap:anywhere}
+  .cal-date {flex-wrap:nowrap;padding-bottom:18px;border-bottom:1px solid var(--line)}
+  .cal-date :global(.stamp) {width:29%;max-width:108px;flex:none}
+  #cal-weekday {margin:0 0 3px}
+  #deadline-calendar #cal-day {font-size:2.3rem}
+  #cal-status:not(.visually-hidden) {margin:20px 0 0;max-width:33ch}
+  #cal-discover {margin-top:18px}
+  #deadline-calendar ul {list-style:none;padding:0;margin:0}
+  #deadline-calendar ul :global(li) {padding:20px 0}
+  #deadline-calendar ul :global(li+li) {border-top:1px solid var(--line)}
+  #deadline-calendar ul :global(li:last-child) {padding-bottom:0}
+  #deadline-calendar ul :global(p) {font-weight:500;font-size:.94rem;margin:0 0 6px}
+  #deadline-calendar ul :global(.cal-name) {font-weight:600;font-size:1.37rem;line-height:1.23;letter-spacing:-.025em;text-decoration:none;display:block;padding-bottom:8px;overflow-wrap:anywhere}
+  #deadline-calendar ul :global(.btn) {margin-top:16px;gap:8px}
+  #cal-undated {margin-top:18px}
+  #cal-undated :global(li) {display:flex;align-items:baseline;gap:12px}
+  #cal-undated :global(li div) {display:flex;align-items:baseline;gap:12px;width:100%}
+  #cal-undated :global(li div p) {flex:0 0 28%;color:var(--muted)}
+  @media (hover:hover) {
+    #deadline-calendar :is(.cal-move,#cal-source) button:not([aria-pressed=true]):hover {background:var(--ivory)}
+    #deadline-calendar table :global([aria-selected=false] button:hover) {background:var(--sky)}
+    #deadline-calendar ul :global(.cal-name:hover) {text-decoration:underline}
+  }
+  @media(prefers-reduced-motion:no-preference) {
+    #cal-list :global(li) {animation:cal-in .22s var(--ease-out)}
+    @keyframes cal-in {from {transform:translateY(6px);opacity:.55}}
+  }
+  @container (max-width:795px) {
+    .cal-layout {grid-template-columns:minmax(0,1fr);gap:12px}
+    .cal-paper,.cal-agenda,#cal-undated {padding:22px}
+    .cal-date :global(.stamp) {width:86px}
+    #cal-undated :global(li div) {display:block}
+    #cal-undated {margin-top:12px}
+  }
+  @container (max-width:455px) {
+    .cal-tools {margin-bottom:12px}
+    .cal-paper {padding:16px 2px 8px;border-radius:22px}
+    .cal-bar,.cal-foot {margin-inline:12px}
+    #deadline-calendar h2 {font-size:1.42rem}
+    #deadline-calendar #cal-day {font-size:1.76rem}
+    #deadline-calendar .cal-move button {min-width:44px;font-size:.9rem}
+    #deadline-calendar #cal-today {padding:0 8px}
+    table {margin-top:6px}
+    table :global(td) {padding:2px 1px}
+    #deadline-calendar table :global(td button) {min-height:46px;border-radius:13px;font-size:1rem}
+    #deadline-calendar table :global(td button:focus-visible) {outline-offset:0;z-index:1}
+    th {font-size:.82rem}
+    .cal-foot {font-size:.85rem;gap:4px}
+    .cal-bar {gap:6px}
+    .cal-move {margin-left:auto}
+    .cal-agenda,#cal-undated {padding:20px;border-radius:22px}
+    #deadline-calendar ul :global(.cal-name) {font-size:1.22rem}
+  }
+</style>

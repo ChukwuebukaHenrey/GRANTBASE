@@ -1,0 +1,197 @@
+---
+import Arrow from './Arrow.astro';
+import Stamp from './Stamp.astro';
+
+const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
+const digestPaused = staging && !import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+---
+<div class="notification-grid" id="workspace-notifications" hidden>
+  <section aria-labelledby="reminders-heading" class="email-settings">
+    <Stamp kind="clock" />
+    <h2 id="reminders-heading">Deadline reminders</h2>
+    <p id="reminder-rule">Get an email 7 days and 2 days before a saved opportunity closes. Only deadlines with a confirmed time qualify.</p>
+    <div class="consent">
+      <label id="reminder-label" hidden>
+        <span>Email reminders</span>
+        <span class="choice" id="reminder-choice" aria-hidden="true"></span>
+        <input type="checkbox" id="reminder-toggle" aria-describedby="reminder-rule" disabled />
+      </label>
+      <p id="reminder-feedback" role="status">Loading your settings…</p>
+      <a id="reminder-login" class="btn has-icon" href="/account?next=/notifications" hidden>Sign in to manage <Arrow /></a>
+      <button id="reminder-retry" type="button" class="btn secondary small" hidden>Try again</button>
+    </div>
+    {staging && <p class="note">Staging saves your preference. Email delivery is still being set up.</p>}
+  </section>
+
+  <section class="upcoming" aria-labelledby="upcoming-heading">
+    <h2 id="upcoming-heading">Eligible deadlines <span id="eligible-count" hidden></span></h2>
+    <p id="upcoming-note">Loading saved opportunities…</p>
+    <ul id="eligible-deadlines" hidden></ul>
+    <a class="link-btn" href="/calendar">View deadline calendar <span aria-hidden="true">→</span></a>
+  </section>
+
+  <section class="digest-choice" aria-labelledby="digest-heading">
+    <Stamp kind="letter" />
+    <h2 id="digest-heading">Weekly digest</h2>
+    <p>One Thursday email with new opportunities and deadlines in the next seven days.</p>
+    {digestPaused && <p class="note">New subscriptions are paused on staging.</p>}
+    <a class="btn has-icon" href="/subscribe">{digestPaused ? 'About the digest' : 'Subscribe to the digest'} <Arrow /></a>
+  </section>
+
+  <section class="other-updates" aria-labelledby="updates-heading">
+    <h2 id="updates-heading">Other updates</h2>
+    <dl>
+      <div><dt>New cycles of watched programmes</dt><dd>Unavailable</dd></div>
+      <div><dt>Telegram reminders</dt><dd>Unavailable</dd></div>
+      <div><dt>Sponsored updates</dt><dd>Off</dd></div>
+    </dl>
+  </section>
+</div>
+
+<script>
+  import { supabase } from '../lib/supabase';
+  import { consentVersion } from '../lib/auth-flow';
+  import type { PublicDoc } from '../lib/data';
+  import { deadlineText, isOpen } from '../../../../packages/catalogue/src/display.ts';
+
+  type Workspace = { items: Array<{ doc: PublicDoc; stage: string }>; userId: string | null; catalogue: PublicDoc[] };
+  const toggle = document.querySelector<HTMLInputElement>('#reminder-toggle')!;
+  const control = document.getElementById('reminder-label')!;
+  const choice = document.getElementById('reminder-choice')!;
+  const feedback = document.getElementById('reminder-feedback')!;
+  const retry = document.querySelector<HTMLButtonElement>('#reminder-retry')!;
+  const login = document.getElementById('reminder-login')!;
+  const upcoming = document.getElementById('eligible-deadlines')!;
+  const note = document.getElementById('upcoming-note')!;
+  const count = document.getElementById('eligible-count')!;
+  let currentUser: string | null = null;
+  let savedChoice = false;
+
+  function showChoice(enabled: boolean) {
+    toggle.checked = enabled;
+    choice.textContent = enabled ? 'On' : 'Off';
+  }
+
+  async function loadSettings() {
+    const user = currentUser;
+    if (!user) return;
+    toggle.disabled = true;
+    control.hidden = true;
+    feedback.textContent = 'Loading your settings…';
+    retry.hidden = true;
+    try {
+      const { data, error } = await supabase.rpc('my_settings');
+      if (currentUser !== user) return;
+      if (error || typeof data?.reminders !== 'boolean') throw new Error();
+      savedChoice = data.reminders;
+      showChoice(savedChoice);
+      control.hidden = false;
+      feedback.textContent = '';
+      toggle.disabled = false;
+    } catch {
+      if (currentUser !== user) return;
+      feedback.textContent = 'Could not load your reminder settings.';
+      retry.hidden = false;
+    }
+  }
+
+  retry.onclick = () => void loadSettings();
+  toggle.onchange = async () => {
+    const user = currentUser;
+    if (!user || toggle.disabled) return;
+    const requested = toggle.checked;
+    toggle.disabled = true;
+    choice.textContent = 'Saving…';
+    feedback.textContent = 'Saving your preference…';
+    try {
+      const { error } = await supabase.rpc('set_reminder_consent', {
+        p_granted: requested, p_text_version: consentVersion,
+      });
+      if (currentUser !== user) return;
+      if (error) throw error;
+      savedChoice = requested;
+      feedback.textContent = requested ? 'Email reminders turned on.' : 'Email reminders turned off.';
+    } catch {
+      if (currentUser === user) feedback.textContent = 'Could not save your preference. Please try again.';
+    } finally {
+      if (currentUser === user) {
+        showChoice(savedChoice);
+        toggle.disabled = false;
+      }
+    }
+  };
+
+  document.addEventListener('gb:workspace', event => {
+    document.getElementById('workspace-notifications')!.hidden = false;
+    const { userId, items } = (event as CustomEvent<Workspace>).detail;
+    const changed = userId !== currentUser;
+    currentUser = userId;
+    login.hidden = !!userId;
+    upcoming.replaceChildren();
+    if (!userId) {
+      toggle.disabled = true;
+      control.hidden = retry.hidden = count.hidden = upcoming.hidden = true;
+      feedback.textContent = '';
+      note.hidden = false;
+      note.textContent = 'Sign in to see which saved opportunities qualify for reminders.';
+      return;
+    }
+    if (changed) void loadSettings();
+
+    const now = new Date().toISOString();
+    const eligible = items.map(item => item.doc)
+      .filter((doc): doc is PublicDoc & { deadline_at: string } => !!doc.deadline_at && isOpen(doc, now))
+      .sort((a, b) => Date.parse(a.deadline_at) - Date.parse(b.deadline_at));
+    count.textContent = String(eligible.length);
+    count.hidden = false;
+    upcoming.hidden = eligible.length === 0;
+    note.hidden = eligible.length > 0;
+    note.textContent = items.length ? 'None of your saved opportunities has a confirmed upcoming deadline time.' : 'Save an opportunity with a confirmed deadline time to see it here.';
+    for (const doc of eligible) {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '/p/' + encodeURIComponent(doc.programme_slug);
+      link.textContent = doc.programme_name;
+      const time = document.createElement('time');
+      time.dateTime = doc.deadline_at;
+      time.textContent = deadlineText(doc);
+      link.append(time);
+      row.append(link);
+      upcoming.append(row);
+    }
+  });
+</script>
+
+<style>
+  .notification-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  section {min-width:0;padding:clamp(20px,3vw,36px);border-radius:var(--radius-xl);background:white;overflow-wrap:anywhere}
+  h2 {font-size:clamp(1.5rem,2.4vw,2rem);margin:0 0 14px}
+  p {margin:0;max-width:46ch}
+  .email-settings {background:var(--sky)}
+  .digest-choice {background:var(--lilac)}
+  section :global(.stamp) {width:110px;margin:-8px 0 12px -9px}
+  .note {margin-top:14px;font-size:.94rem}
+  .consent,.digest-choice .btn {margin-top:20px}
+  #reminder-feedback:not(:empty) {margin:12px 0;font-size:.96rem}
+  #reminder-label {display:flex;align-items:center;gap:12px;border-radius:18px;background:white;min-height:62px;padding:12px 16px;font-weight:600;cursor:pointer}
+  #reminder-label:has(:disabled) {cursor:progress}
+  .choice {margin-left:auto;font-size:.94rem;font-weight:400}
+  #reminder-toggle {appearance:none;cursor:inherit;flex:none;width:52px;height:30px;min-height:0;border:2px solid var(--forest);border-radius:40px;background:white;margin:0;padding:3px}
+  #reminder-toggle::before {display:block;content:"";width:20px;height:20px;background:var(--forest);border-radius:50%}
+  #reminder-toggle:checked {background:var(--forest)}
+  #reminder-toggle:checked::before {transform:translateX(22px);background:var(--citron)}
+  #eligible-count {display:inline-grid;place-items:center;font-size:1rem;min-width:34px;height:34px;vertical-align:middle;background:var(--citron);border-radius:24px;letter-spacing:0}
+  .upcoming {display:flex;flex-direction:column;align-items:flex-start}
+  .upcoming .link-btn {margin-top:auto;gap:10px;padding-top:14px}
+  .upcoming ul,dl {width:100%;padding:0;list-style:none;margin:0}
+  .upcoming :global(li), dl div {border-top:1px solid var(--color-border)}
+  .upcoming :global(li a) {display:block;padding:14px 0;font-weight:600;text-decoration:none;line-height:1.35}
+  .upcoming :global(time) {display:block;margin-top:6px;font-size:.93rem;font-weight:400;color:var(--muted)}
+  dl div {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:18px 0}
+  dt {flex:1 0 min(100%,160px)}
+  dd {margin:0;font-size:.9rem;border-radius:24px;background:var(--ivory);padding:5px 12px}
+  @media (hover:hover){.upcoming :global(li a:hover) {text-decoration:underline}}
+  @media (prefers-reduced-motion:no-preference){#reminder-toggle::before {transition:transform .2s var(--ease-out)}}
+  @media (forced-colors:active){#reminder-toggle {appearance:auto}#reminder-toggle::before {display:none}}
+  @media (max-width:800px){.notification-grid {grid-template-columns:minmax(0,1fr);gap:14px}section :global(.stamp) {width:92px}}
+</style>

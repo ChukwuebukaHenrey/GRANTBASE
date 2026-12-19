@@ -1,0 +1,245 @@
+---
+import Artwork from './Artwork.astro';
+import { TYPE_LABEL } from '../../../../packages/catalogue/src/index.ts';
+import { DISCIPLINE_LABEL, LEVEL_LABEL, STATE_LABEL } from '../../../../packages/catalogue/src/display.ts';
+
+const featured = ['scholarship', 'grant', 'internship', 'fellowship'];
+const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !== 'hackathon' && !featured.includes(type))];
+---
+<section id="workspace-preferences" aria-label="Discovery preferences" hidden>
+  <div class="prefs-layout">
+    <form id="prefs-form" autocomplete="off">
+      <fieldset aria-describedby="prefs-help">
+        <legend>What interests you?</legend>
+        <p id="prefs-help">Pick as many as you like. Leave all unchecked to see every type.</p>
+        <div class="prefs-tiles">
+          {featured.map(type => (
+            <label data-type={type}>
+              <input type="checkbox" name="types" value={type} />
+              <Artwork kind={type} />
+              <span>{TYPE_LABEL[type]}</span>
+            </label>
+          ))}
+        </div>
+        <div class="prefs-types">
+          {remaining.map(type => (
+            <label>
+              <input type="checkbox" name="types" value={type} />
+              {TYPE_LABEL[type]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>About you</legend>
+        <p>All fields are optional. Your stage, state and citizenship also appear in your local account settings.</p>
+        <div class="prefs-fields">
+          <label class="field"><span>Discipline</span>
+            <select name="discipline">
+              <option value="">Not set</option>
+              {Object.entries(DISCIPLINE_LABEL).filter(([key]) => key !== 'general').map(([key, label]) => <option value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label class="field"><span>Current stage</span>
+            <select name="level">
+              <option value="">Not set</option>
+              {Object.entries(LEVEL_LABEL).filter(([key]) => key !== 'any').map(([key, label]) => <option value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label class="field"><span>Nigerian state of origin</span>
+            <select name="state_of_origin">
+              <option value="">Not set</option>
+              {Object.entries(STATE_LABEL).map(([key, label]) => <option value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label class="field"><span>Citizenship</span>
+            <input name="citizenship" type="text" placeholder="e.g. NG, GH" autocapitalize="characters" spellcheck="false"
+              aria-describedby="prefs-codes" maxlength="90" />
+            <small id="prefs-codes">Two-letter country codes, separated by commas.</small>
+          </label>
+        </div>
+      </fieldset>
+      <footer>
+        <p>Saved only in this browser. Anyone using this browser can see these choices.</p>
+        <div class="prefs-actions">
+          <button class="btn" type="submit">Save preferences</button>
+          <button class="link-btn" id="prefs-clear" type="button">Clear all</button>
+        </div>
+        <p id="prefs-message" role="status"></p>
+      </footer>
+    </form>
+    <section class="prefs-preview" aria-labelledby="prefs-title">
+      <div class="prefs-top">
+        <Artwork kind="sun" />
+        <h2 id="prefs-title">Suggestions</h2>
+        <p id="prefs-count" role="status"></p>
+      </div>
+      <p>Listings with missing requirements can appear here. Check eligibility with the organiser.</p>
+      <ul id="prefs-list"></ul>
+      <p id="prefs-empty" hidden>Try clearing a choice or browsing the full catalogue.</p>
+      <button id="prefs-more" type="button" class="link-btn" aria-controls="prefs-list" aria-expanded="false" hidden>Show all</button>
+      <a href="/discover" class="btn secondary">Explore Discover</a>
+    </section>
+  </div>
+</section>
+
+<script>
+  import { browse, TYPE_LABEL, type PublicDoc } from '../../../../packages/catalogue/src/index.ts';
+  import { isOpen, deadlineText } from '../../../../packages/catalogue/src/display.ts';
+
+  document.addEventListener('gb:workspace', event => {
+    const { catalogue } = (event as CustomEvent<{ catalogue: PublicDoc[] }>).detail;
+    const root = document.querySelector<HTMLElement>('#workspace-preferences')!;
+    const form = root.querySelector<HTMLFormElement>('#prefs-form')!;
+    const citizenship = form.querySelector<HTMLInputElement>('input[name=citizenship]')!;
+    const message = root.querySelector<HTMLElement>('#prefs-message')!;
+    const more = root.querySelector<HTMLButtonElement>('#prefs-more')!;
+    const list = root.querySelector<HTMLUListElement>('#prefs-list')!;
+    const checks = Array.from(form.querySelectorAll<HTMLInputElement>('input[name=types]'));
+    const field = (name: string) => form.elements.namedItem(name) as HTMLSelectElement;
+    const read = (key: string): Record<string, unknown> => {
+      const data = JSON.parse(localStorage.getItem(key) ?? '{}');
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    };
+    try {
+      const profile = read('gb.profile');
+      const discovery = read('gb.discovery');
+      field('discipline').value = String(discovery.discipline ?? '');
+      field('level').value = String(profile.level ?? '');
+      field('state_of_origin').value = String(profile.state_of_origin ?? '');
+      if (Array.isArray(profile.citizenship)) citizenship.value = profile.citizenship.join(', ');
+      for (const box of checks) box.checked = Array.isArray(discovery.types) && discovery.types.includes(box.value);
+    } catch {
+      message.textContent = 'Could not load saved choices. You can still preview suggestions.';
+    }
+
+    function choices() {
+      const codes = citizenship.value.trim().toUpperCase();
+      citizenship.setCustomValidity(!codes || /^[A-Z]{2}(?:\s*,\s*[A-Z]{2})*$/.test(codes)
+        ? '' : 'Use two-letter country codes separated by commas, for example NG, GH.');
+      return {
+        types: checks.filter(box => box.checked).map(box => box.value),
+        discipline: field('discipline').value || undefined,
+        level: field('level').value || undefined,
+        state_of_origin: field('state_of_origin').value || undefined,
+        citizenship: codes && citizenship.validity.valid ? [...new Set(codes.split(/\s*,\s*/))] : [],
+      };
+    }
+
+    function preview() {
+      const selected = choices();
+      const now = new Date().toISOString();
+      const results = browse(catalogue, {}, now).filter(doc =>
+        isOpen(doc, now) &&
+        (!selected.types.length || selected.types.includes(doc.type)) &&
+        (!selected.discipline || !doc.disciplines.length || doc.disciplines.includes('general') || doc.disciplines.includes(selected.discipline)) &&
+        (!selected.level || !doc.levels.length || doc.levels.includes('any') || doc.levels.includes(selected.level)) &&
+        (!selected.state_of_origin || !doc.eligible_states.length || doc.eligible_states.includes(selected.state_of_origin)) &&
+        (!selected.citizenship.length || !doc.eligible_nationalities.length || selected.citizenship.some(code => doc.eligible_nationalities.includes(code)))
+      );
+      root.querySelector('#prefs-count')!.textContent = results.length === 1 ? '1 open opportunity' : results.length + ' open opportunities';
+      root.querySelector<HTMLElement>('#prefs-empty')!.hidden = results.length > 0;
+      list.replaceChildren(...results.map((doc, index) => {
+        const row = document.createElement('li');
+        row.hidden = index >= 3;
+        const link = document.createElement('a');
+        link.href = '/p/' + encodeURIComponent(doc.programme_slug);
+        link.textContent = doc.programme_name;
+        const note = document.createElement('small');
+        note.textContent = (TYPE_LABEL[doc.type] ?? doc.type) + ' · ' + deadlineText(doc);
+        row.append(link, note);
+        return row;
+      }));
+      more.hidden = results.length <= 3;
+      more.setAttribute('aria-expanded', 'false');
+      more.textContent = 'Show all ' + results.length;
+    }
+
+    more.addEventListener('click', () => {
+      const expand = more.getAttribute('aria-expanded') !== 'true';
+      Array.from(list.children).forEach((row, index) => (row as HTMLElement).hidden = !expand && index >= 3);
+      more.setAttribute('aria-expanded', String(expand));
+      more.textContent = expand ? 'Show fewer' : 'Show all ' + list.children.length;
+    });
+    form.addEventListener('input', () => {
+      preview();
+      message.textContent = 'Preview updated. Save to keep these choices.';
+    });
+    root.querySelector('#prefs-clear')!.addEventListener('click', () => {
+      form.reset();
+      preview();
+      message.textContent = 'Save preferences to clear all these choices from this browser.';
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const { types, discipline, ...profile } = choices();
+      if (!form.reportValidity()) return;
+      try {
+        const updatedProfile = { ...read('gb.profile'), ...profile };
+        const updatedDiscovery = { ...read('gb.discovery'), types, discipline };
+        localStorage.setItem('gb.profile', JSON.stringify(updatedProfile));
+        localStorage.setItem('gb.discovery', JSON.stringify(updatedDiscovery));
+        citizenship.value = profile.citizenship.join(', ');
+        message.textContent = 'Preferences saved in this browser.';
+      } catch {
+        message.textContent = 'Could not save all choices. Check your browser storage settings.';
+      }
+    });
+    preview();
+    root.hidden = false;
+  }, { once: true });
+</script>
+
+<style>
+  #workspace-preferences { container: prefs / inline-size; min-width: 0; }
+  .prefs-layout { display: grid; align-items: start; gap: 1.25rem; color: var(--forest); overflow-wrap: anywhere; }
+  #prefs-form, .prefs-preview { min-width: 0; border: 1px solid var(--color-border); border-radius: 24px; background: var(--white); }
+  #prefs-form { padding: clamp(14px, 3cqi, 30px); }
+  #workspace-preferences p, #workspace-preferences small { margin: 0; color: var(--color-text-muted); font-size: .9rem; line-height: 1.48; }
+  #prefs-form legend, #prefs-title { font: 600 clamp(1.35rem, 3cqi, 1.75rem)/1.12 var(--font-heading); letter-spacing: -.035em; margin: 0 0 .5rem; }
+  #prefs-form fieldset { margin: 0; padding-bottom: 1.5rem; }
+  #prefs-form fieldset + fieldset { border-top: 1px solid var(--color-border); }
+  #prefs-form fieldset + fieldset legend { float: left; width: 100%; padding-top: 1.5rem; }
+  #prefs-form fieldset + fieldset p { clear: both; }
+  .prefs-tiles, .prefs-fields { display: grid; gap: .7rem; margin-top: 1rem; }
+  .prefs-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prefs-tiles label, .prefs-types label { display: flex; align-items: center; gap: .45rem; border: 1px solid var(--color-border); cursor: pointer; font-weight: 600; font-size: .88rem; line-height: 1.25; }
+  .prefs-tiles label { position: relative; flex-direction: column; justify-content: end; text-align: center; padding: 1.1rem .25rem .8rem; border-radius: 16px; background: color-mix(in srgb, var(--accent, var(--citron)) 48%, white); }
+  #prefs-form input[type=checkbox] { flex: none; margin: 0; width: 18px; height: 18px; accent-color: var(--forest); cursor: pointer; }
+  .prefs-tiles input { position: absolute; inset: .6rem .6rem auto auto; }
+  .prefs-tiles :global(.art) { width: min(78%, 6rem); height: auto; margin-top: .55rem; }
+  .prefs-types { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .85rem; }
+  .prefs-types label { min-height: 44px; padding: .5rem .75rem; border-radius: 2rem; }
+  .prefs-types label:has(:checked) { background: var(--citron); }
+  .prefs-tiles label:has(:checked), .prefs-types label:has(:checked) { border-color: var(--forest); box-shadow: inset 0 0 0 1px var(--forest); }
+  .prefs-fields { align-items: start; gap: 1rem; }
+  .prefs-fields .field, .prefs-fields input, .prefs-fields select { min-width: 0; max-width: none; margin: 0; }
+  .prefs-fields select { text-overflow: ellipsis; }
+  #prefs-form footer { border-top: 1px solid var(--color-border); padding-top: 1rem; }
+  .prefs-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.25rem; margin-top: 1rem; }
+  #workspace-preferences #prefs-message:not(:empty) { margin-top: .75rem; color: var(--forest); font-weight: 600; }
+  .prefs-preview { padding: 1.25rem; }
+  .prefs-top { background: var(--forest); border-radius: 23px 23px 0 0; margin: -1.25rem -1.25rem 1rem; padding: 1.4rem 1.25rem; }
+  .prefs-top :global(.art) { float: right; width: min(22%, 56px); height: auto; margin-left: .25rem; }
+  #prefs-title { color: white; }
+  #workspace-preferences #prefs-count { color: var(--citron); }
+  #prefs-list { list-style: none; padding: 0; margin: 1rem 0 0; }
+  #prefs-list :global(li) { display: grid; gap: .35rem; border-top: 1px solid var(--color-border); padding: .9rem 0; }
+  #prefs-list :global(a) { line-height: 1.28; font-weight: 600; text-decoration: none; }
+  #prefs-list :global(a:hover) { text-decoration: underline; }
+  #prefs-list :global(small) { color: var(--color-text-muted); font-size: .85rem; line-height: 1.45; }
+  #prefs-more { display: flex; }
+  .prefs-preview .btn { margin-top: .75rem; width: 100%; }
+  @container prefs (min-width: 34rem) {
+    .prefs-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .prefs-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container prefs (min-width: 54rem) {
+    .prefs-layout { grid-template-columns: minmax(0, 1fr) 32%; }
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .prefs-tiles :global(.art) { transition: transform .2s var(--ease-out); }
+    .prefs-tiles label:hover :global(.art) { transform: rotate(-5deg) translateY(-3px); }
+    .prefs-types label:hover { border-color: var(--forest); }
+  }
+</style>

@@ -2,11 +2,13 @@
 // S6 Saved (member island). The static default is the signed-out prompt, so without JavaScript the page still says
 // what to do (QA-11); the script replaces it with "Loading…" and then the member's list.
 import Artwork from '../components/Artwork.astro';
+import WorkspaceNav from '../components/WorkspaceNav.astro';
 import Base from '../layouts/Base.astro';
 // Avoid replacing an existing private feed token while the staging calendar service is offline.
 const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' && import.meta.env.PUBLIC_STAGING_CALENDAR_ENABLED !== 'true';
 ---
 <Base title="Saved opportunities" noindex current="saved">
+  <WorkspaceNav current="saved" />
   <div class="page-head">
     <Artwork kind="saved" />
     <h1>Saved opportunities</h1>
@@ -16,8 +18,27 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
     <p>Sign in to see what you saved and get deadline reminders.</p>
     <p><a class="btn cta" href="/account?next=/saved">Sign in</a></p>
   </div>
+  <div id="saved-tools" hidden>
+    <div class="saved-filters" role="group" aria-label="Filter saved opportunities">
+      {Object.entries({all:'All saved', soon:'Closing soon', review:'Needs review', archived:'Archived'}).map(([key, title]) =>
+        <button type="button" data-filter={key} aria-pressed={key === 'all' ? 'true' : 'false'} aria-controls="list">
+          {title} <span aria-hidden="true">0</span>
+        </button>
+      )}
+    </div>
+    <a class="track-link" href="/tracker">Track applications
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h14m-6-6 6 6-6 6"/></svg>
+    </a>
+    <p id="filter-summary" role="status" aria-atomic="true"></p>
+  </div>
   <div class="agenda">
-    <div id="list" class="saved-list"></div>
+    <div>
+      <div id="list" class="saved-list"></div>
+      <div id="no-results" hidden>
+        <h2></h2>
+        <button type="button" class="btn secondary" id="reset-filter">Show all saved</button>
+      </div>
+    </div>
   <section class="card cal" id="cal" hidden>
     <h2>Add deadlines to your calendar</h2>
     {calendarPaused ? <p>Calendar links are paused on staging. Your saved opportunities are still available here.</p> : <p>Get a private calendar link that updates when deadlines change. Anyone with the link can see your saved deadlines, so don't share it.</p>}
@@ -28,27 +49,81 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   <script>
     import { supabase } from '../lib/supabase';
     import { randomToken } from '../../../../packages/platform/src/index.ts';
-    import { formatDeadline, listingBoundary, TYPE_LABEL } from '../../../../packages/catalogue/src/index.ts';
-    import { isOpen } from '../../../../packages/catalogue/src/display.ts';
+    import { browse, formatDeadline, listingBoundary, TYPE_LABEL } from '../../../../packages/catalogue/src/index.ts';
+    import { isOpen, shortDate } from '../../../../packages/catalogue/src/display.ts';
     import type { PublicDoc } from '../lib/data';
     const state = document.getElementById('state')!, list = document.getElementById('list')!;
     window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
     const signedOut = state.innerHTML;
     const cal = document.getElementById('cal')!;
+    const tools = document.getElementById('saved-tools')!;
+    const filters = [...tools.querySelectorAll<HTMLButtonElement>('button[data-filter]')];
+    const summary = document.getElementById('filter-summary')!;
+    const noResults = document.getElementById('no-results')!;
+    const reset = document.getElementById('reset-filter')!;
+    const stages = new Map<string, string>();
+    let docs: PublicDoc[] = [];
+    let active = 'all';
+    let deleting = false;
     function empty() {
       state.innerHTML = '<p>You haven&#39;t saved anything yet. Tap <strong>Save and remind me</strong> on any listing.</p><p><a class="btn" href="/discover">Browse opportunities</a></p>';
       cal.hidden = true;
+      tools.hidden = noResults.hidden = true;
+      list.replaceChildren();
     }
-    function group(d: PublicDoc) {
-      if (!isOpen(d, new Date().toISOString())) return 'Closed or awaiting review';
+    function group(d: PublicDoc, now: string) {
+      if (!isOpen(d, now)) return 'Closed or awaiting review';
       if (listingBoundary(d)) return 'Upcoming deadlines';
       return d.rolling ? 'Rolling applications' : 'No listed deadline';
     }
-    function agenda(docs: PublicDoc[]) {
+    function render() {
+      if (!docs.length) return empty();
+      const now = new Date().toISOString();
+      const open = docs.filter(d => isOpen(d, now));
+      const views: Record<string, {items: PublicDoc[]; hint: string; empty: string}> = {
+        all: {items: docs, hint: '', empty: ''},
+        soon: {
+          items: browse(open, {closing:'week'}, now),
+          hint: 'Deadlines in the next seven days.',
+          empty: 'Nothing closes in the next seven days.'
+        },
+        review: {
+          items: open.filter(d => (!listingBoundary(d) && !d.rolling) || d.eligibility?.source_conflict),
+          hint: 'Check the organiser’s page for missing dates or conflicting requirements.',
+          empty: 'No saved opportunities need review.'
+        },
+        archived: {
+          items: docs.filter(d => !isOpen(d, now)),
+          hint: 'Closed listings and registrations awaiting a fresh check.',
+          empty: 'No archived opportunities yet.'
+        }
+      };
+      tools.hidden = false;
+      for (const button of filters) {
+        const key = button.dataset.filter!;
+        button.setAttribute('aria-pressed', String(active === key));
+        button.querySelector('span')!.textContent = String(views[key].items.length);
+      }
+      const {items, hint, empty: message} = views[active];
+      summary.textContent = [items.length + (items.length === 1 ? ' opportunity' : ' opportunities'), hint].filter(Boolean).join(' · ');
+      noResults.hidden = items.length !== 0;
+      noResults.querySelector('h2')!.textContent = items.length ? '' : message;
+      list.replaceChildren();
+      agenda(items, now);
+    }
+    for (const button of filters) button.onclick = () => {
+      active = button.dataset.filter!;
+      render();
+    };
+    reset.onclick = () => {
+      filters[0].click();
+      filters[0].focus();
+    };
+    function agenda(visible: PublicDoc[], now: string) {
       const sections = ['Upcoming deadlines', 'Rolling applications', 'No listed deadline', 'Closed or awaiting review'];
       const groups = new Map<string, PublicDoc[]>();
-      for (const doc of docs) {
-        const title = group(doc);
+      for (const doc of visible) {
+        const title = group(doc, now);
         if (!groups.has(title)) groups.set(title, []);
         groups.get(title)!.push(doc);
       }
@@ -67,16 +142,20 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           item.dataset.type = d.type;
           const body = document.createElement('div');
           const label = document.createElement('span');
-          label.textContent = TYPE_LABEL[d.type] ?? d.type;
+          const stage = stages.get(d.cycle_id) ?? 'considering';
+          const progress = stage === 'preparing' ? 'Preparing' : stage === 'submitted' ? 'Submitted' : '';
+          label.textContent = (TYPE_LABEL[d.type] ?? d.type) + (progress ? ' · ' + progress : '');
           const link = document.createElement('a');
           link.href = '/p/' + d.programme_slug;
           link.textContent = d.programme_name + ' (' + d.label + ')';
           const meta = document.createElement('p');
           meta.textContent = d.status !== 'published' ? 'Closed'
-            : d.open_when_checked ? (isOpen(d, new Date().toISOString()) ? 'Open when checked · deadline not listed' : 'Registration needs rechecking')
+            : d.open_when_checked ? (isOpen(d, now) ? 'Open when checked · deadline not listed' : 'Registration needs rechecking')
+            : !isOpen(d, now) ? 'Closed'
             : d.deadline_at ? 'Deadline ' + formatDeadline(d.deadline_at).replace(/^\w{3} /, '')
-            : d.deadline_on ? 'Deadline ' + d.deadline_on + ' (time not stated)'
+            : d.deadline_on ? 'Deadline ' + shortDate(d.deadline_on) + ' (time not stated)'
             : d.rolling ? 'Rolling' : 'Deadline not announced';
+          if (isOpen(d, now) && d.eligibility?.source_conflict) meta.textContent += ' · Check eligibility with the organiser';
           body.append(label, link, meta);
           const remove = document.createElement('button');
           remove.className = 'btn secondary small';
@@ -84,19 +163,34 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           remove.textContent = 'Remove';
           remove.setAttribute('aria-label', 'Remove ' + d.programme_name);
           remove.onclick = async () => {
+            if (deleting) return;
+            if (progress && !confirm('Remove “' + d.programme_name + '” from Saved? You will also lose your “' + progress + '” progress in the application tracker.')) return;
+            deleting = true;
             remove.disabled = true;
-            const { error } = await supabase.from('save').delete().eq('cycle_id', d.cycle_id);
-            if (error) {
-              state.textContent = 'Could not remove. Please try again.';
+            remove.textContent = 'Removing…';
+            try {
+              // A tracker edit in another tab must not be deleted without the appropriate warning.
+              const { data, error } = await supabase.from('save').delete()
+                .eq('cycle_id', d.cycle_id).eq('application_stage', stage).select('cycle_id');
+              if (error) throw error;
+              if (!data?.length) {
+                summary.textContent = 'Your saved list changed. Refresh before removing this opportunity.';
+                return;
+              }
+              const index = [...list.querySelectorAll('button')].indexOf(remove);
+              docs = docs.filter(doc => doc.cycle_id !== d.cycle_id);
+              render();
+              if (index >= 0) {
+                const controls = list.querySelectorAll('button');
+                (controls[index] ?? controls[index-1] ?? (docs.length ? reset : state.querySelector('a')))?.focus();
+              }
+            } catch {
+              summary.textContent = 'Could not remove. Please try again.';
+            } finally {
+              deleting = false;
               remove.disabled = false;
-              return;
+              remove.textContent = 'Remove';
             }
-            const controls = [...list.querySelectorAll('button')];
-            const index = controls.indexOf(remove);
-            item.remove();
-            if (!ul.childElementCount) section.remove();
-            if (!list.childElementCount) empty();
-            (controls[index+1] ?? controls[index-1] ?? state.querySelector('a'))?.focus();
           };
           item.append(body, remove);
           ul.append(item);
@@ -108,15 +202,17 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
     if (!u.user) state.innerHTML = signedOut;
     else {
       // RLS: a member sees only their own saves; the public view gives the approved details.
-      const { data: saves, error } = await supabase.from('save').select('cycle_id, remind_days');
+      const { data: saves, error } = await supabase.from('save').select('cycle_id, remind_days, application_stage');
       if (error) state.innerHTML = '<p>We could not load your saved list. Check your connection and refresh.</p>';
       else if (!saves.length) empty();
       else {
-        const { data: docs, error: loadError } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
+        for (const save of saves) stages.set(save.cycle_id, save.application_stage);
+        const { data: rows, error: loadError } = await supabase.from('v_public_cycle').select('cycle_id, programme_slug, status, deadline_at, doc').in('cycle_id', saves.map((s) => s.cycle_id));
         if (loadError) state.textContent = 'We could not load your saved list. Check your connection and refresh.';
         else {
           state.textContent = '';
-          agenda(docs.map(({ doc, status, cycle_id, programme_slug }) => ({ ...doc, status, cycle_id, programme_slug })));
+          docs = rows.map(({ doc, status, cycle_id, programme_slug }) => ({ ...doc, status, cycle_id, programme_slug }));
+          if (docs.length) render();
           const missing = saves.length - docs.length;
           if (missing > 0) state.textContent = missing + ' saved item(s) were removed from Grantbase. We emailed you about each one.';
           cal.hidden = docs.length === 0;
@@ -139,8 +235,22 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   .saved-state:empty {display:none}
   .saved-state :global(p:last-child) {margin-bottom:0}
   .saved-state :global(.btn) {margin-top:10px}
-  .agenda {max-width:1060px;margin:46px auto;display:grid;align-items:start;gap:28px}
+  #saved-tools,.agenda {max-width:1060px;margin-inline:auto}
+  #saved-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 18px}
+  .saved-filters {display:flex;flex-wrap:wrap;gap:8px}
+  .saved-filters button,.track-link {display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;font-size:.96rem;font-weight:500;line-height:1.2;color:var(--forest)}
+  .saved-filters button {background:white;padding:8px 12px 8px 16px;border-radius:28px;border:1px solid #d9dfd8;cursor:pointer;transition:background-color .16s,color .16s,transform .13s var(--ease-out)}
+  .saved-filters button:active {transform:scale(.97)}
+  .saved-filters button[aria-pressed=true] {color:white;border-color:var(--forest);background:var(--forest)}
+  .saved-filters button span {display:inline-grid;place-items:center;border-radius:18px;min-width:25px;height:25px;padding-inline:5px;font-size:.86rem;color:var(--forest);background:var(--ivory);font-variant-numeric:tabular-nums}
+  .saved-filters button[aria-pressed=true] span {background:var(--citron)}
+  .track-link {text-underline-offset:4px}
+  #filter-summary {margin:0;flex-basis:100%;font-size:.94rem;color:var(--muted);font-variant-numeric:tabular-nums}
+  #no-results {background:white;border-radius:24px;padding:clamp(22px,4vw,48px);text-align:center}
+  #no-results h2 {margin:0 0 20px;text-wrap:balance}
+  .agenda {margin-block:24px 46px;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:28px}
   .agenda :global(h2) {font-size:clamp(1.35rem,2vw,1.72rem);line-height:1.16;letter-spacing:-.035em}
+  .saved-list {overflow-wrap:anywhere}
   .saved-list :global(ul) {list-style:none;display:grid;gap:12px;padding:0;margin:0 0 26px}
   .saved-list :global(li) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;background:white;padding:22px 22px 22px 58px;border-radius:22px;position:relative}
   .saved-list :global(li::before) {content:"";position:absolute;left:20px;top:0;width:23px;height:40px;clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);background:var(--accent)}
@@ -152,7 +262,12 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   .cal p {font-size:.95rem}
   .cal #calout {overflow-wrap:anywhere;color:var(--forest)}
   .cal #calout:empty {display:none}
-  @media(hover:hover){.saved-list :global(a:hover){text-decoration:underline}}
+  @media(hover:hover){.saved-list :global(a:hover){text-decoration:underline}.saved-filters button[aria-pressed=false]:hover {background:var(--ivory)}}
   @media(min-width:900px){.agenda {grid-template-columns:minmax(0,1fr) 320px}.cal {position:sticky;top:24px}}
-  @media(max-width:480px){.saved-list :global(li){padding:18px 18px 18px 40px}.saved-list :global(li::before){left:12px;width:17px;height:34px}.agenda {margin-top:28px;gap:0}}
+  @media(max-width:680px){
+    .saved-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+    .saved-filters button {padding:8px 10px;justify-content:space-between;font-size:.9rem;gap:5px;text-align:left}
+    #saved-tools {row-gap:6px}
+  }
+  @media(max-width:480px){.saved-list :global(li){padding:18px 18px 18px 40px}.saved-list :global(li::before){left:12px;width:17px;height:34px}.agenda {margin-top:20px;gap:16px}}
 </style>

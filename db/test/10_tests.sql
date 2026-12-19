@@ -73,9 +73,16 @@ do $$ begin insert into public.save(member_id, cycle_id) values ('00000000-0000-
   raise exception 'FAIL: saved an unpublished cycle'; exception when insufficient_privilege then raise notice 'ok - T05a cannot save an unpublished cycle'; end $$;
 do $$ begin insert into public.save(member_id, cycle_id) values ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000c1');
   raise exception 'FAIL: saved for another member'; exception when insufficient_privilege then raise notice 'ok - T05b cannot create a save for someone else'; end $$;
+select t.ok((select application_stage from public.save) = 'considering', 'Tracker starts in considering');
+update public.save set application_stage='preparing';
+select t.ok((select application_stage from public.save) = 'preparing', 'Owner can update progress');
+do $$ begin update public.save set application_stage='accepted';
+  raise exception 'unexpected tracker stage accepted'; exception when check_violation then null; end $$;
 select public.set_reminder_consent(true, 'v1');
 reset role;
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000b2');
+do $$ begin update public.save set application_stage='submitted';
+  if found then raise exception 'a different member changed tracker data'; end if; end $$;
 select t.ok((select count(*) from public.save) = 0, 'T05c member B cannot see member A''s saves');
 insert into public.save(member_id, cycle_id, remind_days) values ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000c1', '{7}');
 reset role;

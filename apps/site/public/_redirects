@@ -1,3 +1,5 @@
 # ADR-40: /discover is the canonical discovery route. Cloudflare Pages carries the query string to the destination.
 /browse /discover 301
 /browse.html /discover 301
+
+/applications /tracker 302

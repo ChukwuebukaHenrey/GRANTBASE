@@ -18,7 +18,7 @@ This notice explains what personal data Grantbase collects, why, how long we kee
 |---|---|---|---|
 | Email address, sign-in records and basic account information if you choose Google | You create an account with email or Google | To let you sign in and keep your saved list | Contract (providing the service you asked for) |
 | Your 18+ declaration | You create an account | Accounts are only for adults | Legal obligation / contract |
-| Saved opportunities and reminder settings | You save something | To show your list and send reminders | Contract |
+| Saved opportunities, personal application stages and reminder settings | You save something or update your tracker | To show your list and progress and send reminders | Contract |
 | Reminder consent (yes/no, date, wording version) | You turn reminders on or off | To send reminders only if you agreed, and prove it | Consent |
 | Email address and digest consent | You subscribe | To send the weekly digest | Consent (withdraw any time) |
 | Reports and submissions you send, and the email you give | You use those forms | To check listings and reply to you | Legitimate interest (keeping listings accurate and safe) |
@@ -30,7 +30,7 @@ We do not collect your BVN, NIN, bank details, photos, location or contacts, and
 
 ### Profile and "Check my fit"
 
-The profile you enter on the Account page (level, state, citizenship) is stored **in your browser only**. The fit check runs in your browser. We do not receive it. The result is an aid, not a decision: it never stops you from viewing or applying to anything. [Counsel: confirm no NDPA s.37 automated-decision obligations arise.]
+Your profile (level, state and citizenship) and your preferences for subjects and opportunity types are stored **in your browser only**. The fit check runs in your browser. We do not receive it. The result is an aid, not a decision: it never stops you from viewing or applying to anything. [Counsel: confirm no NDPA s.37 automated-decision obligations arise.]
 
 ## Who we share data with
 

@@ -4,6 +4,22 @@
 // Screen spec: docs/05-screens.md §A1–A4.
 import Stamp from '../../components/Stamp.astro';
 import Base from '../../layouts/Base.astro';
+const reviewFields = [
+  ['source', 'Official source', 'official_url'],
+  ['timing', 'Closing date', 'deadline_local'],
+  ['quotes', 'Source evidence', 'ev_field'],
+  ['rules', 'Eligibility', 'levels'],
+  ['fees', 'Application fee', 'fee_note'],
+  ['score', 'Review level', 'srctext'],
+];
+const confirmations = [
+  'I reviewed the organiser’s own page.',
+  'I checked the deadline and time zone or confirmed the registration policy.',
+  'The source supports the eligibility statements.',
+  'The listing contains no sensitive applicant data.',
+  'Any sponsorship is labelled separately.',
+  'I checked the listing preview against the source.',
+];
 ---
 <Base title="Editor console" noindex workspace>
   <noscript><p>The editor console needs JavaScript.</p></noscript>
@@ -19,16 +35,27 @@ import Base from '../../layouts/Base.astro';
       <button class="btn secondary" data-q="reports">Open reports</button>
       <button class="btn secondary" data-q="submissions">Submissions</button>
       <button class="btn secondary" data-q="source_leads">Collected leads</button>
+      <button class="btn secondary" data-q="hackathons" data-admin-only hidden>Hackathons</button>
       <button class="btn secondary" data-q="source_feeds" data-admin-only hidden>Source feeds</button>
       <button class="btn" data-q="new">+ New listing</button>
       </nav>
     </aside>
     <div class="workspace-main">
     <header class="workspace-heading">
-      <div><h1 class="ws-title">Editor console</h1><p id="queue-title"></p></div>
+      <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p></div>
       <Stamp kind="file" />
     </header>
     <section id="queue" aria-labelledby="queue-title"></section>
+    <p id="review-load" role="status"></p>
+    <template id="hackathon-intro">
+      <section class="event-intro">
+        <h2>Events to review</h2>
+        <p>Online, hybrid and Nigerian events from <a href="https://hackathons.hackclub.com/" target="_blank" rel="noopener noreferrer">Hack Club Hackathons</a>.</p>
+        <p>Dates show when the event takes place. Verify registration deadlines, fees and eligibility with the organiser before publishing.</p>
+        <p role="status"></p>
+        <button type="button" class="btn secondary" hidden>Try again</button>
+      </section>
+    </template>
     <template id="source-feed-form">
       <form class="card">
         <h2>Approve an RSS or Atom feed</h2>
@@ -48,6 +75,26 @@ import Base from '../../layouts/Base.astro';
     <section id="editor" hidden class="card">
       <h2 id="ed-title" tabindex="-1" style="margin-top:0">New listing</h2>
       <p id="lead-origin" class="muted" hidden></p>
+      <section class="review" aria-labelledby="review-h">
+        <header>
+          <div><h3 id="review-h" tabindex="-1">Editorial review</h3>
+          <p>Choose a field to inspect its source or update the listing.</p></div>
+          <Stamp kind="eye" />
+        </header>
+        <div class="review-fields">
+          {reviewFields.map(([id, title, target]) => (
+            <button type="button" data-review={id} data-target={target}>
+              <span>{title}</span>
+              <strong></strong>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
+            </button>
+          ))}
+        </div>
+        <div class="review-footer">
+          <a id="source-page" target="_blank" rel="noopener noreferrer nofollow" hidden>Open source in a new tab</a>
+          <button type="button" data-jump="checklist-h">Go to publishing checklist</button>
+        </div>
+      </section>
       <form id="ed">
         <fieldset><legend>Programme (stays the same every year)</legend>
           <label>Name <input name="name" required minlength="3" maxlength="160" /></label>
@@ -92,7 +139,25 @@ import Base from '../../layouts/Base.astro';
           <label>Contact email on the source <input id="srcmail" type="email" /></label>
           <p id="risk" role="status" class="muted">Risk: not checked</p>
         </fieldset>
-        <p style="display:flex;gap:var(--space-2);flex-wrap:wrap">
+        <section class="checklist" aria-labelledby="checklist-h">
+          <header>
+            <h3 id="checklist-h" tabindex="-1">Publishing checklist</h3>
+            <span id="check-total" role="status"></span>
+          </header>
+          <progress id="check-progress" value="0" max={confirmations.length} aria-labelledby="checklist-h"></progress>
+          <p id="review-advice"></p>
+          <div class="review-footer">
+            <button type="button" data-jump="review-h">Review evidence</button>
+            <button type="button" data-jump="summary-card">Open preview</button>
+          </div>
+          {confirmations.map(label => <label><input type="checkbox" /> <span>{label}</span></label>)}
+          <p class="muted">These checks are personal reminders. Editing the listing clears them. Grantbase checks permissions and evidence when you publish.</p>
+        </section>
+        <div class="deployment">
+          <div><strong>Latest publication</strong><p id="deployment-state" role="status"></p></div>
+          <button class="btn secondary small" type="button" id="reload-deployment" hidden>Refresh status</button>
+        </div>
+        <p class="publishing-actions">
           <button class="btn secondary" type="submit">Save draft</button>
           <button class="btn" type="button" id="publish">Publish</button>
           <button class="btn secondary" type="button" id="withdraw" style="color:var(--color-danger);border-color:var(--color-danger)">Withdraw…</button>
@@ -107,6 +172,7 @@ import Base from '../../layouts/Base.astro';
     import { supabase } from '../../lib/supabase';
     import { riskScore, slugify, host } from '../../../../../packages/catalogue/src/index.ts';
     import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
+    import { safeTarget } from '../../../../../packages/platform/src/index.ts';
     import { validateRule, type RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
     const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
     async function start() {
@@ -130,10 +196,11 @@ import Base from '../../layouts/Base.astro';
     field('name').addEventListener('input', () => { if (!current.programme_id) field('slug').value = slugify(field('name').value); $('#slug-preview').textContent = field('slug').value; });
 
     function addEvidence(e = { field: 'deadline', url: '', quote: '' }) {
-      const row = document.createElement('div'); row.className = 'ev'; row.style.cssText = 'display:grid;gap:4px;margin-bottom:8px';
+      const row = document.createElement('div'); row.className = 'ev';
       // built with DOM APIs: quotes come from third-party pages and must never be parsed as HTML
       const sel = document.createElement('select'); sel.name = 'ev_field';
-      for (const x of ['deadline','eligibility','benefit','fee','apply_link','open_status','other']) sel.add(new Option(x, x, false, x === e.field));
+      // Preserve existing detailed fields such as eligibility.citizenship.
+      for (const x of new Set(['deadline','eligibility','benefit','fee','apply_link','open_status','other',e.field])) sel.add(new Option(x, x, false, x === e.field));
       const url = Object.assign(document.createElement('input'), { name: 'ev_url', type: 'url', placeholder: 'https://… (official page)', value: e.url, required: true });
       const quote = Object.assign(document.createElement('textarea'), { name: 'ev_quote', maxLength: 400, rows: 2, placeholder: 'Exact sentence', value: e.quote, required: true });
       sel.setAttribute('aria-label','Evidence field');
@@ -142,7 +209,113 @@ import Base from '../../layouts/Base.astro';
       row.append(sel, url, quote);
       $('#evidence').append(row);
     }
-    $('#add-ev').onclick = () => addEvidence();
+    $('#add-ev').onclick = () => {
+      addEvidence();
+      refreshReview();
+      $('#evidence .ev:last-child select').focus();
+    };
+
+    const checks = [...f.querySelectorAll<HTMLInputElement>('.checklist input')];
+    function progress() {
+      const count = checks.filter(box => box.checked).length;
+      $('#check-total').textContent = count + ' of ' + checks.length + ' reviewed';
+      $<HTMLProgressElement>('#check-progress').value = count;
+    }
+    function jump(target: HTMLElement) {
+      target.focus({ preventScroll:true });
+      target.scrollIntoView({block:'center'});
+    }
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-target]')) {
+      b.onclick = () => jump(f.querySelector<HTMLElement>('[name="' + b.dataset.target + '"]') ?? $('#srctext'));
+    }
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-jump]')) {
+      b.onclick = () => {
+        if (b.dataset.jump === 'summary-card') {
+          $<HTMLDetailsElement>('#summary-card').open = true;
+          jump($('#summary-card summary'));
+        } else jump($('#' + b.dataset.jump));
+      };
+    }
+    function sourceUrl(value: string) {
+      try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && !url.username && !url.password ? url : null;
+      } catch { return null; }
+    }
+    let eligibility = 'Manual review';
+    function review(score: number) {
+      const notes: string[] = [];
+      const mark = (id: string, value: string, note?: string) => {
+        const item = $('[data-review="' + id + '"]');
+        item.querySelector('strong')!.textContent = value;
+        item.toggleAttribute('data-attention', !!note);
+        if (note) notes.push(note);
+      };
+      const source = sourceUrl(field('official_url').value);
+      const link = $<HTMLAnchorElement>('#source-page');
+      link.hidden = !source;
+      if (source) link.href = source.href; else link.removeAttribute('href');
+      const apply = field('apply_url').value;
+      mark('source', source?.hostname ?? 'Source pending', !source ? 'Add the official HTTPS URL.' :
+        apply && !sourceUrl(apply) ? 'Check the application URL.' : undefined);
+
+      const timed = field('deadline_local').value;
+      const date = field('deadline_on').value;
+      const open = field('open_when_checked').checked;
+      const kinds = [timed, date, open, field('rolling').checked].filter(Boolean).length;
+      mark('timing', !kinds ? 'Unconfirmed' : kinds > 1 ? 'Conflicting dates' :
+        timed ? timed.replace('T', ' ') + ' WAT' : date ? date + ' · date only' : open ? 'Weekly registration check' : 'Rolling',
+        kinds !== 1 ? 'Confirm one deadline or registration policy.' : undefined);
+      const quotes = [...f.querySelectorAll<HTMLElement>('.ev')].map(row => ({
+        field: row.querySelector('select')!.value,
+        url: sourceUrl(row.querySelector('input')!.value),
+        text: row.querySelector('textarea')!.value.trim(),
+      }));
+      const ready = quotes.filter(q => q.url && q.text);
+      const missing = ready.length !== quotes.length ? 'Complete each evidence URL and quote.' :
+        date && !ready.some(q => q.field === 'deadline') ? 'Add a deadline quote for the closing date.' :
+        open && !ready.some(q => q.field === 'open_status' && q.text.length >= 5) ? 'Add an open_status quote from the organiser.' : undefined;
+      mark('quotes', ready.length + ' of ' + quotes.length + ' quotes entered', missing);
+      if (open) notes.push('An admin must recheck registration and record fresh evidence within 24 hours of publishing.');
+      const supported = ready.some(q => q.field === 'eligibility' || q.field.startsWith('eligibility.'));
+      mark('rules', eligibility + (supported ? ' · quote entered' : ' · no quote'),
+        !$('#rule-problems').hidden ? 'Review the eligibility issues below.' : supported ? undefined : 'Check eligibility against the official source.');
+      const fee = field('fee_required').checked;
+      const note = field('fee_note').value.trim();
+      mark('fees', fee ? note ? 'Fee disclosed' : 'Missing fee note' : note ? 'See fee note' : 'No fee indicated',
+        fee && !note ? 'State the fee and what it covers.' : undefined);
+      const recorded = current.risk_score;
+      const level = Math.max(recorded ?? 0, score);
+      mark('score', (recorded == null ? '' : 'Saved ' + recorded + ' · ') + 'Preview ' + score,
+        level >= 40 ? 'High risk calls for admin review.' : level >= 20 ? 'Ask another editor to review the listing.' : undefined);
+      $('#review-advice').textContent = notes.join(' ') || 'Compare each statement with the original source before publishing.';
+    }
+    function refreshReview() {
+      for (const box of checks) box.checked = false;
+      progress();
+      review(risk().score);
+    }
+    f.addEventListener('input', event => {
+      if ((event.target as HTMLElement).closest('.checklist')) progress();
+      else refreshReview();
+    });
+    const reload = $<HTMLButtonElement>('#reload-deployment');
+    async function deployment() {
+      const output = $('#deployment-state');
+      const id = current.cycle_id;
+      reload.hidden = !id;
+      if (!id) { output.textContent = 'New draft'; return; }
+      reload.disabled = true;
+      output.textContent = 'Checking deployment…';
+      const {data, error} = await supabase.from('publication_version').select('id,build_status,verified_live_at')
+        .eq('cycle_id', id).order('id', {ascending:false}).limit(1).maybeSingle();
+      if (current.cycle_id !== id) return;
+      reload.disabled = false;
+      output.textContent = error ? 'Deployment status unavailable.' : !data ? 'No published version.' :
+        'Version ' + data.id + ' · ' + data.build_status + (data.verified_live_at ? ' · verified ' +
+          new Date(data.verified_live_at).toLocaleString('en-GB', {timeZone:'Africa/Lagos'}) + ' WAT' : '');
+    }
+    reload.onclick = () => void deployment();
 
     // live risk preview (advisory; the database also applies a structural floor at publish time)
     function risk() {
@@ -152,7 +325,6 @@ import Base from '../../layouts/Base.astro';
       $('#risk').textContent = `Risk ${r.score}: ${r.action === 'quarantine' ? 'admin must publish' : r.action === 'second_review' ? 'needs a second editor' : 'normal'}${r.signals.length ? ' (' + r.signals.join(', ') + ')' : ''}`;
       return r;
     }
-    f.addEventListener('input', risk);
 
     function lagosToUtc(local: string) { return local ? new Date(local + ':00+01:00').toISOString() : null; }   // WAT is UTC+1, no DST
     async function save(): Promise<boolean> {
@@ -187,17 +359,22 @@ import Base from '../../layouts/Base.astro';
         field: (row.querySelector('[name=ev_field]') as HTMLSelectElement).value, url: (row.querySelector('[name=ev_url]') as HTMLInputElement).value,
         quote: (row.querySelector('[name=ev_quote]') as HTMLTextAreaElement).value })).filter((e) => e.url && e.quote);
       if (ev.length) { const e = await supabase.from('cycle_evidence').insert(ev); if (e.error) { msg(friendlyDbError(e.error.message), true); return false; } }
+      review(r.score);
+      void deployment();
       msg('Saved as draft. Not public until you publish.'); return true;
     }
     f.onsubmit = async (e) => { e.preventDefault(); await save(); };
     // GB-F-041 / LOG-29: an eligibility rule with validation errors must never be published. Each problem is listed
     // with its path so the editor can find it; warnings are shown but do not block. The database remains the final check.
     async function ruleProblems(cycleId: string): Promise<RuleProblem[]> {
-      const { data: spec } = await supabase.from('eligibility_spec').select('rule').eq('cycle_id', cycleId).maybeSingle();
+      const { data: spec, error } = await supabase.from('eligibility_spec').select('rule,verified,source_conflict').eq('cycle_id', cycleId).maybeSingle();
+      if (cycleId === current.cycle_id) eligibility = error ? 'Rule unavailable' : spec?.source_conflict
+        ? 'Sources conflict' : spec?.verified ? 'Verified rule' : 'Manual review';
       return spec ? validateRule(spec.rule) : [];
     }
     function showProblems(problems: RuleProblem[]) {
       const box = $('#rule-problems'); box.replaceChildren(); box.hidden = problems.length === 0;
+      review(risk().score);
       if (!problems.length) return;
       const h = Object.assign(document.createElement('p'), { textContent: 'Eligibility rule problems' }); h.style.fontWeight = '600';
       const ul = document.createElement('ul');
@@ -212,6 +389,7 @@ import Base from '../../layouts/Base.astro';
       if (problems.some((p) => p.severity === 'error')) return msg('Not published: fix the eligibility rule errors listed below first.', true);
       const r = await supabase.rpc('publish_cycle', { p_cycle: current.cycle_id });
       if (r.error) return msg(friendlyDbError(r.error.message), true);
+      void deployment();
       msg(`Published (version ${r.data.version_id}). The site rebuilds within about 5 minutes${r.data.notified ? `; ${r.data.notified} saver(s) will be emailed about the change` : ''}.`);
     };
     $('#withdraw').onclick = async () => {
@@ -303,7 +481,7 @@ import Base from '../../layouts/Base.astro';
             await show('new');
             current.source_id = lead.source_id;
             field('name').value = lead.title.slice(0, 160);
-            field('name').dispatchEvent(new Event('input'));
+            field('name').dispatchEvent(new Event('input', {bubbles:true}));
             const origin = $('#lead-origin');
             origin.textContent = 'Collected lead. Verify the official page and evidence before publishing.';
             origin.hidden = false;
@@ -326,6 +504,77 @@ import Base from '../../layouts/Base.astro';
       }
     }
 
+    async function showHackathons(box: HTMLElement) {
+      if (!isAdmin) { box.textContent = 'Only admins can review these events.'; return; }
+      const template = $<HTMLTemplateElement>('#hackathon-intro');
+      box.replaceChildren(template.content.cloneNode(true));
+      const status = box.querySelector<HTMLElement>('[role=status]')!;
+      const retry = box.querySelector<HTMLButtonElement>('button')!;
+      retry.onclick = () => void showHackathons(box);
+      status.textContent = 'Loading events…';
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session || session.user.id !== u.user?.id) {
+          status.textContent = 'Sign in with your staff account again to review events.';
+          return;
+        }
+        const response = await fetch('/api/hackathons', {
+          headers: { Authorization: 'Bearer ' + session.access_token },
+          mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+        });
+        if (response.status === 401 || response.status === 403) {
+          status.textContent = 'Sign in with an admin account to review these events.';
+          return;
+        }
+        if (!response.ok) throw new Error('Event source unavailable');
+        const batch = await response.json();
+        if (!Array.isArray(batch?.leads)) throw new Error('Unexpected event format');
+        const dates = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric' });
+        const cards = document.createDocumentFragment();
+        for (const lead of batch.leads) {
+          if (typeof lead?.title !== 'string' || !lead.title.trim() || typeof lead.url !== 'string') continue;
+          const url = sourceUrl(lead.url);
+          if (!url || !/\.[a-z][a-z0-9-]+$/.test(url.hostname) || !safeTarget(lead.url, {allowedHosts:[url.hostname]}).ok) continue;
+          const start = Date.parse(lead.starts_at), end = Date.parse(lead.ends_at);
+          if (!(end > start && end > Date.now())) continue;
+          const card = document.createElement('article'); card.className = 'card event';
+          const link = Object.assign(document.createElement('a'), {
+            href: url.href, textContent: lead.title, target: '_blank', rel: 'noopener noreferrer',
+          });
+          const info = document.createElement('p');
+          const mode = lead.hybrid ? 'Hybrid' : lead.virtual ? 'Online' : 'In person';
+          const place = lead.country_code === 'NG' ? 'Nigeria' : lead.country_code;
+          info.textContent = [mode, place, url.hostname].filter(Boolean).join(' · ');
+          const when = document.createElement('p');
+          when.textContent = 'Event dates · ' + dates.formatRange(start, end) + ' (WAT)';
+          const draft = Object.assign(document.createElement('button'), {
+            type: 'button', className: 'btn secondary', textContent: 'Start listing draft',
+          });
+          draft.onclick = async () => {
+            await show('new');
+            field('name').value = lead.title.trim().slice(0, 160);
+            field('type').value = 'hackathon';
+            field('official_home_url').value = url.href;
+            field('official_url').value = url.href;
+            field('name').dispatchEvent(new Event('input', {bubbles:true}));
+            const origin = $('#lead-origin');
+            origin.replaceChildren('Unsaved lead from ', box.querySelector('.event-intro a')!.cloneNode(true),
+              '. Verify the official page, eligibility and registration deadline with the organiser.');
+            origin.hidden = false;
+          };
+          card.append(link, info, when, draft);
+          cards.append(card);
+        }
+        const count = cards.childElementCount;
+        status.textContent = count ? count + (count === 1 ? ' event to review' : ' events to review') :
+          'No matching events right now. Check back later.';
+        box.append(cards);
+      } catch {
+        status.textContent = 'Could not load events. Check your connection and try again.';
+        retry.hidden = false;
+      }
+    }
+
     // queues
     function preview() {
       $('#summary-type').textContent = $<HTMLSelectElement>('#types').selectedOptions[0]?.text ?? '';
@@ -340,8 +589,9 @@ import Base from '../../layouts/Base.astro';
     $('#summary-card').addEventListener('toggle', preview);
     f.addEventListener('input', preview);
     let selection = 0;
-    async function show(q: string) {
+    async function show(q: string, fromNav = false) {
       selection++;
+      $('#review-load').textContent = '';
       for (const b of document.querySelectorAll<HTMLButtonElement>('[data-q]')) {
         if (b.dataset.q === q) {
           b.setAttribute('aria-current', 'page');
@@ -361,9 +611,22 @@ import Base from '../../layouts/Base.astro';
       $('#rule-problems').hidden = true;
       $('#editor').hidden = q !== 'new'; box.innerHTML = '<p class="muted">Loading…</p>';
       $('#lead-origin').hidden = true;
+      if (fromNav && q !== 'new') {
+        const title = $('#queue-title');
+        title.focus({ preventScroll:true });
+        title.scrollIntoView({ block:'nearest' });
+      }
       if (q === 'source_feeds') return showSourceFeeds(box);
       if (q === 'source_leads') return showCollectedLeads(box);
-      if (q === 'new') { current = {}; f.reset(); $('#withdraw').hidden = true; $('#slug-preview').textContent = ''; risk(); $('#evidence').innerHTML = ''; addEvidence(); $('#ed-title').textContent = 'New listing'; box.innerHTML = ''; return; }
+      if (q === 'hackathons') return showHackathons(box);
+      if (q === 'new') {
+        current = {}; f.reset(); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
+        $('#evidence').replaceChildren(); addEvidence();
+        $('#ed-title').textContent = 'New listing'; box.replaceChildren();
+        eligibility = 'Manual review';
+        refreshReview(); preview(); void deployment(); $('#ed-title').focus();
+        return;
+      }
       if (q === 'reports') {
         const { data } = await supabase.from('report').select('id, cycle_id, field, note, created_at').eq('status', 'open').order('created_at');
         box.innerHTML = (data ?? []).length ? '' : '<p class="muted">No open reports.</p>';
@@ -397,9 +660,15 @@ import Base from '../../layouts/Base.astro';
     }
     async function open(id: string) {
       const request = ++selection;
+      $('#review-load').textContent = 'Loading listing and evidence…';
       const { data: c } = await supabase.from('cycle').select('*, programme:programme_id(*)').eq('id', id).single();
-      const { data: ev } = await supabase.from('cycle_evidence').select('field,url,quote').eq('cycle_id', id).order('id');
-      if (!c || request !== selection) return;
+      const { data: ev, error } = await supabase.from('cycle_evidence').select('field,url,quote').eq('cycle_id', id).order('id');
+      if (request !== selection) return;
+      if (!c?.programme || error) {
+        $('#review-load').textContent = 'Could not load the listing and its evidence. Select the listing again to retry.';
+        return;
+      }
+      $('#review-load').textContent = '';
       $('#ed-msg').textContent = '';
       $('#slug-preview').textContent = c.programme.slug;
       $('#rule-problems').hidden = true;
@@ -410,13 +679,13 @@ import Base from '../../layouts/Base.astro';
       if (c.deadline_at) field('deadline_local').value = new Date(Date.parse(c.deadline_at) + 3600e3).toISOString().slice(0, 16);
       $('#evidence').innerHTML = ''; (ev ?? []).forEach(addEvidence); if (!ev?.length) addEvidence();
       $<HTMLButtonElement>('#withdraw').hidden = !['published', 'closed', 'quarantined'].includes(c.status);
-      risk();
-      preview();
+      eligibility = 'Checking rules…';
+      refreshReview(); preview(); void deployment();
       $('#ed-title').focus();
       const problems = await ruleProblems(c.id);
       if (request === selection) showProblems(problems);
     }
-    document.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => show(b.dataset.q!));
+    document.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => b.onclick = () => show(b.dataset.q!, true));
     show('in_review');
     document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach((el) => (el.hidden = !isAdmin));
     }
@@ -438,12 +707,17 @@ import Base from '../../layouts/Base.astro';
   .workspace-heading {background:var(--sky);border-radius:28px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px clamp(20px,3vw,38px);margin-bottom:20px}
   .workspace-heading :global(.stamp) {width:clamp(76px,11vw,160px)}
   .ws-title {font-size:1rem;margin:0 0 6px;font-weight:500;letter-spacing:0}
-  #queue-title {font-size:clamp(1.75rem,3.45vw,3.2rem);line-height:1.07;letter-spacing:-.05em;font-weight:600;margin:0;text-wrap:balance}
+  #queue-title {scroll-margin-block:6rem 2rem;font-size:clamp(1.75rem,3.45vw,3.2rem);line-height:1.07;letter-spacing:-.05em;font-weight:600;margin:0;text-wrap:balance}
   #queue {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);justify-items:start}
   #queue :global(.card),#editor {border:1px solid #e1e5dd;border-radius:24px;padding:clamp(18px,2.2vw,28px);width:100%;background:white;box-shadow:none}
   #queue :global(a) {font-weight:600;font-size:1.16rem;text-underline-offset:4px}
   #queue :global(.card > span.muted) {display:block;margin-top:6px}
   #queue :global(.card button) {margin:6px 4px 0 0}
+  .event-intro {width:100%;background:#e5f5cd;border-radius:24px;padding:clamp(18px,2vw,28px)}
+  .event-intro h2 {font-size:clamp(1.4rem,2.2vw,1.85rem)}
+  .event-intro p:last-of-type {margin-bottom:0;font-weight:600}
+  .event-intro button {margin-top:12px}
+  #queue :global(.event p) {margin:6px 0;color:var(--muted)}
   #queue > :global(p:only-child) {text-align:center;background:white;padding:55px 16px;border-radius:24px;width:100%}
   #editor {margin-top:18px}
   #ed-title {font-size:clamp(1.5rem,3vw,2rem);scroll-margin:30px}
@@ -456,6 +730,48 @@ import Base from '../../layouts/Base.astro';
   .workspace-main :global(:is(input,select,textarea):not([type=checkbox])) {display:block;margin-top:5px;width:100%;min-width:0;max-width:100%;border-radius:12px}
   #editor input:is([type=date],[type=datetime-local]) {border:1px solid var(--color-input-border);background:white;padding:10px;min-height:48px;font:inherit;color:inherit}
   #editor input[type=checkbox] {width:22px;height:22px;min-height:0;vertical-align:middle}
+  #review-load:empty {display:none}
+  #review-load:not(:empty) {margin:14px 0}
+  .review,.checklist {border-radius:20px;padding:clamp(14px,2vw,24px);margin-top:18px}
+  .review {background:#e8f5ff}
+  .review header,.checklist header,.deployment,.review-footer,.publishing-actions {display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .review header>div {min-width:0}
+  .review header :global(.stamp) {width:100px;flex:none}
+  .review header p,.deployment p {margin:4px 0 0}
+  .review h3,.checklist h3 {margin:0;font-size:clamp(1.25rem,2.25vw,1.8rem);font-weight:600;letter-spacing:-.04em}
+  .review-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:16px 0 6px}
+  .review-fields button,.review-footer button {cursor:pointer;color:inherit;border:0;font:inherit}
+  .review-fields button {background:white;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 18px;align-items:center;gap:2px 8px;text-align:left;border-radius:12px;overflow-wrap:anywhere;transition:background-color .16s}
+  .review-fields span {font-size:.88rem;color:#42564c}
+  .review-fields strong {font-weight:600;font-size:1rem;grid-column:1}
+  .review-fields svg {grid-area:1/2/3/3}
+  .review-fields [data-attention] strong {color:#84331c}
+  .review-footer {flex-wrap:wrap;gap:0 16px}
+  .review-footer :is(a,button) {min-height:44px;font-size:.94rem;font-weight:600;padding:6px 0;display:inline-flex;align-items:center;text-decoration:underline;text-underline-offset:4px;background:transparent;text-align:left}
+  .checklist {background:#f3ede0}
+  .checklist header,.deployment,.publishing-actions {flex-wrap:wrap}
+  #check-total {font-variant-numeric:tabular-nums;font-weight:600;font-size:.95rem}
+  #check-progress {width:100%;height:10px;margin:14px 0;display:block;accent-color:var(--forest);border:0;border-radius:8px;overflow:hidden}
+  #check-progress::-webkit-progress-bar {background:#d5cebf}
+  #check-progress::-webkit-progress-value {background:var(--forest)}
+  #editor .checklist label {display:flex;align-items:center;gap:12px;min-height:52px;margin:0;padding:10px 0;line-height:1.35;border-top:1px solid #d9d3c6;cursor:pointer}
+  #editor .checklist input {flex:none;margin:0;accent-color:var(--forest)}
+  .checklist .muted {margin:12px 0 0}
+  .checklist .review-footer {margin-bottom:8px}
+  #review-advice {margin:0;font-size:1rem}
+  .deployment {margin:20px 0;border-bottom:1px solid #d9ddda;padding-bottom:16px}
+  .deployment p {font-size:.95rem}
+  .publishing-actions {justify-content:start}
+  #evidence :global(.ev) {display:grid;gap:6px;border-top:1px solid #d0d7ca;padding:12px 0 18px}
+  @media(hover:hover) {
+    .review-fields button:hover {background:var(--citron)}
+    .review-footer button:hover {text-decoration-thickness:2px}
+  }
+  @media(max-width:670px) {
+    .review-fields {grid-template-columns:minmax(0,1fr)}
+    .review header :global(.stamp) {display:none}
+    #editor .publishing-actions .btn {width:100%}
+  }
   #summary-card {background:#e5f5cd}
   #summary-card summary {cursor:pointer;font-weight:600}
   #summary-card article {background:white;border-radius:18px;padding:20px;margin-top:14px}

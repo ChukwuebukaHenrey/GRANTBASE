@@ -1,0 +1,85 @@
+---
+import Base from './Base.astro';
+import WorkspaceNav from '../components/WorkspaceNav.astro';
+import Stamp from '../components/Stamp.astro';
+import { DOCS } from '../lib/data';
+import { safeJson } from '../../../../packages/catalogue/src/web.ts';
+interface Props { current: 'tracker'|'calendar'|'preferences'|'notifications' }
+const { current }=Astro.props;
+const [title,icon,lead]=({
+  tracker:['Application tracker','file','Move saved opportunities as you go. Only you can see your progress.'],
+  calendar:['Deadline calendar','clock','See what’s due and add dates to your calendar.'],
+  preferences:['Personal preferences','eye','Choose what you want to find. You can leave any field blank.'],
+  notifications:['Notification settings','letter','Choose when Grantbase should get in touch.'],
+} as const)[current];
+// Only catalogue pages need public records on first render. Account data never enters the build.
+const catalogue = ['calendar','preferences'].includes(current) ? DOCS.map(d=>({
+  cycle_id:d.cycle_id, programme_name:d.programme_name, programme_slug:d.programme_slug,
+  org_name:d.org_name, deadline_at:d.deadline_at,deadline_on:d.deadline_on,rolling:d.rolling,
+  open_when_checked:d.open_when_checked,last_checked_at:d.last_checked_at,status:d.status,
+  type:d.type,disciplines:d.disciplines,levels:d.levels,eligible_states:d.eligible_states,
+  eligible_nationalities:d.eligible_nationalities,label:d.label,opens_at:d.opens_at
+})) : [];
+---
+<Base title={title} noindex workspace>
+  <div class="workspace-view">
+    <WorkspaceNav current={current}/>
+    <header class="desk-heading">
+      <h1>{title} <Stamp kind={icon}/></h1>
+      <p>{lead}</p>
+    </header>
+    <p id="desk-load" role="status">Turn on JavaScript to load your workspace.</p>
+    <div id="desk-error" hidden><p role="alert">We couldn’t load your saved opportunities. Check your connection and try again.</p>
+      <button type="button" class="btn secondary" id="desk-retry">Try again</button>
+    </div>
+    <slot/>
+  </div>
+  <script type="application/json" id="catalogue" set:html={safeJson(catalogue)}/>
+  <script>
+    import { supabase } from '../lib/supabase';
+    import type { PublicDoc } from '../lib/data';
+    const catalogue = JSON.parse(document.getElementById('catalogue')!.textContent!) as PublicDoc[];
+    const state = document.getElementById('desk-load')!;
+    const failed = document.getElementById('desk-error')!;
+    async function load() {
+      failed.hidden = true;
+      state.hidden = false;
+      state.textContent = 'Loading your workspace…';
+      const items: Array<{doc:PublicDoc;stage:string}> = [];
+      let userId:string|null=null;
+      try {
+        const { data } = await supabase.auth.getUser();
+        userId = data.user?.id ?? null;
+        if (userId && location.pathname !== '/preferences') {
+          const {data:saves,error} = await supabase.from('save').select('cycle_id,application_stage').eq('member_id',userId);
+          if (error) throw error;
+          const stages = new Map(saves.map(s => [s.cycle_id, s.application_stage]));
+          for (let i=0; i<saves.length; i+=50) {
+            const {data:records,error} = await supabase.from('v_public_cycle').select('doc').in('cycle_id',saves.slice(i,i+50).map(s=>s.cycle_id));
+            if (error) throw error;
+            for (const {doc} of records) items.push({doc,stage:stages.get(doc.cycle_id) ?? 'considering'});
+          }
+        }
+        state.hidden = true;
+        document.dispatchEvent(new CustomEvent('gb:workspace',{detail:{items,userId,catalogue}}));
+      } catch {
+        state.hidden=true;
+        failed.hidden=false;
+      }
+    }
+    document.getElementById('desk-retry')!.onclick=load;
+    window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',load,{once:true});
+    else void load();
+  </script>
+</Base>
+<style>
+  .workspace-view {max-width:1120px;margin:auto}
+  .desk-heading {text-align:center;margin:clamp(28px,3.5vw,46px) auto 36px}
+  .desk-heading h1 {font-size:clamp(2.25rem,5vw,4.5rem);line-height:1.02;margin:0}
+  .desk-heading :global(.stamp) {display:inline-block;width:1.47em;vertical-align:-.22em;margin:-.15em 0}
+  .desk-heading p {color:#405c51;margin:14px auto 0;text-wrap:balance;font-size:clamp(1rem,1.5vw,1.14rem)}
+  #desk-load,#desk-error{text-align:center;padding:36px;border-radius:26px;background:white}
+  @media(max-width:620px){.desk-heading h1 {display:flex;flex-direction:column-reverse;align-items:center;gap:12px}.desk-heading :global(.stamp){width:90px}.desk-heading{margin-bottom:26px}}
+  @media(prefers-reduced-motion:no-preference){.desk-heading{animation:service-in .36s var(--ease-out)}}
+</style>
