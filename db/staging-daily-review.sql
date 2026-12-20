@@ -14,10 +14,22 @@ create table if not exists app.daily_review_summary (
 alter table app.daily_review_summary enable row level security;
 revoke all on app.daily_review_summary from public, anon, authenticated, service_role;
 
+-- Compare the same instants even when a reviewer published from another time zone.
+-- Older approved snapshots predate deadline_on and open_when_checked.
+create or replace function app.daily_comparable(doc jsonb) returns jsonb
+language sql stable strict set search_path=pg_catalog,pg_temp set timezone='UTC' as $$
+  select '{"deadline_on":null,"open_when_checked":false}'::jsonb || (doc - 'version_id' - 'status')
+    || jsonb_build_object('last_checked_at',(doc->>'last_checked_at')::timestamptz,
+      'deadline_at',(doc->>'deadline_at')::timestamptz,'opens_at',(doc->>'opens_at')::timestamptz,
+      'evidence',coalesce((select jsonb_agg(e || jsonb_build_object('retrieved_at',(e->>'retrieved_at')::timestamptz) order by n)
+        from jsonb_array_elements(doc->'evidence') with ordinality r(e,n)),'[]'::jsonb))
+$$;
+revoke all on function app.daily_comparable(jsonb) from public,anon,authenticated,service_role;
+
 -- Use working dates for pending drafts. For live listings use only the latest
 -- approved facts, just as expire_cycles does. A draft edit cannot reset a timer.
 create or replace function app.daily_cycle_items(p_now timestamptz) returns setof jsonb
-language sql stable set search_path = pg_catalog, pg_temp as $$
+language sql stable set search_path = pg_catalog, pg_temp set timezone='UTC' as $$
   with cycles as (
     select c.id, c.status, coalesce(v.doc->>'programme_name',p.name) as title,
       case when v.doc is null then c.deadline_at else v.deadline_at end as timed,
@@ -25,7 +37,11 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
       case when v.doc is null then c.rolling else (v.doc->>'rolling')::boolean end as rolling,
       case when v.doc is null then c.open_when_checked else coalesce((v.doc->>'open_when_checked')::boolean,false) end as weekly,
       case when v.doc is null then c.last_checked_at else (v.doc->>'last_checked_at')::timestamptz end as checked,
-      c.open_when_checked as working_weekly
+      c.open_when_checked as working_weekly,
+      -- Keep the approved dates in force until a reviewer republishes.
+      case when v.doc is not null then
+        app.daily_comparable(v.doc) is distinct from app.daily_comparable(app.cycle_snapshot(c.id))
+      else false end as edited
     from public.cycle c join public.programme p on p.id=c.programme_id
     left join public.v_public_cycle v on c.status='published' and v.cycle_id=c.id
     where c.status in ('draft','in_review','quarantined','published','closed')
@@ -58,6 +74,10 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
     union all
     select id,title,'quarantined','quarantine','Hidden. Investigate the hold and verify the official source.', 'high',null
     from timing where status='quarantined' and not weekly
+    union all
+    select id,title,'published','correction',
+      'The working copy differs from the public listing. Check the proposed changes against the official evidence before publishing.',
+      'normal',null from timing where status='published' and edited
     union all
     select id,title,'published','deadline',
       case when expired then 'Published past the approved deadline. Check expiry and any official extension.'

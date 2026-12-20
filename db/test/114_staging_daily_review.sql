@@ -17,7 +17,7 @@ select t.ok(not has_function_privilege('anon','public.daily_review()','execute')
   and not exists(select from unnest(array['anon','authenticated','service_role']) r
     where has_table_privilege(r,'app.daily_review_summary','select,insert,update,delete')
        or exists(select from pg_proc f where f.pronamespace='app'::regnamespace
-         and f.proname in ('daily_review_payload','daily_cycle_items','daily_hack_club_items',
+         and f.proname in ('daily_comparable','daily_review_payload','daily_cycle_items','daily_hack_club_items',
            'daily_event_at','capture_daily_review') and has_function_privilege(r,f.oid,'execute'))),
   'DR02 no direct client access to the summary or private helpers');
 select t.as_user('authenticated',t.u8('b1'));
@@ -44,7 +44,13 @@ update public.cycle set open_when_checked=false,rolling=true where id=t.c8(9141)
 select t.ok(exists(select from app.daily_cycle_items(now()+interval '168 hours') i
   where i->>'cycle_id'=t.c8(9141)::text and i @> '{"kind":"registration","priority":"high","queue":"published"}'),
   'DR07 a working edit cannot hide an overdue approved registration');
+select t.ok(exists(select from app.daily_cycle_items(now()) i where i->>'cycle_id'=t.c8(9141)::text
+  and i @> '{"kind":"correction","queue":"published"}') and
+  (select (doc->>'open_when_checked')::boolean from public.v_public_cycle where cycle_id=t.c8(9141)),
+  'DR07b working changes appear for review and leave approved content alone');
 update public.cycle set open_when_checked=true,rolling=false where id=t.c8(9141);
+select t.ok(not exists(select from app.daily_cycle_items(now()) i where i->>'cycle_id'=t.c8(9141)::text
+  and i->>'kind'='correction'),'DR07c reverting a draft edit removes the correction');
 select app.set_status(t.c8(9141),'quarantined');
 select t.ok(exists(select from app.daily_cycle_items(now()) i where i->>'cycle_id'=t.c8(9141)::text
   and i @> '{"kind":"registration","priority":"high"}'),'DR08 held registration stays actionable');
