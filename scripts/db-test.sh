@@ -48,3 +48,5 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/99_delivery_guards.sql
 
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/101_member_export.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/102_health.sql
+
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/103_eligibility_review_recovery.sql

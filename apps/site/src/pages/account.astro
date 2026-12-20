@@ -6,25 +6,25 @@ import Stamp from '../components/Stamp.astro';
 import WorkspaceNav from "../components/WorkspaceNav.astro";
 import Base from '../layouts/Base.astro';
 import { LEVEL_LABEL, STATE_LABEL } from '../../../../packages/catalogue/src/display.ts';
-const paused = availability(Astro.site).remindersPaused;
+const { remindersPaused: paused, digestPaused } = availability(Astro.site);
 const levels = Object.keys(LEVEL_LABEL).filter((l) => l !== 'any');
 const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1]));
 ---
 <Base title="Your account" noindex current="account">
   <div id="nojs" class="service-head">
     <h1>Sign in or create an account</h1>
-    <p id="account-status" role="status">Signing in needs JavaScript turned on in your browser. You can still <a href="/discover">browse opportunities</a> and <a href="/subscribe">get the weekly digest</a> without an account.</p>
+    <p id="account-status" role="status">Signing in needs JavaScript turned on in your browser. You can still <a href="/discover">browse opportunities</a>{!digestPaused && <> and <a href="/subscribe">get the weekly digest</a></>} without an account.</p>
   </div>
   <section id="signin" class="service-split" hidden>
     <div class="poster"><Stamp kind="key" />
       <h1>Sign in or create an account</h1>
-      <p class="lead">Sign in to save opportunities and manage deadline reminders.</p>
+      <p class="lead">{paused ? 'Sign in to save opportunities and track your applications.' : 'Sign in to save opportunities and manage deadline reminders.'}</p>
     </div>
     <div class="form-paper">
     <p id="save-pending" hidden>We’ll save this opportunity when you finish signing in on this browser.</p>
     <form id="magic" class="acct-form" novalidate>
       <label class="check"><input name="adult" type="checkbox" required /> <span>I am 18 or older</span></label>
-      <p class="muted">Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.</p>
+      <p class="muted">Accounts are for people aged 18 and over. You can still browse{!digestPaused && ' and get the weekly digest'} without one.</p>
       {paused && <p class="muted">Staging saves your preference. Reminder emails are paused.</p>}
       <label class="check"><input name="reminders" type="checkbox" /> <span>Turn on email reminders for saved opportunities with confirmed deadline times</span></label>
       <p class="muted">Leave unchecked to keep your current preference.</p>
@@ -94,6 +94,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         <details class="danger-zone"><summary>Delete my account</summary>
           <p>This deletes your account, saved list and calendar link straight away. We keep a record that you agreed to and withdrew consent, as the law requires. It cannot be undone.</p>
           <button class="btn danger" id="del" type="button">Delete my account permanently</button>
+          <p id="delete-msg" role="alert"></p>
         </details>
       </section>
     </div>
@@ -320,10 +321,27 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
           if (error) { deviceMsg.textContent = 'We couldn’t sign you out. Please try again.'; return; }
           cancelIntent(); clearPreferences(); location.replace('/');
         };
-        document.getElementById('del')!.onclick = async () => {
-          if (!confirm('Delete your Grantbase account permanently?')) return;
-          const { error } = await supabase.rpc('delete_me'); if (error) { alert('Could not delete your account. Please contact privacy@grantbase.ng.'); return; }
-          await supabase.auth.signOut({ scope: 'local' }); cancelIntent(); clearPreferences(); location.replace('/?deleted=1'); };
+        const remove = document.getElementById('del') as HTMLButtonElement;
+        const deleteMsg = document.getElementById('delete-msg')!;
+        remove.onclick = async () => {
+          if (remove.disabled || !active() || !confirm('Delete your Grantbase account permanently?')) return;
+          remove.disabled = true;
+          deleteMsg.textContent = '';
+          try {
+            const { error } = await supabase.rpc('delete_me');
+            if (error) throw error;
+          } catch {
+            deleteMsg.textContent = 'We couldn’t confirm deletion. Refresh your account to check its status before trying again.';
+            remove.disabled = false;
+            return;
+          }
+          // A different member may have signed in while the server was working.
+          if (!active()) return;
+          cancelIntent();
+          clearPreferences();
+          await supabase.auth.signOut({ scope: 'local' });
+          location.replace('/?deleted=1');
+        };
       }
     }
   </script>

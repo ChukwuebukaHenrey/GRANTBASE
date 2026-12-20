@@ -1,0 +1,52 @@
+import {test,expect,isolate,seedSession} from './lib/base.ts';
+
+const id='11111111-2222-4333-8444-555555555555';
+const cycleUrl = '/admin?cycle=' + id;
+for (const queue of ['draft','in_review']) {
+  test(queue + ' link opens the exact listing for staff without changing its review state', async ({page}) => {
+    const link = cycleUrl + '&queue=' + queue;
+    await page.goto(link + '&noise=1');
+    await expect(page.locator('#gate a')).toHaveAttribute('href','/account?next=' + encodeURIComponent(link));
+    await isolate(page,true);
+    await seedSession(page);
+    const cycle = { id,programme_id:'p',status:queue,label:'2027',deadline_on:'2027-01-10',
+      programme:{name:'Community scholarship',slug:'community',disciplines:['general'],type:'scholarship',
+        summary:'A programme for undergraduate students across Nigeria.',official_home_url:'https://example.org/'},
+      official_url:'https://example.org/2027' };
+    const writes:string[]=[];
+    const opened:string[]=[];
+    await page.route(/fixture-test\.supabase\.co\/rest\/v1\//, async r=>{
+      const req=r.request();
+      const url=new URL(req.url());
+      const table=url.pathname.split('/').pop()!;
+      if (table==='load_editor_draft') opened.push(req.postDataJSON().p_cycle_id);
+      else if (table!=='editor_eligibility_coverage' && req.method()!=='GET') writes.push(table);
+      const rows:Record<string,unknown>={
+        staff:[{role:'editor'}],cycle:url.searchParams.get('status')==='eq.'+queue?[cycle]:[],
+        opp_type:[{code:'scholarship',label:'Scholarship'}],discipline:[{code:'general',label:'General'}],
+        load_editor_draft:{cycle,revision:'v1',evidence:[]},
+      };
+      return r.fulfill({json:rows[table]??[]});
+    });
+    await page.goto(link);
+    await expect(page.locator('#ed-title')).toContainText('Community scholarship');
+    await expect(page.locator('#queue [data-open]')).toHaveAttribute('href',link);
+    await expect(page.locator('.checklist :checked')).toHaveCount(0);
+    await expect(page.locator('#publish')).toBeDisabled();
+    expect(opened).toEqual([id]);
+    await page.locator('#close-editor').click();
+    await expect(page).toHaveURL('/admin');
+    cycle.status='published';
+    await page.goto(link);
+    await expect(page.locator('#review-load')).toContainText('listing has moved');
+    await expect(page.locator('#editor')).toBeHidden();
+    expect(writes).toEqual([]);
+  });
+}
+
+test('unsupported and ambiguous queue links cannot become sign-in return paths',async({page})=>{
+  for(const suffix of ['&queue=reports','&queue=draft&queue=in_review','&cycle='+id]) {
+    await page.goto(cycleUrl+suffix);
+    await expect(page.locator('#gate a')).toHaveAttribute('href','/account?next=%2Fadmin');
+  }
+});

@@ -8,6 +8,7 @@ import '../styles/services.css';
 import '../styles/theme.css';
 import Arrow from '../components/Arrow.astro';
 import { canonicalPath } from '../../../../packages/catalogue/src/web.ts';
+import { isPreview } from '../../../../packages/catalogue/src/search-index.ts';
 interface Props { title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean }
 const { title, description = 'Verified scholarships, internships, fellowships and competitions for Nigerian students. Free, always.', noindex = false,
   current = '', workspace = false } = Astro.props;
@@ -33,7 +34,7 @@ const year = new Date().getFullYear();
   <script is:inline src="/theme.js"></script>
   <title>{fullTitle}</title>
   <meta name="description" content={description} />
-  {noindex && <meta name="robots" content="noindex" />}
+  {(noindex || isPreview(Astro.site!)) && <meta name="robots" content="noindex" />}
   <link rel="canonical" href={canonical} />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Grantbase" />

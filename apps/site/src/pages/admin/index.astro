@@ -58,6 +58,15 @@ const confirmations = [
       <button type="button" id="coverage-retry" class="btn secondary small" hidden>Try again</button></p>
     <section id="queue" aria-labelledby="queue-title"></section>
     <p id="review-load" role="status"></p>
+    <template id="review-filter">
+      <div class="review-filter">
+        <label>Search queue <input type="search" placeholder="Programme or cycle" autocomplete="off" /></label>
+        <label>Timing (WAT) <select></select></label>
+        <button type="button" class="btn secondary small">Reset</button>
+        <span role="status"></span>
+      </div>
+      <div class="review-results"></div>
+    </template>
     <template id="hackathon-intro">
       <section class="event-intro">
         <h2>Events to review</h2>
@@ -143,7 +152,7 @@ const confirmations = [
       <form id="ed">
         <fieldset><legend>Programme (stays the same every year)</legend>
           <label>Name <input name="name" required minlength="3" maxlength="160" /></label>
-          <label>URL slug <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /> <span class="muted">grantbase.ng/p/<span id="slug-preview"></span></span></label>
+          <label>URL slug <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /> <span class="muted">{Astro.site?.host}/p/<span id="slug-preview"></span></span></label>
           <label>Type <select name="type" id="types"></select></label>
           <label>Fields (1–5) <select name="disciplines" id="disc" multiple size="6"></select></label>
           <label>Organisation <select name="org_id" id="orgs"></select></label>
@@ -220,6 +229,8 @@ const confirmations = [
     import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
     import { safeTarget } from '../../../../../packages/platform/src/index.ts';
     import { eligibilityPanel } from '../../lib/editorEligibility';
+    import { queueTiming, reviewGroups, weeklyGroups, type QueueRow } from '../../lib/editorQueue';
+    import { deadlineTimer } from '../../scripts/deadline-updates';
     import type { RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
     import { manualReviewOnly } from '../../../../../packages/platform/src/source-policy.ts';
     const main = document.getElementById('main')!;
@@ -242,7 +253,19 @@ const confirmations = [
       button.onclick = retry;
       box.replaceChildren(warning, button);
     }
-    const candidate = new URLSearchParams(location.search).get('cycle');
+    // A staff link pins one cycle and its queue. A transition since the link was
+    // copied must not open another workflow or preselect any publication checks.
+    type LinkedQueue = 'draft' | 'in_review' | 'published';
+    function canLink(q: string): q is LinkedQueue {
+      return q === 'draft' || q === 'in_review' || q === 'published';
+    }
+    function reviewLink(id: string, q: LinkedQueue) {
+      return '/admin?cycle=' + encodeURIComponent(id) + (q === 'published' ? '' : '&queue=' + q);
+    }
+    const params = new URLSearchParams(location.search);
+    const linkedQueue = params.get('queue') ?? 'published';
+    const candidate = canLink(linkedQueue) && params.getAll('cycle').length === 1 && params.getAll('queue').length <= 1
+      ? params.get('cycle') : null;
     const linked = candidate && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(candidate) ? candidate.toLowerCase() : null;
     const { data: u, error: authError } = await supabase.auth.getUser();
     const activeViewer = u.user ? protectView(u.user.id) : () => false;
@@ -260,7 +283,7 @@ const confirmations = [
         action.textContent = 'Go to account';
       } else {
         notice.textContent = 'This page is for Grantbase editors. Sign in with your staff email.';
-        const next = linked ? '/admin?cycle=' + linked : '/admin';
+        const next = linked && canLink(linkedQueue) ? reviewLink(linked, linkedQueue) : '/admin';
         action.href = '/account?next=' + encodeURIComponent(next);
         action.textContent = 'Sign in';
       }
@@ -894,11 +917,92 @@ const confirmations = [
     const queues = [...document.querySelectorAll<HTMLButtonElement>('[data-q]')];
     let active = 'in_review';
     let lastQueue = { key: active, page: 0, accepted: false };
+    // Search terms and results stay in this staff session, including on Back to queue.
+    let search = '', timing = '';
+    let refreshTiming: (() => void) | undefined;
+    const schedule = deadlineTimer($('#app'), () => refreshTiming?.());
+    function cycleCard(c: QueueRow, q: string, when: ReturnType<typeof queueTiming>) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const entry = document.createElement('a');
+      entry.dataset.open = c.id;
+      entry.textContent = c.programme.name + ' (' + c.label + ')';
+      entry.href = canLink(q) ? reviewLink(c.id,q) : '#';
+      const info = document.createElement('span');
+      info.className = 'muted';
+      info.textContent = c.status.replaceAll('_',' ') + ' · ' + when.detail;
+      card.append(entry, info);
+      function badge(label: string, danger: boolean) {
+        card.append(' ', Object.assign(document.createElement('span'), {
+          className:'badge ' + (danger ? 'danger' : 'urgent'), textContent:label,
+        }));
+      }
+      if (when.flag) badge(when.flag, when.group === 'due' || when.group === 'past');
+      if (c.risk_score >= 20) badge(c.risk_score >= 40 ? 'admin' : '2nd review', c.risk_score >= 40);
+      return card;
+    }
+    function reviewQueue(box: HTMLElement, q: string, rows: QueueRow[]) {
+      box.replaceChildren($<HTMLTemplateElement>('#review-filter').content.cloneNode(true));
+      const field = box.querySelector('input')!;
+      const filter = box.querySelector('select')!;
+      const reset = box.querySelector('button')!;
+      const status = box.querySelector<HTMLElement>('[role=status]')!;
+      const results = box.querySelector<HTMLElement>('.review-results')!;
+      const groups = q === 'registrations' ? weeklyGroups : reviewGroups;
+      const order = Object.keys(groups);
+      field.value = search;
+      let items: {c:QueueRow; when:ReturnType<typeof queueTiming>}[];
+      refreshTiming = () => {
+        const now = Date.now();
+        items = rows.map(c => ({ c, when:queueTiming(c, now) }))
+          .sort((a,b) => order.indexOf(a.when.group) - order.indexOf(b.when.group) || a.when.order - b.when.order);
+        schedule(items.reduce((due, item) => Math.min(due, item.when.refresh), Infinity));
+        const focused = document.activeElement as HTMLElement | null;
+        const restore = focused && results.contains(focused);
+        render(lastQueue.page);
+        // Expiry may reorder the cards or remove the focused listing from this view.
+        if (restore) {
+          const target = focused.dataset.open
+            ? [...results.querySelectorAll<HTMLElement>('[data-open]')].find(el => el.dataset.open === focused.dataset.open)
+            : [...results.querySelectorAll('button')].find(el => el.textContent === focused.textContent);
+          (target ?? filter).focus();
+        }
+      };
+      function render(page: number) {
+        const term = search.trim().toLowerCase();
+        const matches = items.filter(({c}) =>
+          [c.programme.name, c.programme.slug, c.label].join(' ').toLowerCase().includes(term));
+        filter.replaceChildren(new Option('All listings (' + matches.length + ')', ''));
+        for (const [key, label] of Object.entries(groups)) {
+          const count = matches.filter(item => item.when.group === key).length;
+          filter.add(new Option(label + ' (' + count + ')', key));
+        }
+        filter.value = timing;
+        const list = matches.filter(item => !timing || item.when.group === timing);
+        status.textContent = list.length ? list.length + ' of ' + rows.length + (rows.length === 1 ? ' listing' : ' listings') : 'No matching listings. Reset to see all ' + rows.length + '.';
+        reset.disabled = !search && !timing;
+        page = lastQueue.page = Math.min(page, Math.max(0, Math.ceil(list.length / pageSize) - 1));
+        const slice = list.slice(page * pageSize, (page + 1) * pageSize);
+        results.replaceChildren(...slice.map(({c,when}) => cycleCard(c, q, when)));
+        if (list.length > pageSize) pager(results, page, slice.length, list.length, next => {
+          if (!$('#editor').hidden) return void show(q,true,next);
+          render(next);
+          $('#queue-title').focus();
+        });
+      }
+      field.oninput = () => { search = field.value; render(0); };
+      filter.onchange = () => { timing = filter.value; render(0); };
+      reset.onclick = () => { field.value = search = timing = ''; render(0); field.focus(); };
+      refreshTiming();
+    }
     $('#close-editor').onclick = () => show(lastQueue.key, true, lastQueue.page, lastQueue.accepted);
     async function show(q: string, fromNav = false, page = 0, accepted = false): Promise<void> {
-      if (q === 'published' && !isAdmin) return;
+      if ((q === 'published' || q === 'registrations') && !isAdmin) return;
       if (!canLeave()) { picker.value = active; return; }
       if (fromNav && location.search.includes('cycle=')) history.replaceState(history.state, '', location.pathname);
+      schedule(Infinity);
+      refreshTiming = undefined;
+      if (q !== lastQueue.key && q !== 'new') search = timing = '';
       selection++;
       active = q;
       if (q !== 'new') lastQueue = { key:q, page, accepted };
@@ -921,9 +1025,9 @@ const confirmations = [
       box.addEventListener('click', e => {
         const link = (e.target as Element).closest<HTMLAnchorElement>('[data-open]');
         if (link) {
-          if (q === 'published' && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+          if (canLink(q) && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
           e.preventDefault();
-          void open(link.dataset.open!, false, q === 'published');
+          void open(link.dataset.open!, false, canLink(q) ? q : undefined);
         }
       });
       $<HTMLDetailsElement>('#summary-card').open = false;
@@ -978,29 +1082,46 @@ const confirmations = [
         return;
       }
       const columns = 'id, label, status, deadline_at, deadline_on, rolling, open_when_checked, risk_score, last_checked_at, programme:programme_id(name, slug)';
+      if (q === 'draft' || q === 'in_review' || q === 'registrations') {
+        // Combine timed and date-only deadlines before paging. Only fetch summaries,
+        // never evidence. A failed later batch must not look like a complete queue.
+        const all: QueueRow[] = [];
+        const batchSize = 100;
+        let total: number | null = null;
+        for (;;) {
+          // Offset paging can skip an entry when another editor moves an earlier row.
+          const batch = supabase.from('cycle').select(columns, {count:'exact'}).order('id').limit(batchSize);
+          if (all.length) batch.gt('id', all[all.length - 1].id);
+          const { data, count, error } = await (q === 'registrations' ?
+            batch.eq('open_when_checked',true).in('status',['published','quarantined']) : batch.eq('status',q));
+          if (!box.isConnected || !activeViewer()) return;
+          // PostgREST's exact count is for the remaining rows after the cursor.
+          if (error || !data || (!data.length && count) ||
+              (total !== null && (count === null || count !== total - all.length))) return queueError();
+          total ??= count;
+          all.push(...data as unknown as QueueRow[]);
+          if (count === null && data.length >= batchSize) return queueError();
+          if (total === null || all.length === total) break;
+          if (all.length > total) return queueError();
+        }
+        // Never show the same cycle twice in the combined queue.
+        if (new Set(all.map(c => c.id)).size !== all.length) return queueError();
+        if (!all.length) { box.innerHTML = '<p class="muted">Nothing here.</p>'; return; }
+        return reviewQueue(box,q,all);
+      }
       const rows = supabase.from('cycle').select(columns + (q === 'rules' ? ',eligibility_spec!inner(verified,evidence_id)' : ''), { count:'exact' })
         .order('deadline_at', { ascending:true, nullsFirst:false }).order('id').range(start, end);
-      const query = q === 'rules' ? rows.eq('eligibility_spec.verified',false).not('eligibility_spec.evidence_id','is',null).in('status',['draft','in_review','published'])
-        : q === 'registrations' ? rows.eq('open_when_checked', true).in('status', ['published','quarantined'])
+      const query = q === 'rules' ? rows.eq('eligibility_spec.verified',false).not('eligibility_spec.evidence_id','is',null).in('status',['draft','in_review','published','closed','quarantined'])
         : q === 'stale' ? rows.eq('status', 'published').lt('last_checked_at', new Date(Date.now() - 30 * 864e5).toISOString()) : rows.eq('status', q);
       const { data, error, count } = await query;
       if (error || !data) return queueError();
       if (!data.length && page > 0 && box.isConnected) return refreshPage(page - 1);
       box.innerHTML = data.length ? '' : '<p class="muted">Nothing here.</p>';
-      for (const c of data) { const d = document.createElement('div'); d.className = 'card';
-        const p = c.programme as unknown as { name: string; slug: string };
-        d.innerHTML = `<a href="#" data-open="${c.id}"></a> <span class="muted"></span>${c.risk_score >= 40 ? ' <span class="badge danger">admin</span>' : c.risk_score >= 20 ? ' <span class="badge urgent">2nd review</span>' : ''}`;
-        const date = c.deadline_at ? new Date(c.deadline_at).toLocaleString('en-GB', {timeZone:'Africa/Lagos',dateStyle:'medium',timeStyle:'short'}) + ' WAT' : c.deadline_on ?? (c.rolling ? 'rolling' : 'not listed');
-        const entry = d.querySelector('a')!;
-        entry.textContent = `${p.name} (${c.label})`;
-        if (q === 'published') entry.href = '/admin?cycle=' + encodeURIComponent(c.id);
-        d.querySelector('span')!.textContent = ' ' + c.status.replaceAll('_',' ') + ' · deadline ' + date;
-        if (c.open_when_checked && c.last_checked_at) d.querySelector('span')!.textContent += ' · recheck by ' + new Date(Date.parse(c.last_checked_at) + 7 * 864e5).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }) + ' WAT';
-        box.append(d); }
+      for (const c of data as unknown as QueueRow[]) box.append(cycleCard(c, q, queueTiming(c,Date.now())));
       pager(box, page, data.length, count, refreshPage);
     }
-    async function open(id: string, afterChange = false, publishedOnly = false) {
-      if (publishedOnly && !isAdmin) return;
+    async function open(id: string, afterChange = false, expected?: LinkedQueue) {
+      if (expected === 'published' && !isAdmin) return;
       if (!afterChange && !canLeave()) return;
       const snapshot = changes;
       const request = ++selection;
@@ -1015,10 +1136,11 @@ const confirmations = [
       const ev = data?.evidence;
       if (error || !c?.programme || !data?.revision || !Array.isArray(ev)) {
         if (afterChange) { $('#editor').hidden = true; $('#review-load').scrollIntoView({block:'center'}); }
-        return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id, false, publishedOnly));
+        return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id, false, expected));
       }
-      if (publishedOnly && (c.id !== id || c.status !== 'published')) {
-        $('#review-load').textContent = 'That listing is no longer published. Check the other queues.';
+      if (c.id !== id || (expected && c.status !== expected)) {
+        $('#review-load').textContent = expected === 'published' ? 'That listing is no longer published. Check the other queues.'
+          : 'That listing has moved. Refresh the queue to see its current status.';
         return;
       }
       const hasOption = (selector: string, value: string) => [...$<HTMLSelectElement>(selector).options].some(o => o.value === value);
@@ -1028,7 +1150,7 @@ const confirmations = [
       }
       $('#review-load').textContent = '';
       $('#ed-msg').textContent = '';
-      if (publishedOnly) history.replaceState(history.state, '', '/admin?cycle=' + encodeURIComponent(c.id));
+      if (expected) history.replaceState(history.state, '', reviewLink(c.id, expected));
       $('#publish').textContent = c.status === 'published' ? 'Publish changes' : 'Publish';
       $('#slug-preview').textContent = c.programme.slug;
       $('#rule-problems').hidden = true;
@@ -1057,10 +1179,10 @@ const confirmations = [
     picker.querySelector<HTMLOptionElement>('[value="new"]')!.disabled = true;
     picker.onchange = () => show(picker.value, true);
     // A copied queue link is read-only on arrival, even for an authenticated administrator.
-    if (isAdmin && linked) {
+    if (linked && canLink(linkedQueue) && (linkedQueue !== 'published' || isAdmin)) {
       const request = selection + 1;
-      await show('published');
-      if (activeViewer() && request === selection) await open(linked, false, true);
+      await show(linkedQueue);
+      if (activeViewer() && request === selection) await open(linked, false, linkedQueue);
     } else void show('in_review');
     }
     void start();
@@ -1095,6 +1217,14 @@ const confirmations = [
   .ws-title {font-size:1rem;margin:0 0 6px;font-weight:500;letter-spacing:0}
   #queue-title {scroll-margin-block:6rem 2rem;font-size:clamp(1.75rem,3.45vw,3.2rem);line-height:1.07;letter-spacing:-.05em;font-weight:600;margin:0;text-wrap:balance}
   #queue {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);justify-items:start}
+  .review-results {display:contents}
+  .review-filter {display:flex;flex-wrap:wrap;align-items:end;gap:8px 14px;width:100%;margin-bottom:4px}
+  #queue .review-filter label {flex:1 1 225px;min-width:0;margin:0}
+  .review-filter :is(input,select) {height:46px}
+  .review-filter input {background-color:var(--field,var(--white));color:var(--ink)}
+  .review-filter input::placeholder {color:var(--color-text-muted);opacity:1}
+  .review-filter span {flex:1 0 100%;font-size:.95rem}
+  #queue :global(.card .badge) {margin-top:6px}
   #queue :global(.card),#editor {border:1px solid #e1e5dd;border-radius:24px;padding:clamp(18px,2.2vw,28px);width:100%;background:white;box-shadow:none}
   #queue :global(a) {font-weight:600;font-size:1.16rem;text-underline-offset:4px}
   #queue :global(.card > span.muted) {display:block;margin-top:6px}
@@ -1166,6 +1296,9 @@ const confirmations = [
     .review-footer button:hover {text-decoration-thickness:2px}
   }
   @media(max-width:670px) {
+    #queue .review-filter label {flex-basis:100%}
+    .review-filter span {flex:1;align-self:center}
+    .review-filter button {order:1}
     .review-fields {grid-template-columns:minmax(0,1fr)}
     .review header :global(.stamp) {display:none}
     #editor .publishing-actions .btn {width:100%}

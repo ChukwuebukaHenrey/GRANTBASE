@@ -128,7 +128,9 @@ export function eligibilityPanel(viewer: string, onEdit: () => void,
     }
     const issues = spec ? validateRule(spec.rule) : [];
     const managed = spec?.evidence_id != null;
-    const writable = ['draft','in_review'].includes(doc.cycle.status) || (managed && doc.cycle.status === 'published');
+    const held = ['closed','quarantined'].includes(doc.cycle.status);
+    const writable = ['draft','in_review'].includes(doc.cycle.status) ||
+      (managed && (doc.cycle.status === 'published' || (held && spec.verified === false)));
     quotes = doc.evidence.filter(q => Number.isSafeInteger(q.id) && (q.field === 'eligibility' || q.field.startsWith('eligibility.')));
     const linked = quotes.some(q => q.id === spec?.evidence_id && q.url === spec?.rule?.evidence?.url &&
       q.quote === spec.rule.evidence.quote && (q.field === 'eligibility' || q.field === 'eligibility.' + spec.rule.pred?.field));
@@ -139,7 +141,8 @@ export function eligibilityPanel(viewer: string, onEdit: () => void,
     } else if (doc.cycle.completeness && doc.cycle.completeness !== 'partial') {
       state('Manual review','Single-condition checks require a listing marked partially assessed.',managed);
     } else if (spec?.verified && linked) {
-      state('Verified rule','A second staff member confirmed this requirement. Corrections require a new review before publication.');
+      state('Verified rule',held ? 'A second staff member confirmed this requirement. The listing remains ' + doc.cycle.status + '.' :
+        'A second staff member confirmed this requirement. Corrections require a new review before publication.');
       verify = false;
       controls.hidden = !writable;
       save.textContent = 'Propose correction';

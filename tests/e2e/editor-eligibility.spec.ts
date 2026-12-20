@@ -12,13 +12,21 @@ const proof = {id:27, field:'eligibility', url:cycle.official_url, quote:'Applic
 const rule = {kind:'pred', id:'eligibility-27', pred:{field:'citizenship',value:['NG']},
   evidence:{url:proof.url,quote:proof.quote,retrieved_at:'2026-04-04T12:00:00Z'}};
 
-async function mount(page: Page, mode: 'empty'|'review'|'legacy'|'failed'|'changed') {
+async function mount(page: Page, mode: 'empty'|'review'|'legacy'|'failed'|'changed', recovery?: 'closed'|'quarantined') {
+  const listing = recovery ? {...cycle,status:recovery,open_when_checked:recovery==='quarantined',
+    deadline_on:recovery==='quarantined'? null : '2024-01-01'} : cycle;
   const calls: {name:string;body:unknown}[] = [];
   let verified = mode === 'changed', proposed = mode !== 'empty', revision = 'initial';
   await isolate(page,true);
   await seedSession(page);
   await page.route(/fixture-test\.supabase\.co\/rest\/v1\//,route => {
     const name = new URL(route.request().url()).pathname.split('/').pop()!;
+    if (recovery && name==='cycle') {
+      const query = new URL(route.request().url()).searchParams;
+      const pending = query.get('eligibility_spec.verified')==='eq.false' &&
+        query.get('eligibility_spec.evidence_id')==='not.is.null' && query.get('status')?.includes(recovery);
+      return route.fulfill({json:pending && !verified ? [listing] : []});
+    }
     if (mode === 'failed' && ['eligibility_spec','editor_eligibility_coverage'].includes(name))
       return route.fulfill({status:403,json:{message:'unavailable'}});
     if (['verify_editor_eligibility','propose_editor_eligibility','publish_editor_draft'].includes(name)) {
@@ -36,7 +44,7 @@ async function mount(page: Page, mode: 'empty'|'review'|'legacy'|'failed'|'chang
     const tables: Record<string,unknown> = {
       staff:[{role:'editor'}], opp_type:[{code:'scholarship',label:'Scholarship'}],
       discipline:[{code:'general',label:'General'}], cycle:[cycle],
-      load_editor_draft:{cycle,evidence:[
+      load_editor_draft:{cycle:listing,evidence:[
         mode === 'changed' ? {...proof,quote:'Applicants must live in Lagos.'} : proof,
         {id:28,field:'deadline',url:cycle.official_url,quote:'Applications close on 1 August 2027.'},
       ],revision},
@@ -47,6 +55,11 @@ async function mount(page: Page, mode: 'empty'|'review'|'legacy'|'failed'|'chang
     return route.fulfill({json:tables[name] ?? []});
   });
   await page.goto('/admin');
+  if (recovery) {
+    await expect(page.locator('#app')).toBeVisible();
+    if (await page.locator('#queue-picker').isVisible()) await page.locator('#queue-picker').selectOption('rules');
+    else await page.locator('[data-q=rules]').click();
+  }
   await page.locator('#queue [data-open]').first().click();
   await expect(page.locator('#editor')).toBeVisible();
   return calls;
@@ -88,6 +101,18 @@ test('a complex rule is never flattened into one predicate',async ({page}) => {
   await expect(page.locator('#rule-status')).toContainText('cannot replace');
   await expect(page.locator('#rule-controls')).toBeHidden();
 });
+for (const status of ['closed','quarantined'] as const) {
+  test('a pending correction remains reviewable while ' + status, async ({page}) => {
+    const calls = await mount(page,'review',status);
+    await expect(page.locator('#rule-save')).toHaveText('Verify independently');
+    await enter(page);
+    await expect(page.locator('#rule-status')).toContainText('Verified rule');
+    await expect(page.locator('#rule-controls')).toBeHidden();
+    await expect(page.locator('#ed-title')).toContainText(status);
+    await expect(page.locator('#eligibility-coverage')).toContainText('0 awaiting');
+    expect(calls.map(item=>item.name)).toEqual(['verify_editor_eligibility']);
+  });
+}
 test('a failed eligibility lookup is separate from missing rules',async ({page}) => {
   await mount(page,'failed');
   await expect(page.locator('#eligibility-coverage')).toContainText('unavailable');

@@ -114,7 +114,6 @@ export function listingJsonLd(d: PublicDoc, pageUrl: string): Record<string, unk
   if (mode) ld.eventAttendanceMode = mode;
   const free = freeToApply(d);
   if (free !== null) ld.isAccessibleForFree = free;
-  if (d.status !== 'published') ld.eventStatus = 'https://schema.org/EventScheduled';
   return ld;
 }
 

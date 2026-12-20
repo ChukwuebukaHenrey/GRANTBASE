@@ -35,6 +35,9 @@ async function openDraft(page: Page, mode: 'admin'|'editor'|'conflict'|'mismatch
   await page.goto('/admin');
   // The local fixture build normally uses localhost. Exercise its staging-specific requirement.
   await page.locator('#org-review').evaluate(node => { node.dataset.required='true'; });
+  await expect(page.locator('#app')).toBeVisible();
+  if (await page.locator('#queue-picker').isVisible()) await page.locator('#queue-picker').selectOption('draft');
+  else await page.locator('[data-q=draft]').click();
   await page.locator('#queue [data-open]').first().click();
   await expect(page.locator('#org-status')).toContainText('example.org');
   return {writes, reads:()=>reads};

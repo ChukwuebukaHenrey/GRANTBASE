@@ -75,9 +75,10 @@ test('editor pages through the review queue with stable ordering', async ({ page
   await staff(page, (r,key) => {
     if (key !== 'cycle') return;
     const params = new URL(r.request().url()).searchParams;
-    const next = params.get('offset') === '25';
-    return r.fulfill({json: next ? [cycle] : Array.from({length:25}, () => cycle),
-      headers:{'access-control-expose-headers':'content-range','content-range':next ? '25-25/26' : '0-24/26'}});
+    const next = params.get('id') === 'gt.' + id.slice(0,-2) + '24';
+    const rows = Array.from({length:26}, (_,i) => ({...cycle,id:id.slice(0,-2) + String(i).padStart(2,'0')}));
+    return r.fulfill({json: next ? rows.slice(25) : rows.slice(0,25),
+      headers:{'access-control-expose-headers':'content-range','content-range':next ? '0-0/1' : '0-24/26'}});
   });
   const nav = page.getByRole('navigation',{name:'Queue pages'});
   await expect(nav).toContainText('1–25 of 26');

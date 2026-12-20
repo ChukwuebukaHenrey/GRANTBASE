@@ -1,5 +1,13 @@
 # Staging handoff
 
+## Application deadlines and staff review, 20 December 2026
+
+- **Tracker** prioritises available listings. **Closing soon** includes unfinished applications due within seven days. **Closed or needs recheck** separates expired deadlines and lapsed registration checks. The selected view and filter survive a return from a listing in the same tab.
+- **Drafts**, **In review** and **Weekly registration checks** support search and timing filters. Dates without a time sort by the end of that day in Lagos. A review date does not imply an application deadline. The staff links in [owner decisions](org/LAUNCH_DECISIONS.md) open one cycle through sign-in. The queue and status must match. Opening a link never approves anything.
+- Apply [migration 0020](../db/migrations/0020_eligibility_review_recovery.sql) before relying on the pending count. An unfinished linked requirement remains visible for independent review after closure or quarantine. Verification leaves the hold, reports, application block and previous publication intact. Use the normal admin review before any republication. To roll back just the database change, restore the two function bodies from 0017 with `create or replace function`, retaining their existing privileges.
+- **Search indexing** uses the configured site origin. Local and Pages preview builds request no indexing and omit the sitemap directive from robots.txt. Check the generated sitemap against open listings before using a public domain. Closed listings remain accessible by link. Private workspace, staff and application redirect URLs stay out of the sitemap.
+- **Dependency watch** on 20 December found four moderate npm results through Astro, SVGO and css-what. Repeat `npm audit --omit=dev` when SVGO supports the patched parser. The current automated forced fix downgrades Astro across two major versions.
+
 ## Student and staff audit fixes (19 Dec 2026)
 
 Staging includes migrations 0016 and 0017. The deployment branch is `feat/automated-source-collection`. The dispatcher uses a one-use ticket and stays available for catalogue builds while email is paused.

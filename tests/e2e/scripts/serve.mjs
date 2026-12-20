@@ -12,6 +12,7 @@ const dist = path.resolve(root, process.argv[3] ?? 'tests/e2e/.site-dist');
 const port = Number(process.argv[2] ?? process.env.E2E_PORT ?? 4321);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.pf_index': 'application/octet-stream', '.pf_meta': 'application/octet-stream', '.pf_fragment': 'application/octet-stream', '.pf_filter': 'application/octet-stream', '.pagefind': 'application/octet-stream', '.wasm': 'application/wasm', '.txt': 'text/plain' };
 
+TYPES['.xml'] = 'application/xml; charset=utf-8';
 // Parse the global "/*" block of public/_headers so CSP violations show up in the tests.
 const headers = {};
 try {

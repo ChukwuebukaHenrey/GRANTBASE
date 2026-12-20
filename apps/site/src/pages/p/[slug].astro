@@ -31,7 +31,7 @@ const statusBadge = closed
   ? (d.status === 'published' && d.open_when_checked ? 'Registration needs rechecking' : 'Closed')
   : (d.open_when_checked ? 'Open when checked' : 'Open');
 ---
-<Base title={`${d.programme_name} (${d.label})`} description={d.summary}>
+<Base title={`${d.programme_name} (${d.label})`} description={d.summary} noindex={closed}>
   <Fragment slot="head">
     <meta name="gb-version" content={String(d.version_id)} />
     <meta name="gb-hash" content={row.snapshot_hash} />
