@@ -10,8 +10,9 @@
     "apps/worker"
   ],
   "scripts": {
-    "test": "node --test packages/*/test/*.test.ts apps/worker/test/*.test.ts scripts/test/*.test.ts",
+    "test": "node --test packages/*/test/*.test.ts apps/worker/test/*.test.ts scripts/test/*.test.ts ops/watchdog/*.test.mjs",
     "test:db": "bash scripts/db-test.sh",
+    "test:backup": "bash scripts/test/backup-recovery.sh",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "emails:preview": "node scripts/render-email-previews.ts",
     "test:e2e:build": "node tests/e2e/scripts/build-site.mjs",

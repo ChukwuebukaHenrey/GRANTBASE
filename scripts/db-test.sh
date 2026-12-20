@@ -61,3 +61,6 @@ DB="$DB" bash db/test/109_subscription_quota.sh
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/110_fixture_guard.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/111_shared_hosts.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/112_rpc_boundaries.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/113_staging_link_checks.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/114_staging_daily_review.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/115_staging_operations.sql

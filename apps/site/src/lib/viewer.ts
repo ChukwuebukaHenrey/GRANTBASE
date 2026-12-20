@@ -27,7 +27,7 @@ export function watchViewer(owner: string, end: (switched: boolean) => void) {
   return () => active;
 }
 
-export function protectView(owner: string) {
+export function protectView(owner: string, returnPath = () => location.pathname) {
   const main = document.getElementById('main')!;
   return watchViewer(owner, switched => {
     // A late response can still belong to the old account. Detach the whole
@@ -41,8 +41,9 @@ export function protectView(owner: string) {
     heading.tabIndex = -1;
     const link = document.createElement('a');
     link.className = 'btn';
+    const path = returnPath();
     link.href = switched || location.pathname === '/account'
-      ? location.pathname : '/account?next=' + encodeURIComponent(location.pathname);
+      ? path : '/account?next=' + encodeURIComponent(path);
     link.textContent = switched ? 'Reload for this account' : 'Sign in';
     notice.append(heading, link);
     replacement.append(notice);

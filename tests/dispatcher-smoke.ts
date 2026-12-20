@@ -412,3 +412,70 @@ testReminder = failClaim = true;
 assert.equal((await (await call()).json()).sent,1);
 assert.deepEqual(digestRequests,["confirm","reminder","confirm","digest","reminder"]);
 console.log("PASS: sandbox isolation, digest priority, mismatched unsubscribe, unrelated mail, independent reminder delivery");
+
+// Operations use single-purpose tickets. A public heartbeat cannot run any task.
+Deno.env.set('SUPABASE_URL', root);
+const opPaths: string[] = [];
+let allowedOp = 'links', healthy = true, privateBucket = true, verified = true;
+const fileId = 'f3f92469-8428-41a3-b4c3-0d96509a85d1';
+const filePath = 'v1/2026-12-20/' + fileId + '.pgp';
+globalThis.fetch = async (input, init) => {
+  const r = new Request(input, init);
+  const path = new URL(r.url).pathname;
+  opPaths.push(path);
+  if (path.endsWith('/ops_heartbeat')) return Response.json(healthy);
+  if (path.endsWith('/consume_dispatch_ticket')) {
+    const {p_digest} = await r.json();
+    assert.match(p_digest, /^operations:(links|backup):[a-f0-9]{64}$/);
+    if (p_digest.split(':')[1] !== allowedOp) return Response.json(false);
+    allowedOp = '';
+    return Response.json(true);
+  }
+  if (path.endsWith('/claim_link_checks')) return Response.json([]);
+  if (path.endsWith('/bucket/grantbase-staging-recovery')) return Response.json({ public: !privateBucket });
+  if (path.endsWith('/prepare_staging_snapshot')) return Response.json({ id:fileId, path:filePath, cipher:btoa('sample') });
+  if (path.endsWith('/' + filePath)) {
+    if (r.method === 'POST') {
+      assert.equal(await r.text(),'sample');
+      assert.equal(r.headers.get('x-upsert'),'false');
+      return Response.json({Key:filePath});
+    }
+    return new Response('sample');
+  }
+  if (path.endsWith('/verify_staging_snapshot')) {
+    assert.deepEqual(await r.json(), {p_id:fileId,p_cipher:btoa('sample')});
+    return Response.json({verified, relations:2, records:5, bytes:6});
+  }
+  if (path.endsWith('/expired_staging_snapshots')) return Response.json([]);
+  throw new Error('Unexpected operation request');
+};
+const operationCall = (query:string, method='POST') => serveHandler(new Request('https://test.local/?'+query,
+  { method, headers: { Authorization: 'Bearer ' + 'b'.repeat(64) } }));
+assert.equal((await operationCall('operations=links&digest=sandbox')).status,404);
+assert.equal((await operationCall('operations=backup','GET')).status,405);
+assert.equal((await operationCall('uptime=1')).status,405);
+assert.equal((await operationCall('operations=other')).status,404);
+assert.equal(opPaths.length,0);
+assert.deepEqual(await (await operationCall('uptime=1','GET')).json(),{ok:true});
+healthy=false;
+assert.equal((await operationCall('uptime=1','GET')).status,503);
+assert.equal((await operationCall('operations=backup')).status,403);
+assert.equal((await operationCall('operations=links')).status,200);
+assert.equal((await operationCall('operations=links')).status,403);
+allowedOp='backup';
+privateBucket=false;
+assert.equal((await operationCall('operations=backup')).status,503);
+assert.ok(!opPaths.some(p => p.endsWith('/prepare_staging_snapshot')));
+allowedOp='backup';
+privateBucket=true;
+verified=false;
+assert.equal((await operationCall('operations=backup')).status,503);
+assert.ok(!opPaths.some(p => p.endsWith('/expired_staging_snapshots')));
+allowedOp='backup';
+verified=true;
+assert.deepEqual(await (await operationCall('operations=backup')).json(),
+  {ok:true,skipped:false,verified:true,relations:2,records:5,bytes:6});
+Deno.env.set('SUPABASE_URL','https://example.invalid');
+assert.equal((await operationCall('operations=links')).status,404);
+assert.equal((await operationCall('uptime=1','GET')).status,404);
+console.log("PASS staging-only operations, private readback, failed drill, purpose and replay, public read-only uptime");

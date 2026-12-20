@@ -12,12 +12,23 @@ import { checkReminder } from './reminder-check.ts';
 import { checkDigest } from './digest-check.ts';
 import { sha256Hex } from './lib/platform/src/index.ts';
 
+import { operation, uptime } from './operations.ts';
+
 Deno.serve(async (req) => {
-  if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
   const url = Deno.env.get('SUPABASE_URL')!;
   const staging = url.replace(/\/$/, '') === STAGING_URL;
   const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const params = new URL(req.url).searchParams;
+  if (params.has('uptime')) {
+    if (!staging || params.size !== 1 || params.get('uptime') !== '1') return new Response('not found', { status: 404 });
+    if (req.method !== 'GET') return new Response('method not allowed', { status: 405 });
+    return uptime(db);
+  }
+  if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  if (params.has('operations')) {
+    if (!staging || params.size !== 1) return new Response('not found', { status: 404 });
+    return operation(req, db, params.get('operations'));
+  }
   if (params.has('digest')) {
     if (!staging || params.get('digest') !== 'sandbox' || params.has('source') || params.has('reminder')) {
       return new Response('not found', { status: 404 });

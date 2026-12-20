@@ -4,6 +4,8 @@
 // Screen spec: docs/05-screens.md §A1–A4.
 import Stamp from '../../components/Stamp.astro';
 import Base from '../../layouts/Base.astro';
+const dailyEnabled = Astro.site?.hostname === 'grantbase-staging.pages.dev' ||
+  (Astro.site?.hostname === '127.0.0.1' && import.meta.env.PUBLIC_SUPABASE_URL === 'https://fixture-test.supabase.co');
 const reviewFields = [
   ['source', 'Official source', 'official_url'],
   ['timing', 'Closing date', 'deadline_local'],
@@ -35,6 +37,7 @@ const confirmations = [
       </div>
       <nav aria-label="Queues" class="queues">
       <label class="mobile-queues"><span class="visually-hidden">Choose queue</span><select id="queue-picker"></select></label>
+      {dailyEnabled && <button class="btn secondary" data-q="daily" data-admin-only hidden>Daily approvals</button>}
       <button class="btn secondary" data-q="catalogue">Catalogue review</button>
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
@@ -54,6 +57,7 @@ const confirmations = [
     <div class="workspace-main">
     <header class="workspace-heading">
       <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p>
+        {dailyEnabled && <a id="daily-queue-link" href="/admin?queue=daily" class="btn small" hidden>Daily approvals</a>}
         <p id="quarantine-incident" class="quarantine-incident" role="status" hidden><span id="quarantine-incident-copy"></span> <a id="quarantine-incident-link" href="#quarantined" hidden>Review quarantined listings</a> <button type="button" id="quarantine-incident-retry" class="btn secondary small" hidden>Try again</button></p>
       </div>
       <Stamp kind="file" />
@@ -63,6 +67,12 @@ const confirmations = [
       <button type="button" id="coverage-retry" class="btn secondary small" hidden>Try again</button></p>
     <section id="queue" aria-labelledby="queue-title"></section>
     <p id="review-load" role="status"></p>
+    <template id="daily-intro">
+      <div class="daily-intro">
+        <p role="status">Loading daily approvals…</p>
+        <button type="button" class="btn secondary small" hidden>Refresh</button>
+      </div>
+    </template>
     <template id="review-filter">
       <div class="review-filter">
         <label>Search queue <input type="search" placeholder="Programme or cycle" autocomplete="off" /></label>
@@ -234,12 +244,14 @@ const confirmations = [
     import { friendlyDbError } from '../../../../../packages/platform/src/errors.ts';
     import { safeTarget } from '../../../../../packages/platform/src/index.ts';
     import { eligibilityPanel } from '../../lib/editorEligibility';
+    import { readDailyReview, renderDailyReview } from '../../lib/dailyReview';
     import { queueTiming, reviewGroups, weeklyGroups, type QueueRow } from '../../lib/editorQueue';
     import { deadlineTimer } from '../../scripts/deadline-updates';
     import type { RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
     import { manualReviewOnly } from '../../../../../packages/platform/src/source-policy.ts';
     const main = document.getElementById('main')!;
     const $ = <T extends HTMLElement = HTMLElement>(s: string) => main.querySelector<T>(s)!;
+    const dailyLink = main.querySelector<HTMLAnchorElement>('#daily-queue-link');
     const devpostLeadAdvice = 'Review this event manually. Write original text and link to the official event page. Avoid copying Devpost content, using its branding or implying affiliation. Keep the listing in draft until you have separate, verified organiser evidence.';
     function showDevpostLeadOrigin(link: HTMLAnchorElement) {
       const origin = $('#lead-origin');
@@ -258,15 +270,16 @@ const confirmations = [
       button.onclick = retry;
       box.replaceChildren(warning, button);
     }
-    // Only these queues are linkable. A cycle link also pins its expected status.
+    // A standalone daily link and the existing cycle links are safe sign-in destinations.
     type LinkedQueue = 'draft' | 'in_review' | 'published';
-    type QueueView = LinkedQueue | 'catalogue';
+    type ReviewStatus = LinkedQueue | 'quarantined';
+    type QueueView = LinkedQueue | 'catalogue' | 'daily';
     type StaffLink = {queue: QueueView; cycle?: undefined} | {queue: LinkedQueue; cycle: string};
     function canLink(q: string): q is LinkedQueue {
       return q === 'draft' || q === 'in_review' || q === 'published';
     }
     function canBrowse(q: string): q is QueueView {
-      return q === 'catalogue' || canLink(q);
+      return q === 'catalogue' || q === 'daily' && !!dailyLink || canLink(q);
     }
     function reviewLink(id: string, q: LinkedQueue) {
       return '/admin?cycle=' + encodeURIComponent(id) + (q === 'published' ? '' : '&queue=' + q);
@@ -287,7 +300,8 @@ const confirmations = [
     const params = new URLSearchParams(location.search);
     const linked = readStaffLink(params);
     const { data: u, error: authError } = await supabase.auth.getUser();
-    const activeViewer = u.user ? protectView(u.user.id) : () => false;
+    const activeViewer = u.user ? protectView(u.user.id, () => dailyLink && new URLSearchParams(location.search).get('queue') === 'daily'
+      ? queueLink('daily') : location.pathname) : () => false;
     const { data: me, error: roleError } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null, error: null };
     if (roleError || (authError && authError.name !== 'AuthSessionMissingError')) {
       return failed($('#gate-status'), 'Could not confirm your access.', () => location.reload());
@@ -310,6 +324,12 @@ const confirmations = [
       return;
     }
     const isAdmin = me.role === 'admin';
+    if (linked?.queue === 'daily' && !isAdmin) {
+      const notice = Object.assign(document.createElement('p'), { textContent: 'Daily approvals are available to Grantbase admins.' });
+      const action = Object.assign(document.createElement('a'), { href: '/admin', className:'btn', textContent:'Open editor console' });
+      $('#gate-status').replaceChildren(notice, action);
+      return;
+    }
     $('#staff-role').textContent = isAdmin ? 'Staff · Admin' : 'Staff · Editor';
     let current: { programme_id?: string; cycle_id?: string; status?: string; risk_score?: number; source_id?: string; revision?: string; deadline_at?: string | null; disciplines?: string[] } = {};
     const msg = (t: string, bad = false) => { const m = $('#ed-msg'); m.textContent = t; m.style.color = bad ? 'var(--color-danger)' : ''; };
@@ -835,13 +855,13 @@ const confirmations = [
       pager(box, page, data.length, count, reloadLeads);
     }
 
-    async function showHackathons(box: HTMLElement) {
+    async function showHackathons(box: HTMLElement, eventId?: string) {
       if (!isAdmin) { box.textContent = 'Only admins can review these events.'; return; }
       const template = $<HTMLTemplateElement>('#hackathon-intro');
       box.replaceChildren(template.content.cloneNode(true));
       const status = box.querySelector<HTMLElement>('[role=status]')!;
       const retry = box.querySelector<HTMLButtonElement>('button')!;
-      retry.onclick = () => void showHackathons(box);
+      retry.onclick = () => void showHackathons(box, eventId);
       status.textContent = 'Loading events…';
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -853,6 +873,7 @@ const confirmations = [
           headers: { Authorization: 'Bearer ' + session.access_token },
           mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
         });
+        if (!activeViewer() || !box.isConnected) return;
         if (response.status === 401 || response.status === 403) {
           status.textContent = 'Sign in with an admin account to review these events.';
           return;
@@ -863,6 +884,7 @@ const confirmations = [
         const dates = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric' });
         const cards = document.createDocumentFragment();
         for (const lead of batch.leads) {
+          if (eventId && lead?.external_id !== eventId) continue;
           if (typeof lead?.title !== 'string' || !lead.title.trim() || typeof lead.url !== 'string') continue;
           const url = sourceUrl(lead.url);
           if (!url || !/\.[a-z][a-z0-9-]+$/.test(url.hostname) || !safeTarget(lead.url, {allowedHosts:[url.hostname]}).ok) continue;
@@ -905,14 +927,20 @@ const confirmations = [
         }
         const count = cards.childElementCount;
         status.textContent = count ? count + (count === 1 ? ' event to review' : ' events to review') :
-          'No matching events right now. Check back later.';
+          eventId ? 'This event no longer appears in the feed.' : 'No matching events right now. Check back later.';
         if (typeof batch.checked_at === 'string' && Number.isFinite(Date.parse(batch.checked_at))) {
           status.textContent += ' · Updated ' + new Intl.DateTimeFormat('en-GB', {
             timeZone: 'Africa/Lagos', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit',
           }).format(Date.parse(batch.checked_at)) + ' WAT';
         }
+        if (eventId) {
+          const all = Object.assign(document.createElement('button'), { type:'button', className:'btn secondary', textContent:'View all hackathons' });
+          all.onclick = () => void show('hackathons', true);
+          box.querySelector('.event-intro')!.append(all);
+        }
         box.append(cards);
       } catch {
+        if (!activeViewer() || !box.isConnected) return;
         status.textContent = 'Could not load events. Check your connection and try again.';
         retry.hidden = false;
       }
@@ -936,7 +964,7 @@ const confirmations = [
     const queues = [...document.querySelectorAll<HTMLButtonElement>('[data-q]')];
     const shortcuts = $('#queue-shortcuts');
     let active = 'in_review';
-    let lastQueue = { key: active, page: 0, accepted: false };
+    let lastQueue: { key: string; page: number; accepted: boolean; eventId?: string } = { key: active, page: 0, accepted: false };
     // Search terms and results stay in this staff session, including on Back to queue.
     let search = '', timing = '';
     let refreshTiming: (() => void) | undefined;
@@ -1020,9 +1048,39 @@ const confirmations = [
       reset.onclick = () => { field.value = search = timing = ''; render(0); field.focus(); };
       refreshTiming();
     }
-    $('#close-editor').onclick = () => show(lastQueue.key, true, lastQueue.page, lastQueue.accepted);
-    async function show(q: string, fromNav = false, page = 0, accepted = false): Promise<void> {
-      if ((q === 'published' || q === 'registrations') && !isAdmin) return;
+    async function showDailyApprovals(box: HTMLElement) {
+      box.replaceChildren($<HTMLTemplateElement>('#daily-intro').content.cloneNode(true));
+      const reload = () => void show('daily', true);
+      const retry = () => failed(box, 'Could not load daily approvals. Check your connection and try again.', reload);
+      try {
+        const { data, error } = await supabase.rpc('daily_review').abortSignal(AbortSignal.timeout(15000));
+        if (!activeViewer() || !box.isConnected) return;
+        const review = error ? null : readDailyReview(data);
+        if (!review) return retry();
+        const refresh = box.querySelector<HTMLButtonElement>('.daily-intro button')!;
+        refresh.hidden = false;
+        refresh.onclick = reload;
+        renderDailyReview(box, review, item => {
+          if (!activeViewer() || !box.isConnected || box.hidden) return;
+          if (item.cycle_id) {
+            const expected = canLink(item.queue) || item.queue === 'quarantined' ? item.queue : undefined;
+            void open(item.cycle_id, false, expected);
+          } else if (item.queue !== 'daily') {
+            void show(item.queue, true, 0, false, item.external_id);
+          }
+        });
+      } catch {
+        if (activeViewer() && box.isConnected) retry();
+      }
+    }
+    if (dailyLink) dailyLink.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      void show('daily', true);
+    };
+    $('#close-editor').onclick = () => show(lastQueue.key, true, lastQueue.page, lastQueue.accepted, lastQueue.eventId);
+    async function show(q: string, fromNav = false, page = 0, accepted = false, eventId?: string): Promise<void> {
+      if (!activeViewer() || (q === 'daily' && !dailyLink) || (!isAdmin && (q === 'daily' || q === 'published' || q === 'registrations'))) return;
       if (!canLeave()) { picker.value = active; return; }
       if (fromNav) history.replaceState(history.state, '', canBrowse(q) ? queueLink(q) : '/admin');
       schedule(Infinity);
@@ -1030,9 +1088,12 @@ const confirmations = [
       if (q !== lastQueue.key && q !== 'new') search = timing = '';
       selection++;
       active = q;
-      if (q !== 'new') lastQueue = { key:q, page, accepted };
+      if (q !== 'new') lastQueue = { key:q, page, accepted, eventId };
       picker.value = q;
-      shortcuts.hidden = !canBrowse(q);
+      if (dailyLink) dailyLink.hidden = !isAdmin || q === 'daily';
+      incident.hidden = q === 'daily';
+      $('.coverage').hidden = q === 'daily';
+      shortcuts.hidden = !canBrowse(q) || q === 'daily';
       for (const link of shortcuts.querySelectorAll('a')) link.hidden = link.dataset.shortcut === q;
       rules.fresh();
       markDirty(false);
@@ -1048,6 +1109,7 @@ const confirmations = [
       // Detach the old queue so a late response cannot overwrite the new one.
       const previous = $('#queue');
       const box = previous.cloneNode(false) as HTMLElement;
+      box.hidden = false;
       previous.replaceWith(box);
       box.addEventListener('click', e => {
         const link = (e.target as Element).closest<HTMLAnchorElement>('[data-open]');
@@ -1069,10 +1131,12 @@ const confirmations = [
         title.focus({ preventScroll:true });
         title.scrollIntoView({ block:'nearest' });
       }
+      if (q === 'daily') return showDailyApprovals(box);
       if (q === 'source_feeds') return showSourceFeeds(box);
       if (q === 'source_leads') return showCollectedLeads(box, accepted, page);
-      if (q === 'hackathons') return showHackathons(box);
+      if (q === 'hackathons') return showHackathons(box, eventId);
       if (q === 'new') {
+        $('#close-editor').textContent = lastQueue.key === 'daily' ? '← Back to daily approvals' : '← Back to queue';
         $('#publish').textContent = 'Publish';
         current = {}; f.reset(); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
         $('#evidence').replaceChildren(); addEvidence();
@@ -1152,7 +1216,7 @@ const confirmations = [
       for (const c of data as unknown as QueueRow[]) box.append(cycleCard(c, q, queueTiming(c,Date.now())));
       pager(box, page, data.length, count, refreshPage);
     }
-    async function open(id: string, afterChange = false, expected?: LinkedQueue) {
+    async function open(id: string, afterChange = false, expected?: ReviewStatus) {
       if (afterChange) void refreshQuarantineIncident();
       if (expected === 'published' && !isAdmin) return;
       if (!afterChange && !canLeave()) return;
@@ -1168,7 +1232,7 @@ const confirmations = [
       const c = data?.cycle;
       const ev = data?.evidence;
       if (error || !c?.programme || !data?.revision || !Array.isArray(ev)) {
-        if (afterChange) { $('#editor').hidden = true; shortcuts.hidden = !canBrowse(active); $('#review-load').scrollIntoView({block:'center'}); }
+        if (afterChange) { $('#editor').hidden = true; $('#queue').hidden = false; shortcuts.hidden = !canBrowse(active) || active === 'daily'; $('#review-load').scrollIntoView({block:'center'}); }
         return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id, false, expected));
       }
       if (c.id !== id || (expected && c.status !== expected)) {
@@ -1184,7 +1248,9 @@ const confirmations = [
       $('#review-load').textContent = '';
       $('#ed-msg').textContent = '';
       shortcuts.hidden = true;
-      if (expected) history.replaceState(history.state, '', reviewLink(c.id, expected));
+      if (active === 'daily') $('#queue').hidden = true;
+      else if (expected && canLink(expected)) history.replaceState(history.state, '', reviewLink(c.id, expected));
+      $('#close-editor').textContent = active === 'daily' ? '← Back to daily approvals' : '← Back to queue';
       $('#publish').textContent = c.status === 'published' ? 'Publish changes' : 'Publish';
       $('#slug-preview').textContent = c.programme.slug;
       $('#rule-problems').hidden = true;
@@ -1210,7 +1276,7 @@ const confirmations = [
     async function refreshQuarantineIncident() {
       if (!activeViewer()) return;
       const request = ++incidentRequest;
-      incident.hidden = false;
+      incident.hidden = active === 'daily';
       incidentCopy.textContent = 'Checking for quarantined listings…';
       incidentLink.hidden = true;
       incidentRetry.hidden = true;
@@ -1239,7 +1305,7 @@ const confirmations = [
       if (b.hidden) continue;
       const key = b.dataset.q!;
       if (key !== 'new') picker.add(new Option(b.textContent!, key));
-      if (canBrowse(key)) {
+      if (canBrowse(key) && key !== 'daily') {
         const link = document.createElement('a');
         link.className = 'btn secondary small';
         link.dataset.shortcut = key;
@@ -1297,6 +1363,7 @@ const confirmations = [
   .queues .btn:last-child {background:white;color:var(--forest);justify-content:center;margin-top:16px}
   .workspace-side :focus-visible {outline-color:var(--citron)}
   .workspace-heading {background:var(--sky);border-radius:28px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px clamp(20px,3vw,38px);margin-bottom:20px}
+  #daily-queue-link {margin-top:12px;background:var(--color-accent);border-color:var(--color-accent);color:var(--color-accent-text)}
   .quarantine-incident {font-size:.95rem;margin:10px 0 0;line-height:1.5}
   .quarantine-incident a {font-weight:700;text-underline-offset:3px;margin-inline-start:6px}
   .quarantine-incident .btn {margin-inline-start:6px}
@@ -1304,6 +1371,17 @@ const confirmations = [
   .ws-title {font-size:1rem;margin:0 0 6px;font-weight:500;letter-spacing:0}
   #queue-title {scroll-margin-block:6rem 2rem;font-size:clamp(1.75rem,3.45vw,3.2rem);line-height:1.07;letter-spacing:-.05em;font-weight:600;margin:0;text-wrap:balance}
   #queue {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);justify-items:start}
+  .daily-intro {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;width:100%;padding:12px 16px;background:var(--color-panel);border-radius:16px}
+  .daily-intro p {margin:0;font-size:.95rem}
+  #queue :global(.daily-group) {width:100%;margin-top:14px}
+  #queue :global(.daily-group h2) {font-size:clamp(1.3rem,2.1vw,1.6rem);font-weight:600;margin:0 0 10px}
+  #queue :global(.daily-items) {display:grid;gap:8px;margin:0;padding:0;list-style:none}
+  #queue :global(.daily-item) {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 20px;padding:clamp(14px,2.3vw,20px);border:1px solid var(--color-border);border-radius:16px;background:var(--color-surface)}
+  #queue :global(.daily-item h3) {font-size:1.06rem;font-weight:600;margin:0;text-wrap:pretty}
+  #queue :global(.daily-item p) {color:var(--color-text-muted);font-size:.94rem;margin:5px 0 0}
+  #queue :global(.daily-item button) {padding:8px 15px;min-height:44px;font-size:.94rem}
+  #queue :global(.daily-priority) {display:inline-block;margin-bottom:6px;padding:2px 9px;border-radius:var(--radius-pill);background:var(--color-danger-bg);color:var(--color-danger);font-size:.85rem;font-weight:600}
+  #queue :global(.daily-credit), #queue :global(.daily-credit a) {font-size:.94rem}
   .review-results {display:contents}
   .review-filter {display:flex;flex-wrap:wrap;align-items:end;gap:8px 14px;width:100%;margin-bottom:4px}
   #queue .review-filter label {flex:1 1 225px;min-width:0;margin:0}
@@ -1383,6 +1461,7 @@ const confirmations = [
     .review-footer button:hover {text-decoration-thickness:2px}
   }
   @media(max-width:670px) {
+    #queue :global(.daily-item) {grid-template-columns:minmax(0,1fr);justify-items:start}
     #queue .review-filter label {flex-basis:100%}
     .review-filter span {flex:1;align-self:center}
     .review-filter button {order:1}
