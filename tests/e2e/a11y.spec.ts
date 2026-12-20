@@ -84,7 +84,8 @@ test('axe: closed listing banner and the auth callback confirmation step', async
 test('axe: detail with fit panel open and report form', async ({ page }, info) => {
   const k = KNOWN['detail-fit@' + info.project.name] ?? KNOWN['detail-fit']; if (k) known(k.id, k.why);
   await page.addInitScript(() => localStorage.setItem('gb.profile', JSON.stringify({ level: '200L', state_of_origin: 'LA', citizenship: ['NG'] })));
-  await page.goto('/p/fixture-open-scholarship');
+  await page.goto('/p/fixture-open-scholarship#report');
+  await expect(page.getByRole('button', { name: 'Send report' })).toBeEnabled();
   if ((await page.locator('#fit').getAttribute('open')) === null) await page.locator('#fit summary').click();
   const v = await scan(page, 'detail-fit', info.project.name);
   expect(v, fmt(v)).toEqual([]);

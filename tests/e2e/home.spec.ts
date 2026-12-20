@@ -241,10 +241,17 @@ test.describe('shared card', () => {
     expect(unknown).not.toMatch(/funded|No funding/);
   });
 
-  test('summary is clamped to 2 lines (QA-04)', async ({ page }) => {
-    const p = card(page, 'Extraordinarily Long Titled').locator('p', { hasText: 'deliberately long summary' });
-    const { h, lh } = await p.evaluate((e) => ({ h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight) }));
-    expect(h).toBeLessThanOrEqual(lh * 2 + 1);
+  test('cards show a complete brief with the benefit and omit unrecorded levels', async ({ page }) => {
+    const long = card(page, 'Extraordinarily Long Titled');
+    const summary = long.locator('.summary');
+    await expect(summary).toBeVisible();
+    await expect(summary).toHaveText(doc('fixture-long-title').summary);
+    expect(await summary.evaluate(e => e.scrollHeight <= e.clientHeight + 1)).toBeTruthy();
+    await expect(long).not.toContainText('Level not stated');
+    const c = card(page, 'Undergraduate Scholarship');
+    for (const selector of ['.summary', '.award', '.context', '.view-details']) await expect(c.locator(selector)).toBeVisible();
+    await expect(c.locator('.award')).toContainText(doc('fixture-open-scholarship').benefit);
+    await expect(card(page, 'Fee Charging Competition').locator('.fee-note')).toContainText('₦5,000');
   });
 
   test('long unbroken text does not overflow the card', async ({ page }) => {

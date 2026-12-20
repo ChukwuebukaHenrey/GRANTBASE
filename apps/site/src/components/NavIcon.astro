@@ -1,0 +1,16 @@
+---
+const icons = {
+  home: 'M3 10 12 2.8 21 10v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z',
+  search: 'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5',
+  saved: 'M5.5 4.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v17L12 17l-6.5 4.5Z',
+  tracker: 'M5 3.5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM8 8v5m4-5v8m4-8v3',
+  account: 'M16.3 7a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0ZM4 21v-1c0-3.2 3-5.2 8-5.2s8 2 8 5.2v1Z',
+  verification: 'M12 2 3.5 5v5.5c0 5 3.1 8.8 8.5 11.5 5.4-2.7 8.5-6.5 8.5-11.5V5ZM8 11.5l2.8 2.8L16 9',
+  submit: 'M12 4v16M4 12h16',
+  subscribe: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3 6l9 7 9-7',
+};
+interface Props { name: keyof typeof icons }
+---
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d={icons[Astro.props.name]}/>
+</svg>

@@ -44,18 +44,38 @@ const SUPABASE = /fixture-test\.supabase\.co/;
 export async function isolate(page: Page, signedIn = false) {
   await page.route(/challenges\.cloudflare\.com/, (r) => r.abort());
   // Fixture-only challenge script. No Cloudflare traffic, no production bypass.
-  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js', r => r.fulfill({
+  await page.route(url => {
+    const firstLoad = new URL(TURNSTILE_API);
+    return url.origin === firstLoad.origin && url.pathname === firstLoad.pathname && url.searchParams.get('render') === 'explicit';
+  }, r => r.fulfill({
     contentType: 'application/javascript',
-    body: `const widget = document.querySelector('.cf-turnstile');
-      const verification = document.createElement('input');
-      verification.type = 'hidden';
-      verification.name = 'cf-turnstile-response';
-      widget.append(verification);
-      window.turnstile = { reset() { verification.value = 'fixture-' + widget.dataset.action; } };
-      window.turnstile.reset();`,
+    body: `const widgets = new Map();
+      let sequence = 0;
+      window.turnstile = {
+        render(widget, options) {
+          const id = String(++sequence);
+          const input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = 'cf-turnstile-response';
+          widget.append(input);
+          widgets.set(id, { input, options });
+          this.reset(id);
+          return id;
+        },
+        reset(id) {
+          const { input, options } = widgets.get(id);
+          input.value = 'fixture-' + options.action;
+          options.callback(input.value);
+        },
+        remove(id) {
+          widgets.get(id).input.remove();
+          widgets.delete(id);
+        }
+      };`,
   }));
   await page.route(SUPABASE, (r) => supabaseDefault(r, signedIn));
 }
+export const TURNSTILE_API = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 function supabaseDefault(route: Route, signedIn: boolean) {
   const u = route.request().url();
   if (u.includes('/auth/v1/user')) return signedIn

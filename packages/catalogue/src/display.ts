@@ -168,15 +168,17 @@ export function matchesQuery(haystack: string, q: string): boolean {
   return words.every((w) => text.includes(w) || (Object.hasOwn(plurals, w) && text.includes(plurals[w])));
 }
 
-export interface DiscoverState { q: string; type: string; discipline: string; level: string; closing: '' | 'week' | 'month'; nofee: boolean; fee: boolean; paid: boolean; placements: boolean; funded: boolean; sort: 'deadline' | 'recent' }
+export interface DiscoverState { q: string; type: string; discipline: string; level: string; closing: '' | 'week' | 'month'; nofee: boolean; fee: boolean; paid: boolean; placements: boolean; funded: boolean; sort: 'deadline' | 'recent' | 'relevance' }
 
 /** Reads /discover?q=&type=&discipline=&level=&closing=&nofee=1&funded=1&sort=recent. Unknown values are dropped, never guessed. */
 export function parseDiscover(params: URLSearchParams): DiscoverState {
   const closing = params.get('closing');
-  return { q: (params.get('q') ?? '').trim().slice(0, 200), type: params.get('type') ?? '', discipline: params.get('discipline') ?? '',
+  const q = (params.get('q') ?? '').trim().slice(0, 200);
+  const sort = params.get('sort');
+  return { q, type: params.get('type') ?? '', discipline: params.get('discipline') ?? '',
     level: params.get('level') ?? '', closing: closing === 'week' || closing === 'month' ? closing : '',
     nofee: params.get('nofee') === '1' && params.get('fee') !== '1', fee: params.get('fee') === '1',
-    paid: params.get('paid') === '1', placements: params.get('placements') === '1', funded: params.get('funded') === '1', sort: params.get('sort') === 'recent' ? 'recent' : 'deadline' };
+    paid: params.get('paid') === '1', placements: params.get('placements') === '1', funded: params.get('funded') === '1', sort: sort === 'recent' ? 'recent' : q && sort !== 'deadline' ? 'relevance' : 'deadline' };
 }
 /** The shareable query string for a state (defaults omitted, stable key order). */
 export function discoverQuery(s: DiscoverState): string {
@@ -185,7 +187,7 @@ export function discoverQuery(s: DiscoverState): string {
   for (const k of ['type', 'discipline', 'level', 'closing'] as const) if (s[k]) p.set(k, s[k]);
   if (s.nofee) p.set('nofee', '1');
   for (const k of ['funded', 'fee', 'paid', 'placements'] as const) if (s[k]) p.set(k, '1');
-  if (s.sort === 'recent') p.set('sort', 'recent');
+  if (s.sort === 'recent' || (s.q && s.sort === 'deadline')) p.set('sort', s.sort);
   const str = p.toString();
   return str ? `?${str}` : '';
 }

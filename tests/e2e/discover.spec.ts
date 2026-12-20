@@ -94,7 +94,8 @@ test.describe('S2 discover', () => {
     await openFilters(page);
     const f = page.locator('#filter-panel');
     for (const l of ['Field of study', 'Level', 'Closing']) await expect(f.locator('label', { hasText: new RegExp(`^${l}`) }).locator('select')).toHaveCount(1);
-    await expect(f.locator('label', { hasText: 'No application fee' }).locator('input[type=checkbox]')).toHaveCount(1);
+    await expect(f.getByRole('combobox', { name: 'Application fee' })).toHaveValue('');
+    expect(await f.locator('select[name=cost] option').allInnerTexts()).toEqual(['Any fee status', 'No application fee', 'Fee required']);
     expect(await f.locator('select[name=closing] option').allInnerTexts()).toEqual(['Any time', 'This week', 'This month']);
     await expect(f.getByRole('button', { name: 'Clear all' })).toBeVisible();
   });
@@ -122,7 +123,7 @@ test.describe('S2 discover', () => {
       if (q.discipline) await f.locator('select[name=discipline]').selectOption(q.discipline);
       if (q.level) await f.locator('select[name=level]').selectOption(q.level);
       if (q.closing) await f.locator('select[name=closing]').selectOption(q.closing);
-      if (q.nofee) await f.locator('input[name=nofee]').check();
+      if (q.nofee) await f.locator('select[name=cost]').selectOption('nofee');
       await closeFilters(page);
       const exp = oracle(q);
       expect(await shown(page)).toEqual(exp);
@@ -140,7 +141,7 @@ test.describe('S2 discover', () => {
     await page.goto('/discover?type=scholarship&closing=month&nofee=1');
     await expect(page.locator('input[name=type][value=scholarship]')).toBeChecked();
     await expect(page.locator('select[name=closing]')).toHaveValue('month');
-    await expect(page.locator('input[name=nofee]')).toBeChecked();
+    await expect(page.locator('select[name=cost]')).toHaveValue('nofee');
     expect(await shown(page)).toEqual(oracle({ type: 'scholarship', closing: 'month', nofee: true }));
   });
 
@@ -261,7 +262,7 @@ test.describe('S2 mobile filter dialog (phones)', () => {
     await expect(page.locator('#applied')).toBeHidden(); // nothing applied: the button just says "Filters"
     await btn.click();
     await page.locator('select[name=level]').selectOption('200L');
-    await page.locator('input[name=nofee]').check();
+    await page.locator('select[name=cost]').selectOption('nofee');
     await page.getByRole('button', { name: 'Show results' }).click();
     await expect(page.locator('#filter-panel')).toBeHidden();
     await expect(btn).toBeFocused();
@@ -270,7 +271,7 @@ test.describe('S2 mobile filter dialog (phones)', () => {
     await btn.click();
     await page.getByRole('button', { name: 'Clear all' }).click();
     await expect(page.locator('select[name=level]')).toHaveValue('');
-    await expect(page.locator('input[name=nofee]')).not.toBeChecked();
+    await expect(page.locator('select[name=cost]')).toHaveValue('');
     await expect(page.locator('#applied')).toBeHidden();
     await expect(page.locator('#count')).toHaveText(`${OPEN.length} open`);
   });
@@ -388,7 +389,13 @@ test('paid placements stay separate and respect application fee filters', async 
   await page.goto('/discover?fee=1');
   await expect(page.locator('#results article')).toHaveCount(OPEN.filter(d => d.fee_required).length);
   await openFilters(page);
-  await page.locator('input[name=nofee]').check();
-  await expect(page.locator('input[name=fee]')).not.toBeChecked();
+  await page.locator('select[name=cost]').selectOption('nofee');
+  await expect(page.locator('select[name=cost]')).toHaveValue('nofee');
   await expect(page).toHaveURL(/nofee=1$/);
+  await page.locator('select[name=cost]').selectOption('fee');
+  await expect(page).toHaveURL(/\?fee=1$/);
+  await closeFilters(page);
+  await page.getByRole('button', { name: 'Remove Fee required' }).click();
+  await expect(page.locator('select[name=cost]')).toHaveValue('');
+  await expect(page).toHaveURL(/\/discover$/);
 });

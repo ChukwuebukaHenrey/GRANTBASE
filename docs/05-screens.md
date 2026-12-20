@@ -96,19 +96,23 @@ Search placeholder: "e.g. law scholarship".
 │ Example Undergraduate        │  title → /p/{slug} (the whole card is the click target)
 │ Scholarship                  │
 │ Example Foundation           │  organisation (muted)
-│ Annual tuition award for …   │  summary (≤ 2 lines, clamp)
+│ Third-year students from Imo │  brief in whole sentences, wrapping at any width
+│ can apply for annual funding.│
 │ 300 level · State of origin: Imo │ only recorded restrictions
+│ Benefit  Annual tuition award │  complete benefit if recorded
+│ Cost  ₦2,000 entry fee       │  complete cost note if recorded
 │ Deadline Fri 12 Feb 2027, 23:59 WAT [Closes in 5 days] │
 │ Checked 3 Jan 2027 against the official page │ or "Not yet re-checked since publishing"
+│                [View details →] │  same link as the title
 └──────────────────────────────┘
 ```
 Countdown badge uses the urgent token (clay) when ≤ 7 days. "Application fee" badge uses the danger token. Long unbroken words wrap inside the card at 320 px.
 
 ## S2 Discover
 
-Route `/discover` (ADR-40). Header: eyebrow "Explore what's possible", H1 "Find your next opportunity.", lead "Scholarships, grants, internships, fellowships and more. Start with your goals, not a crowded inbox." Search: visible label "Search opportunities, topics or organisations", input `q`, [Search]. Type chips (radio group): "All opportunities" + the four home categories + any other live type. Sidebar "Refine results" (desktop) / "Filters ({n} applied)" button opening a modal dialog (mobile; focus kept inside, Esc closes, focus returns to the button): Field of study · Level · Closing (Any time / This week / This month) · "No application fee" · [Clear all] · [Show results] (mobile). Options list only values that exist in live listings (levels and fields in taxonomy order). Results header "Explore opportunities", count, Sort (Deadline (soonest first) / Recently added). Everything is mirrored in the URL (`?q=&type=&discipline=&level=&closing=&nofee=1&sort=recent`) so filtered and searched views can be shared on WhatsApp, and restored on back navigation.
+Route `/discover` (ADR-40). The page heading is "Discover opportunities". Search: visible label "Search opportunities, topics or organisations", input `q`, [Search]. Type chips (radio group): "All opportunities" + the four home categories + any other live type. Sidebar "Refine results" (desktop) / "Filters ({n} applied)" button opening a modal dialog (mobile; focus kept inside, Esc closes, focus returns to the button): Field of study · Level · Closing (Any time / This week / This month) · Application fee (Any fee status / No application fee / Fee required) · Recipient benefits · Advertising · [Clear all] · [Show results] (mobile). Options list only values that exist in live listings (levels and fields in taxonomy order). Results header "Explore opportunities", count, Sort (Best match during search / Soonest deadline / Recently added). The fee selector maps to `nofee=1` or `fee=1`, with both omitted for any fee status. Everything is mirrored in the URL (`?q=&type=&discipline=&level=&closing=&nofee=1&sort=recent`) so filtered and searched views can be shared on WhatsApp, and restored on back navigation.
 
-Search: every word must appear in the card's text (title, organisation, summary, label, benefit, type, fields, levels, states); when the Pagefind index is available its full-page matches are added. Search and filters combine (AND); a search never silently broadens the filters.
+Discover searches public catalogue fields on the device. All meaningful terms must match, allowing for common variations in spelling, Nigerian level names and degree abbreviations. “Best match” prioritises titles, organisers and category labels, with earlier deadlines first on ties. The user can still choose deadline or recent order. Pagefind can add exact phrases from the full listing. It cannot override a request for confirmed application costs, funding or pay. Search results always respect the selected filters and do not establish eligibility.
 
 | State | Copy |
 |---|---|

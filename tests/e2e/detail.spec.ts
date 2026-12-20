@@ -1,5 +1,5 @@
 // S3 Listing detail /p/{slug} (docs/05-screens.md).
-import { test, expect, doc, watDays, known, BUILT_AT, DANGER_TEXT, CLAY_BG, FORBIDDEN_TEXT, specCountdown } from './lib/base.ts';
+import { test, expect, doc, watDays, known, BUILT_AT, DANGER_TEXT, CLAY_BG, FORBIDDEN_TEXT, specCountdown, TURNSTILE_API } from './lib/base.ts';
 
 /** "Fri 12 Feb 2027, 23:59 WAT": written independently of packages/catalogue. */
 function wat(iso: string): string {
@@ -105,6 +105,23 @@ test.describe('S3 open listing', () => {
     expect(u.pathname).toBe('/account');
     expect(u.searchParams.get('next')).toBe(`/p/${d.programme_slug}`);
     expect(u.searchParams.get('save')).toBe(d.cycle_id);
+  });
+
+  test('mobile apply and save stay within the floating bar', async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? Infinity) > 660, 'Mobile action bar only');
+    const apply = page.getByRole('link', { name: 'Apply on the official site' });
+    const save = page.getByRole('link', { name: 'Save', exact: true });
+    await expect(apply.locator('.apply-short')).toHaveText('Apply');
+    await expect(apply.locator('.apply-wide')).toBeHidden();
+    const bar = apply.locator('..');
+    const bounds = (await bar.boundingBox())!;
+    expect(bounds.x).toBeGreaterThan(0);
+    expect(bounds.x + bounds.width).toBeLessThan(page.viewportSize()!.width);
+    await expect(bar).toHaveCSS('position', 'fixed');
+    await expect(save).toBeInViewport();
+    const button = (await apply.boundingBox())!;
+    const label = (await apply.locator('.apply-short').boundingBox())!;
+    expect(Math.abs((label.x + label.width / 2) - (button.x + button.width / 2))).toBeLessThan(1);
   });
 
   test('save message region is role=status', async ({ page }) => {
@@ -240,6 +257,26 @@ test.describe('S3 report a problem', () => {
     await page.getByRole('button', { name: 'Send report' }).click();
     await expect(page.locator('[data-report-msg]')).toHaveText('Please complete the verification check.');
   });
+});
+
+test('report disclosure makes no verification request until it opens', async ({ page }) => {
+  const seen: string[] = [];
+  page.on('request', request => { if (request.url() === TURNSTILE_API) seen.push(request.url()); });
+  await page.goto('/p/fixture-open-scholarship');
+  const report = page.locator('#report');
+  await report.scrollIntoViewIfNeeded();
+  await expect(report.locator('summary')).toHaveText('Report a problem');
+  await expect(report.getByRole('button', { name: 'Send report' })).toBeHidden();
+  expect(seen).toEqual([]);
+
+  await page.getByRole('link', { name: 'tell us' }).click();
+  await expect(report.getByRole('button', { name: 'Send report' })).toBeEnabled();
+  expect(seen).toEqual([TURNSTILE_API]);
+  await report.locator('summary').click();
+  await expect(report.getByRole('button', { name: 'Send report' })).toBeHidden();
+  await report.locator('summary').click();
+  await expect(report.getByRole('button', { name: 'Send report' })).toBeEnabled();
+  expect(seen).toEqual([TURNSTILE_API]);
 });
 
 test.describe('S3 islands: check my fit', () => {

@@ -1,0 +1,19 @@
+---
+import NavIcon from './NavIcon.astro';
+interface Props { path: string }
+const { path } = Astro.props;
+const shortcuts = [
+  ['/', 'Home', 'home'],
+  ['/discover', 'Discover', 'search'],
+  ['/saved', 'Saved', 'saved'],
+  ['/tracker', 'Tracker', 'tracker'],
+  ['/account', 'Account', 'account'],
+] as const;
+---
+<nav class="mobile-dock" aria-label="Quick links">
+  {shortcuts.map(([href, label, icon]) =>
+    <a href={href} aria-current={path === href ? 'page' : (href === '/discover' && path.startsWith('/discover/')) ? 'location' : undefined}>
+      <NavIcon name={icon}/>{label}
+    </a>
+  )}
+</nav>

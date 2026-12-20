@@ -15,8 +15,14 @@ const check = action !== 'subscribe' && paused && Astro.site?.hostname === 'gran
       data-sitekey={check ? import.meta.env.PUBLIC_TURNSTILE_SITE_KEY : undefined} novalidate>
   {paused && <p class="paused" role="status">This form is paused on staging.</p>}
   <slot />
-  {!paused && <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action} data-size="flexible"></div>}
-  <button class="btn has-icon cta" type="submit" disabled>{submitLabel} {!cycle && <Arrow />}</button>
+  <div class="verification">
+    {!paused && <div class="cf-turnstile" data-sitekey={import.meta.env.PUBLIC_TURNSTILE_SITE_KEY} data-action={action}></div>}
+    <div class="verify-controls">
+      <p role="status" data-verification-msg></p>
+      <button class="btn secondary small" type="button" data-verification-retry hidden>Retry verification</button>
+    </div>
+  </div>
+  <button class:list={['btn', 'cta', {'has-icon': !cycle}]} type="submit" disabled>{submitLabel} {!cycle && <Arrow />}</button>
   <noscript>Enable JavaScript to complete verification and send this form.</noscript>
   <p class="form-msg" role="status" data-msg data-report-msg={cycle ? '' : undefined}></p>
 </form>
@@ -28,7 +34,13 @@ const check = action !== 'subscribe' && paused && Astro.site?.hostname === 'gran
   .paused {background:var(--butter);padding:12px 16px;border-radius:14px;margin:0 0 12px;font-size:.95rem}
   .gb-form { display: grid; gap: var(--space-2); max-width: 36rem; }
   .gb-form[hidden] { display: none; }
-  .gb-form[data-report] {max-width:46rem}
-  .cf-turnstile { min-height: 65px; margin: var(--space-2) 0; }
+  .gb-form[data-report] {max-width:none}
+  .gb-form:not([data-report]) :global(.cf-turnstile) { min-height: 65px; margin: var(--space-2) 0; }
+  .gb-form[data-report] .verification:not(:has(.cf-turnstile iframe, [data-verification-msg]:not(:empty), [data-verification-retry]:not([hidden]))) { display:none; }
+  .verify-controls { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-3); }
+  .verify-controls:not(:has([data-verification-msg]:not(:empty), [data-verification-retry]:not([hidden]))),
+  .verify-controls p:empty,
+  .verify-controls button[hidden] { display:none; }
+  .verify-controls p { margin:0; font-size:var(--text-sm); }
   .gb-form .btn { justify-self: start; }
 </style>

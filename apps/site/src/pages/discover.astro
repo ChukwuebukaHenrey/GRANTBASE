@@ -51,6 +51,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     <div class="layout">
       <div class="shade" hidden aria-hidden="true"></div>
       <div id="filter-panel" class="filter-panel" aria-labelledby="filters-h">
+        <button class="search-jump" type="button" hidden>Search opportunities</button>
         <div class="filter-head">
           <h2 id="filters-h">Refine results</h2>
           <button type="button" class="btn secondary small close-filters" id="filters-close">Close</button>
@@ -61,13 +62,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           <select name="level"><option value="">Any level</option>{opts.levels.map((l) => <option value={l}>{levelLabel(l)}</option>)}</select></label>
         <label class="field"><span>Closing</span>
           <select name="closing"><option value="">Any time</option><option value="week">This week</option><option value="month">This month</option></select></label>
+        <label class="field"><span>Application fee</span>
+          <select name="cost"><option value="">Any fee status</option><option value="nofee">No application fee</option><option value="fee">Fee required</option></select>
+        </label>
         <fieldset class="money-filters"><legend>Recipient benefits</legend>
           <label class="check"><input type="checkbox" name="paid" value="1" /> <span>Pays a stipend, salary, grant or prize</span></label>
           <label class="check"><input type="checkbox" name="funded" value="1" /> <span>Fully funded</span></label>
-        </fieldset>
-        <fieldset class="money-filters"><legend>Cost to apply</legend>
-          <label class="check"><input type="checkbox" name="nofee" value="1" /> <span>No application fee</span></label>
-          <label class="check"><input type="checkbox" name="fee" value="1" /> <span>Application fee required</span></label>
         </fieldset>
         <fieldset class="money-filters"><legend>Advertising</legend>
           <label class="check"><input type="checkbox" name="placements" value="1" /> <span>Paid placements only</span></label>
@@ -124,8 +124,9 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   </form>
   <script>
     import { TYPE_LABEL, matchesFilters, compareListings } from '../../../../packages/catalogue/src/index.ts';
-    import { parseDiscover, discoverQuery, appliedFilterCount, matchesQuery, type DiscoverState } from '../../../../packages/catalogue/src/display.ts';
+    import { parseDiscover, discoverQuery, appliedFilterCount, type DiscoverState } from '../../../../packages/catalogue/src/display.ts';
 
+    import { prepareSearch } from '../../../../packages/catalogue/src/discover-search.ts';
     import { indexRows, PAGE_SIZE, type DirectoryRow } from '../lib/directory';
     import { matchesSuggestion, readSuggestions } from '../lib/suggestions';
     import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
@@ -185,7 +186,18 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     const openBtn = document.getElementById('filters-open') as HTMLButtonElement;
     const el = <T extends Element>(name: string) => form.elements.namedItem(name) as T | null;
 
+    // Relevance only makes sense when searching. Preserve a manual sort while typing.
+    const sort = el<HTMLSelectElement>('sort')!;
+    const relevance = new Option('Best match', 'relevance');
+    function syncSort(q: string) {
+      if (q.trim() && !relevance.parentElement) {
+        const recent = sort.value === 'recent';
+        sort.prepend(relevance);
+        sort.value = recent ? 'recent' : 'relevance';
+      } else if (!q.trim()) relevance.remove();
+    }
     function write(s: DiscoverState) {
+      syncSort(s.q);
       el<HTMLInputElement>('q')!.value = s.q;
       for (const r of form.querySelectorAll<HTMLInputElement>('input[name=type]')) r.checked = r.value === s.type;
       if (!form.querySelector<HTMLInputElement>('input[name=type]:checked')) {
@@ -203,16 +215,25 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         if (v && ![...sel.options].some((o) => o.value === v)) sel.add(new Option(v.replaceAll('_', ' '), v));   // keep a shared value visible
         sel.value = v || sel.options[0].value;
       }
-      for (const key of ['nofee', 'funded', 'fee', 'paid', 'placements'] as const) el<HTMLInputElement>(key)!.checked = s[key];
+      el<HTMLSelectElement>('cost')!.value = s.fee ? 'fee' : s.nofee ? 'nofee' : '';
+      for (const key of ['funded', 'paid', 'placements'] as const) el<HTMLInputElement>(key)!.checked = s[key];
     }
-    function read(): DiscoverState { return parseDiscover(new URLSearchParams(new FormData(form) as unknown as Record<string, string>)); }
+    function read(): DiscoverState {
+      const params = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
+      // One choice in the UI, preserving the two existing shareable URL flags.
+      const cost = params.get('cost');
+      if (cost === 'fee' || cost === 'nofee') params.set(cost, '1');
+      return parseDiscover(params);
+    }
 
     let searchHits: Set<string> | null = null;   // slugs Pagefind found for the current query (null = not available)
     async function pagefindSlugs(q: string): Promise<Set<string> | null> {
       try {
         const url = '/pagefind/pagefind.js';
         const pf = await import(/* @vite-ignore */ url) as { search(q: string): Promise<{ results: Array<{ data(): Promise<{ url: string }> }> }> };
-        const r = await pf.search(q);
+        // Pagefind normally expands prefixes. Require a phrase for supplemental
+        // results so unrelated fragments cannot undo the local word matching.
+        const r = await pf.search('"' + q.replaceAll('"', ' ') + '"');
         const data = await Promise.all(r.results.slice(0, 40).map((x) => x.data()));
         return new Set(data.map((d) => d.url.replace(/\/$/, '').replace(/\.html$/, '').replace(/^.*\/p\//, '').replace(/[?#].*$/, '')));
       } catch { return null; }
@@ -235,6 +256,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         item.type = 'button';
         let name: string;
         if (key === 'type') name = TYPE_LABEL[s.type] ?? s.type.replaceAll('_', ' ');
+        else if (key === 'fee' || key === 'nofee') name = el<HTMLSelectElement>('cost')!.selectedOptions[0].text;
         else if (typeof s[key] === 'boolean') name = el<HTMLInputElement>(key)!.labels![0].textContent!.trim();
         else name = el<HTMLSelectElement>(key)!.selectedOptions[0].text;
         item.textContent = name;
@@ -271,13 +293,19 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       const placementActive = placement && placementEnds > nowMs;
       let due = placementActive ? placementEnds : Infinity;
       let placementMatches = false;
+      const search = prepareSearch(s.q);
+      const ranks = new Map<string, number>();
       const matching = rows.filter(row => {
         if (row.expires > nowMs) due = Math.min(due, row.expires);
         const enters = row.expires - days * 86_400_000;
         if (days && enters > nowMs) due = Math.min(due, enters);
         if (row.expires <= nowMs || (suggested && !matchesSuggestion(row.doc, choices))) return false;
-        if (s.q && !matchesQuery(row.search, s.q) && !searchHits?.has(row.doc.programme_slug)) return false;
         if (!matchesFilters(row, query, now)) return false;
+        if (s.q) {
+          const rank = search.score(row.search, searchHits?.has(row.doc.programme_slug));
+          if (!rank) return false;
+          ranks.set(row.doc.cycle_id, rank);
+        }
         const isPlacement = !!placementActive && placement.dataset.cycle === row.doc.cycle_id;
         if (s.placements && !isPlacement) return false;
         if (isPlacement && (!s.type || row.type === s.type)) placementMatches = true;
@@ -286,8 +314,9 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       });
       if (placement) placement.hidden = !placementMatches;
       const shown = matching.length;
-      // The static index already has deadline order.
-      if (s.sort === 'recent') matching.sort((a, b) => compareListings(s.sort, a, b));
+      // Stable sort leaves equally relevant results in the original deadline order.
+      if (s.sort === 'relevance') matching.sort((a, b) => ranks.get(b.doc.cycle_id)! - ranks.get(a.doc.cycle_id)!);
+      if (s.sort === 'recent') matching.sort((a, b) => compareListings('recent', a, b));
       const last = Math.max(1, Math.ceil(shown / PAGE_SIZE));
       currentPage = Math.max(1, Math.min(last, requested));
       const visible = s.placements ? [] : matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -365,7 +394,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         heading.focus({ preventScroll: true });
         heading.scrollIntoView({ block: 'start' });
       }
-      if (s.q) {
+      if (s.q && prepareSearch(s.q).allowPagefind) {
         const search = async () => {
           const hits = await pagefindSlugs(s.q);
           if (hits && id === request) { searchHits = hits; apply(s, requested); }
@@ -402,16 +431,14 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       history.pushState(null, '', url(read(), requested));
       void update(0, requested, true);
     });
-    el<HTMLInputElement>('q')!.addEventListener('input', () => update(220));
+    const searchInput = el<HTMLInputElement>('q')!;
+    searchInput.addEventListener('input', () => { syncSort(searchInput.value); update(220); });
     form.addEventListener('change', (e) => {
       const control = e.target;
-      if (control instanceof HTMLInputElement && control.checked && (control.name === 'fee' || control.name === 'nofee')) {
-        el<HTMLInputElement>(control.name === 'fee' ? 'nofee' : 'fee')!.checked = false;
-      }
       if (control !== el('q')) update();
     });
     form.addEventListener('submit', (e) => { e.preventDefault(); update(); });
-    document.getElementById('clear-all')!.addEventListener('click', () => { suggested = false; const q = read().q; write({ ...parseDiscover(new URLSearchParams()), q }); update(); });
+    document.getElementById('clear-all')!.addEventListener('click', () => { suggested = false; const q = read().q; write(parseDiscover(new URLSearchParams({ q }))); update(); });
     document.getElementById('empty-clear')!.addEventListener('click', (e) => { e.preventDefault(); suggested = false; write(parseDiscover(new URLSearchParams())); update(); (el<HTMLInputElement>('q')!).focus(); });
     window.addEventListener('pageshow', (e) => { if (e.persisted) restore(); });
     window.addEventListener('popstate', restore);
@@ -455,12 +482,20 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
 </Base>
 
 <style>
-  .directory-intro {text-align:center;padding-top:clamp(36px,4vw,62px)}
-  .directory-intro h1 {font-size:clamp(2.2rem,4.6vw,4.2rem);letter-spacing:-.05em;line-height:1.05;margin-bottom:14px}
+  .directory-intro {text-align:center;padding-top:clamp(12px,1.8vw,24px)}
+  .directory-intro h1 {font-size:clamp(2rem,3.8vw,3.3rem);letter-spacing:-.045em;line-height:1.1;margin-bottom:4px}
   .directory-intro :global(.art) {display:inline-block;vertical-align:-.22em;width:1.55em;margin-left:-.06em;animation:pick .32s var(--ease-out)}
+  @media (min-width: 1160px) {
+    .directory-intro { float:left; width:45%; text-align:left; padding:24px 0 0 }
+    .directory-intro h1 {font-size:clamp(1.85rem,3.1vw,2.5rem);line-height:1.17}
+    #filters .searchbar {width:53%; margin:8px 0 0 auto}
+    #filters .page-head {clear:both;padding-bottom:12px}
+    #filters .chips {justify-content:flex-start;gap:3px 6px}
+    #filters .chip span {padding:0 10px;gap:6px}
+  }
   @keyframes pick {from{opacity:.45;transform:rotate(-15deg) scale(.85)}}
-  .page-head {padding:4px 0 30px}
-  .searchbar {max-width:720px;margin:auto;padding:12px 0;background:var(--canvas);position:sticky;top:0;z-index:4;border-radius:0 0 26px 26px}
+  .page-head {padding:0 0 18px}
+  .searchbar {max-width:720px;margin:auto;padding:8px 0;background:var(--canvas);position:relative;border-radius:0 0 26px 26px}
   .chips { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 0; justify-content:center; }
   .chip { position: relative; display: flex; align-items: center; min-height: var(--tap-min); cursor: pointer; }
   .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -483,15 +518,17 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   @keyframes drawer {from{transform:translateY(60px);opacity:.5}}
   .filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
   .filter-head h2 { font-size: var(--text-lg); margin: 0; }
-  .filter-panel select { max-width: none; }
+  .filter-panel .field { margin-bottom: 10px; }
+  .filter-panel select { max-width: none; padding-inline: 10px 30px; background-position: right 10px center; text-overflow:ellipsis; }
+  .filter-panel legend { margin: 0; }
   .money-filters { margin:12px 0 0; padding:0; border:0; }
   .money-filters legend { font-weight:600; font-size:.91rem; }
-  .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+  .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: 8px; }
   :global(body.no-scroll) { overflow: hidden; }
   @media (min-width: 900px) {
     .layout { grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
     .filters-toggle { display: none; }
-    .filter-panel { display: block; position:sticky;top:100px;background:#eeefe5; border-radius: var(--radius); padding: var(--space-5); }
+    .filter-panel { display: block; position:sticky; top:12px; max-height:calc(100dvh - 24px); overflow:auto; background:#eeefe5; border-radius: var(--radius); padding: var(--space-4); }
     .close-filters, .show-results { display: none; }
   }
   .results-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-3); }
@@ -500,7 +537,6 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   .filter-head h2 { font-weight: 600; }
   .filter-panel select, .sort select { font-size: .91rem; }
   .filter-panel .check { font-size: .94rem; }
-  .filter-panel .filter-actions { margin-top: 8px; }
   #active { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
   #active :global(button) { display: inline-flex; align-items: center; gap: 10px; background: #ecf5e3; border: 0; border-radius: 24px; padding: 0 16px; min-height: 44px; color: var(--forest); font: inherit; font-size: .9rem; cursor: pointer; overflow-wrap: anywhere; }
   #active :global(button)::after { content: '×'; font-size: 1.2rem; }
@@ -510,8 +546,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     .directory-intro h1 {font-size:clamp(2rem,9vw,3rem);max-width:9em;margin:0 auto 10px}
 
     .chips { gap: 0 5px; }
-    .chip span { padding-inline: 9px; font-size: .82rem; gap: 5px; }
-    .page-head { padding-bottom: 14px; }
+    .chip span { gap: 5px; }
   }
   @media (max-width: 899px) {
     .layout { gap: 10px; }
@@ -522,41 +557,38 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     .toolbar .sort select { font-size: .855rem; padding: 8px 30px 8px 12px; background-position: right 11px center; }
     .filters-toggle { min-height: 44px; gap: 6px; font-size: .855rem; padding: 0 12px; }
     .chips { margin-top: 4px; }
-    .show-results { gap: 4px; }
+    .show-results { gap: 4px; flex:1; }
+    .filter-panel.is-open {padding-bottom:0}
+    .filter-panel .filter-actions {position:sticky;bottom:0;background:inherit;padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--color-border)}
+    .filter-panel {scroll-padding-bottom:80px}
   }
-  .results-head #count { margin: 0; }
+  .results-head #count { margin: 0; white-space:nowrap; }
   .sort { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
   .sort select { width: auto; }
   .sponsored-slot { margin-bottom: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px dashed var(--clay); }
-  .empty { margin-bottom: var(--space-4); background: var(--ivory); border: 0; }
+  .empty { margin-bottom: var(--space-4); background:#fff; padding:36px 22px; border-radius:24px; border: 0; }
   .empty h3 { font-size: var(--text-lg); }
   :global(#results article[hidden]) { display: none; }
-  @media(max-height:670px) and (min-width:900px){.filter-panel {position:static}}
-  @media(max-width:500px){.chips{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
-    .chip span {width:100%;font-size:clamp(.74rem,3.5vw,.875rem);min-height:36px;padding:0 8px;gap:4px}
-    .chip small{margin-left:auto}
+  @media(max-width:500px){
     .toolbar .sort select {text-overflow:ellipsis}
     .chip[data-type] span::before {width:6px;height:6px;flex:none}
-    .directory-intro h1{font-size:7.2vw;max-width:none}
+    .directory-intro h1{font-size:7vw;max-width:none;margin-bottom:2px}
     .directory-intro :global(.art){width:1.32em}.toolbar .sort select{max-width:166px}}
   @media(max-width:400px) {
     .applied :global(span) {display:none}
     .toolbar .sort select {font-size:.8rem;padding-left:9px;padding-right:27px}
     .filters-toggle {padding:0 10px;gap:4px;font-size:.8rem}
   }
-  .empty {background:#fff; padding:36px 22px; border-radius:24px}
   .empty p {margin:0}
-  .results-head #count {white-space:nowrap}
   #pages {display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:32px 0}
   #pages [aria-live] {font-size:.92rem;font-variant-numeric:tabular-nums}
-  #results-h {scroll-margin-top:110px}
+  #results-h {scroll-margin-top:calc(var(--header-height, 0px) + 14px)}
   #index-error {margin:18px 0}
   @media(max-width:899px) {
     .chips {position:relative;display:flex;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;min-inline-size:0;padding:4px;scroll-padding:8px}
     .chip {flex:none;white-space:nowrap}
-    .chip span {width:auto;min-height:40px;padding-inline:13px}
     .page-head {padding-bottom:10px}
   }
   @media(forced-colors:active){.chip input:checked + span {border:3px solid Highlight;text-decoration:underline}}
-  .filter-actions {padding-bottom:env(safe-area-inset-bottom)}
+
 </style>

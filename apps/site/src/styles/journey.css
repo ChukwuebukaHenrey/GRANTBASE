@@ -24,19 +24,16 @@
 .journey .art .eyes {transform-origin:50% 43%;animation:blink 6s 2s 2}
 .journey .art .spark {transform-origin:center;transition:transform .35s var(--ease-out)}
 .journey .opp-grid {gap:16px}
-.journey .opp {background:#fff;border:1px solid #e0e2da;gap:9px;padding:clamp(18px,2vw,28px);border-radius:26px;transition:box-shadow .25s,border-color .25s,transform .25s var(--ease-out)}
+.journey .opp {background:#fff;border:1px solid #e0e2da;gap:8px;padding:clamp(15px,1.7vw,22px);border-radius:20px;overflow-wrap:anywhere;line-height:1.45;transition:box-shadow .25s,border-color .25s,transform .25s var(--ease-out)}
 .journey .opp.sponsored {background:var(--color-sponsored-bg);border:1px dashed var(--clay)}
 .journey .opp .type {background:var(--accent);color:var(--forest);border:0;font-weight:600}
 .journey .opp h3 {font-size:clamp(1.3rem,1.8vw,1.65rem);letter-spacing:-.035em}
-.journey .opp .btn-icon {width:36px;height:36px;background:var(--canvas);transition:transform .25s var(--ease-out),background-color .2s}
-.journey .opp .deadline {padding-top:16px;margin-top:auto}
 .journey .opp-foot {background:transparent;padding:0;line-height:1.4;color:#435d51}
 .journey .opp .badge.outline {background:#eef3ea;color:var(--forest)}
 .journey .site-footer {margin-top:clamp(48px,6vw,90px)}
 @media (hover:hover) {
   .journey .art-sun:hover {transform:rotate(25deg) scale(1.08)}
   .journey .opp:hover {transform:translateY(-3px);border-color:#8da59a;box-shadow:0 9px 24px #142c2510}
-  .journey .opp:hover .btn-icon {background:var(--accent);transform:rotate(10deg)}
 }
 @keyframes blink {0%,4%,100% {transform:scaleY(1)} 2% {transform:scaleY(.06)}}
 /* Only animate incoming content. Sticky controls stay in place throughout. */
@@ -54,26 +51,33 @@
     @keyframes section-in {from {opacity:.66;translate:0 20px}}
   }
 }
-.journey .opp .cost {font-size:.84rem;color:#365244}
-.journey .opp .award,.journey .opp .result-mark {display:none}
-.journey #filters .opp .award {display:block;margin:0}
-.journey #filters .opp .award + .summary {display:none}
-.journey #filters .opp .result-mark {display:grid;place-items:center;width:82px;height:82px;background:var(--accent);border-radius:22px;position:absolute;top:24px;left:22px}
-.journey #filters .opp {padding-left:126px;scroll-margin-top:100px}
-.journey #filters .opp .result-mark svg {width:90%}
-.journey #filters .opp .badges {margin-bottom:0}
-.journey #filters .opp .deadline {margin-top:4px;padding-top:12px}
-.journey #filters .opp-foot {font-size:.85rem}
-.journey #filters .opp h3 {font-size:clamp(1.4rem,2.1vw,1.85rem)}
-.journey #filters .opp .summary {margin:0}
-.journey #filters .opp .meta {font-size:.94rem}
+.journey .opp .badges {gap:5px 9px;margin:0}
+.journey .opp .type {gap:4px;padding:1px 11px 1px 4px}
+.journey .opp .result-mark {width:36px;flex:none}
+.journey .opp .sponsored-label {margin:0}
+.journey .opp :is(.cost,.mode) {font-size:.875rem;color:var(--muted)}
+.journey .opp .organisation {margin-top:-5px}
+.journey .opp :is(.summary,.fee-note,.award) {margin:0;font-size:.97rem;color:var(--color-text)}
+.journey .opp :is(.award,.fee-note) strong {font-weight:600;margin-right:4px}
+.journey .opp .fee-note {font-size:.91rem;color:var(--muted)}
+.journey .opp .deadline {margin-top:auto;padding-top:10px}
+.journey .opp .card-end {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.journey .opp .opp-foot {font-size:.82rem}
+.journey .opp .view-details {display:inline-flex;flex:none;align-items:center;justify-content:center;gap:8px;min-height:44px;padding-inline:16px;background:var(--color-action);color:var(--color-action-text);font-size:.91rem;font-weight:600;border-radius:var(--radius-pill)}
+.journey .opp:is(:hover,:focus-within) .view-details {background:var(--accent);color:var(--forest)}
+.journey #filters .opp {scroll-margin-top:100px}
+.journey #filters .opp h3 {font-size:clamp(1.3rem,1.9vw,1.6rem);letter-spacing:-.025em}
+.journey #filters .opp .meta {font-size:.93rem}
 .journey #filters :is(a,select,button,input) {scroll-margin-top:100px}
-@media(max-width:1080px) {
-  .journey #filters .opp {padding-left:20px}
-  .journey #filters .opp .result-mark {top:17px;left:18px;width:48px;height:48px;border-radius:14px}
-  .journey #filters .opp .badges:not(.deadline) {padding-left:58px;min-height:46px;gap:6px}
-  .journey #filters .opp.sponsored .sponsored-label {margin-left:58px}
-  .journey #filters .opp.sponsored .badges {padding-left:0}
-  .journey #filters .opp .badges .btn-icon {display:none}
-  .journey #filters .opp .badge {font-size:.78rem}
+@media(max-width:389px) {
+  .journey .opp .badges {column-gap:7px}
+  .journey .opp .result-mark {width:30px}
+  .journey .opp .type {font-size:.84rem;padding-right:9px}
+  .journey .opp :is(.cost,.mode) {font-size:.84rem}
+  .journey .opp .badge.outline {padding-inline:7px}
+}
+@media(max-width:510px),(min-width:810px) and (max-width:1080px) {
+  .journey .opp .card-end {flex-wrap:wrap}
+  .journey .opp .opp-foot {flex:1 1 150px}
+  .journey .opp .view-details {flex:1 0 auto;padding-inline:12px}
 }

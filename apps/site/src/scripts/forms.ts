@@ -1,4 +1,6 @@
 // Shared behaviour for public forms (docs/05 "Shared form states").
+import { connectVerification } from './turnstile';
+
 export const FORM_COPY = {
   sending: 'Sending…',
   403: 'Please complete the verification check.',
@@ -43,41 +45,41 @@ export async function postForm(endpoint: string, body: Record<string, unknown>):
   }
 }
 
-// Load once, on demand. A transient network error must not pin the failed script for the whole visit.
-let turnstileLoading: Promise<void> | null = null;
-export function loadTurnstile(): Promise<void> {
-  if (turnstileLoading) return turnstileLoading;
-  turnstileLoading = new Promise((resolve) => {
-    const s = document.createElement('script');
-    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => { turnstileLoading = null; s.remove(); resolve(); };
-    document.head.append(s);
-  });
-  return turnstileLoading;
-}
-
 export function connectForm(form: HTMLFormElement): void {
   const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
   const out = form.querySelector<HTMLElement>('[data-msg]')!;
   const report = form.dataset.report;
-  const verify = async () => {
-    await loadTurnstile();
-    if (!('turnstile' in window)) out.textContent = 'Verification could not load. Check your connection and try again. Your answers are still here.';
+  let sending = false;
+  let verified = false;
+  let verification: ReturnType<typeof connectVerification> | undefined;
+  const syncButton = () => {
+    button.disabled = sending || (!!report && !verified) ||
+      (form.hasAttribute('data-complete') && form.dataset.trial === 'true');
   };
-  if (form.dataset.check && location.hash.startsWith('#check=')) {
-    void import('./check-submission').then(({prepare}) => prepare(form));
-  } else if (form.querySelector('.cf-turnstile')) {
-    button.disabled = false;
-    if (report && 'IntersectionObserver' in window) {
-      const io = new IntersectionObserver(entries => {
-        if (entries.some(x => x.isIntersecting)) { void verify(); io.disconnect(); }
-      }, { rootMargin: '400px' });
-      io.observe(form);
-      form.addEventListener('focusin', verify, { once: true });
-    } else void verify();
+  async function enableVerification() {
+    if (form.dataset.check && location.hash.startsWith('#check=')) {
+      const { prepare } = await import('./check-submission');
+      await prepare(form);
+    }
+    const container = form.querySelector<HTMLElement>('.cf-turnstile');
+    if (!container) return;
+    verification = connectVerification(form, container, (ready) => {
+      verified = ready;
+      syncButton();
+    });
+    syncButton();
+    const disclosure = form.closest<HTMLDetailsElement>('[data-report-disclosure]');
+    if (!disclosure || disclosure.open) {
+      void verification.start();
+    } else {
+      disclosure.addEventListener('toggle', function startWhenOpen() {
+        if (!disclosure.open) return;
+        disclosure.removeEventListener('toggle', startWhenOpen);
+        void verification?.start();
+      });
+    }
   }
+  void enableVerification();
   let revision = 0;
   form.addEventListener('input', (event) => {
     if ((event.target as HTMLInputElement).name === 'cf-turnstile-response') return;
@@ -93,7 +95,7 @@ export function connectForm(form: HTMLFormElement): void {
     const fields = new FormData(form);
     if (!fields.get('cf-turnstile-response')) {
       out.textContent = FORM_COPY[403];
-      void verify();
+      void verification?.start();
       return;
     }
     const body: Record<string, unknown> = {};
@@ -102,7 +104,8 @@ export function connectForm(form: HTMLFormElement): void {
     }
     if (report) body.cycle_id = report;
     const sent = revision;
-    button.disabled = true;
+    sending = true;
+    syncButton();
     button.setAttribute('aria-busy', 'true');
     out.textContent = FORM_COPY.sending;
     try {
@@ -119,11 +122,10 @@ export function connectForm(form: HTMLFormElement): void {
         out.textContent = 'We could not send that. Please try again.';
       } else out.textContent = r.message;
     } finally {
-      button.disabled = form.hasAttribute('data-complete') && form.dataset.trial === 'true';
+      sending = false;
+      syncButton();
       button.removeAttribute('aria-busy');
-      try {
-        (window as unknown as { turnstile?: { reset(): void } }).turnstile?.reset();
-      } catch { /* An unavailable widget must not replace an existing receipt. */ }
+      verification?.reset();
     }
   });
 }

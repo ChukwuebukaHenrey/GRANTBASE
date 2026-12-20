@@ -67,8 +67,8 @@ const statusBadge = closed
       {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
-          {feeReview ? <a class="btn has-icon cta" href="#fee-requirements"><span>Review fee and official requirements</span> <Arrow /></a>
-            : <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow" data-apply-outbound><span>Apply on the official site</span> <Arrow /></a>}
+          {feeReview ? <a class="btn has-icon cta" href="#fee-requirements" aria-label="Review fee and official requirements"><span class="apply-wide">Review fee and official requirements</span><span class="apply-short">Review fee</span><Arrow /></a>
+            : <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow" data-apply-outbound><span class="apply-wide">Apply on the official site</span><span class="apply-short">Apply</span><Arrow /></a>}
           <a class="btn secondary" href={saveHref} aria-label="Save" data-save={d.cycle_id} data-paused={String(remindersPaused)}>
             <svg width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 3q0-1.5 2-1.5h10q2 0 2 1.5v16l-7-5-7 5Z"/></svg>
             Save
@@ -151,22 +151,34 @@ const statusBadge = closed
     <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
   </section>
 
-  <section id="report" class="panel report" aria-labelledby="report-h" data-pagefind-ignore>
-    <h2 id="report-h">Report a problem</h2>
-    {reportPaused && <p data-report-paused>Reports are paused on staging.{requirementsUrl && <> Check the <a href={requirementsUrl} rel="noopener nofollow">organiser’s page</a> before applying.</>}</p>}
-    {(!reportPaused || import.meta.env.PUBLIC_STAGING_SUBMISSION_CHECK) &&
-    <Form id="report-form" action="report" cycle={d.cycle_id} endpoint="/api/report" submitLabel="Send report"
-      success="Thank you. An editor will check this within 2 working days.">
-      <fieldset><legend>What's wrong?</legend>
-        {[['deadline','The deadline is wrong'],['link','The link is broken or goes somewhere else'],['eligibility','Who can apply is wrong'],['scam','This looks like a scam or asks for money'],['other','Something else']].map(([v, l]) =>
-          <label class="check"><input type="radio" name="field" value={v} required /> <span>{l}</span></label>)}
-      </fieldset>
-      <label class="field"><span>Details (optional)</span><textarea name="note" maxlength="1000" rows="3"></textarea></label>
-    </Form>}
+  <section id="report" class="report" aria-labelledby="report-h" data-pagefind-ignore>
+    {reportPaused && <div data-report-paused>
+      <h2 id="report-h">Report a problem</h2>
+      <p>Reports are paused on staging.{requirementsUrl && <> Check the <a href={requirementsUrl} rel="noopener nofollow">organiser’s page</a> before applying.</>}</p>
+    </div>}
+    {(!reportPaused || import.meta.env.PUBLIC_STAGING_SUBMISSION_CHECK) && (
+      <details data-report-disclosure hidden={reportPaused}>
+        <summary><h2 id={reportPaused ? 'report-check-h' : 'report-h'}>Report a problem</h2></summary>
+        <Form id="report-form" action="report" cycle={d.cycle_id} endpoint="/api/report" submitLabel="Send report"
+          success="Thank you. An editor will check this within 2 working days.">
+          <fieldset><legend>What's wrong?</legend>
+            {[['deadline','The deadline is wrong'],['link','The link is broken or goes somewhere else'],['eligibility','Who can apply is wrong'],['scam','This looks like a scam or asks for money'],['other','Something else']].map(([v, l]) =>
+              <label class="check"><input type="radio" name="field" value={v} required /> <span>{l}</span></label>)}
+          </fieldset>
+          <label class="field"><span>Details (optional)</span><textarea name="note" maxlength="1000" rows="3"></textarea></label>
+        </Form>
+      </details>
+    )}
   </section>
 
   <script type="application/json" id="gb-eligibility" set:html={safeJson(fitData)} />
   <script>
+    const report = document.querySelector<HTMLDetailsElement>('[data-report-disclosure]');
+    const openReport = () => { if (report && !report.hidden) report.open = true; };
+    if (location.hash === '#report') openReport();
+    window.addEventListener('hashchange', () => { if (location.hash === '#report') openReport(); });
+    document.querySelector('a[href="#report"]')?.addEventListener('click', openReport);
+
     // Keep the same search and filters on a trip back to the directory.
     if (document.referrer) {
       const source = new URL(document.referrer);
@@ -292,8 +304,11 @@ const statusBadge = closed
   .decision:not(:has(.actions)) { display: none; }
   .cutoff { color: var(--forest); font-weight: 600; font-size: 1.1rem; }
   .cutoff span { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; margin-bottom: 4px; }
-  .actions a { width: 100%; padding-inline: 10px; font-size: 1rem; box-shadow: none; }
+  .actions a { min-width:0; width:100%; padding-inline:12px; font-size:1rem; font-weight:600; box-shadow:none; }
+  .actions a.cta { position:relative; padding-inline:46px; text-wrap:balance; }
+  .actions a.cta :global(.btn-icon) { position:absolute; inset-inline-end:8px; }
   .actions :global(.btn-icon) { background: var(--citron); }
+  .apply-short { display:none; }
   .detail-head h1 { font-size: clamp(1.75rem,3.3vw,2.8rem); color: var(--forest); margin: var(--space-3) 0 var(--space-2); }
   .detail-head .badge[data-tone=neutral] { background: white; }
   .detail-head .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
@@ -325,8 +340,6 @@ const statusBadge = closed
   blockquote { margin: 0 0 var(--space-2); font-size: 1.0625rem; }
   .quotes .muted { margin: 0; }
   .quotes a { display: inline-flex; align-items: center; min-height: var(--tap-min); }
-  .report { margin-top: var(--space-8); max-width: 44rem; }
-  .cf-turnstile { min-height: 65px; margin: var(--space-2) 0 var(--space-3); }
   .detail-head {background:var(--accent);border-radius:32px;padding:clamp(20px,3.6vw,54px)}
   .detail-head h1 {font-size:clamp(2rem,3.45vw,3.3rem);letter-spacing:-.046em;text-wrap:pretty;line-height:1.06;margin:18px 0 12px}
   .heading-art {float:right;width:clamp(100px,13vw,155px);margin:-8px 0 10px 12px}
@@ -334,18 +347,14 @@ const statusBadge = closed
   .detail-head .badge.ok {color:white;background:var(--forest)}
   .detail-head .badge.danger {background:var(--color-danger-bg);color:var(--color-danger)}
   .detail-head .badge[data-tone=urgent] {background:var(--color-urgent-bg);color:var(--color-urgent)}
-  .actions [data-save] {gap:0}
-  .actions [data-save] svg {margin-right:8px}
+  .actions [data-save] {gap:8px}
+  .actions [data-save] svg {flex:none}
   .sub {font-weight:600;color:var(--forest)}
   .summary {line-height:1.52;margin-bottom:14px}
   .jump {display:inline-flex;align-items:center;min-height:44px;gap:10px;font-weight:600}
   .decision:has(.actions) {border-radius:24px}
   .award {color:#334c40;font-size:.96rem;margin:0 0 16px;border-bottom:1px solid #d9e1d6;padding-bottom:16px}
   .award strong {display:block;color:var(--forest);margin-bottom:5px;font-size:1.12rem}
-  .actions a {gap:9px}
-  .actions a.cta {gap:0}
-  .actions a.cta :global(.btn-icon) {margin-left:8px}
-  .wide {white-space:pre}
   .is-saved svg {fill:var(--citron);animation:fold .33s var(--ease-out)}
   @keyframes fold {0% {transform:scaleY(.4) rotate(-18deg)}70% {transform:scaleY(1.13) rotate(4deg)}}
   #save-msg:empty {display:none}
@@ -358,16 +367,32 @@ const statusBadge = closed
   .facts,.fit-card {border:0;padding:clamp(20px,3vw,40px);border-radius:26px}
   .facts h2,.fit-card h2,.evidence h2,.report h2 {font-size:clamp(1.45rem,2.3vw,2rem);font-weight:600}
   .fit-card {background:#e3eed9}
-  #fit {margin-top:18px;scroll-margin-top:20px}
+  #fit {margin-top:18px}
   #fit summary,.sources summary {cursor:pointer;padding:12px 0;font-weight:600}
-  .evidence,.report {padding:clamp(20px,3vw,40px);border-radius:26px;background:white;margin-top:18px}
-  #fee-requirements {scroll-margin-top:20px}
+  .evidence,.report {padding:clamp(16px,3vw,36px);border-radius:26px;background:var(--color-surface);margin-top:18px}
+  #fit,#report,#fee-requirements {scroll-margin-top:calc(var(--header-height, 0px) + 16px)}
   .fee-review a {display:inline-flex;align-items:center;min-height:var(--tap-min);overflow-wrap:anywhere}
-  .report {max-width:none}
+  .report summary {display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;cursor:pointer;list-style:none}
+  .report summary::-webkit-details-marker {display:none}
+  .report summary h2 {font-size:clamp(1.2rem,2vw,1.5rem);margin:0}
+  .report summary::after {content:'';width:9px;height:9px;margin:0 4px 5px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .report details[open] summary::after {transform:rotate(225deg);margin-bottom:-5px}
+  .report:has(details:not([open]):not([hidden])) {padding-block:6px}
+  .report :global([data-report]) {padding-top:var(--space-3)}
+  .report fieldset,.report .field {margin:0}
+  .report legend {margin-bottom:var(--space-1);font-size:var(--text-sm);font-weight:600}
+  .report .check {gap:var(--space-2);padding-block:8px;align-items:center}
+  .report .field textarea {min-height:6rem}
+  .report :global([data-report] button[type=submit]) {padding-inline:24px;font-weight:600;box-shadow:none}
+  .report :global([data-report-msg]:not(:empty)) {margin:0;padding:12px;border-radius:12px;background:var(--color-panel)}
   .quotes {margin-top:12px}
   .quotes li {border:0;background:var(--canvas)}
   .quotes a {overflow-wrap:anywhere}
   .detail-grid {margin-top:18px;gap:18px}
+  @media(min-width:760px) {
+    .report :global([data-report]) {grid-template-columns:minmax(0,5fr) minmax(0,4fr);column-gap:clamp(16px,4vw,48px);align-items:start}
+    .report :global([data-report] > :not(fieldset,.field)) {grid-column:1 / -1}
+  }
   @media(min-width:970px){.detail-head:has(.actions) {grid-template-columns:minmax(0,1fr) 360px}}
   @media(max-width:969px){.heading-art {width:100px}.decision:has(.actions) {padding:18px}.award{margin-bottom:12px}}
   @media(max-width:660px){
@@ -378,13 +403,28 @@ const statusBadge = closed
     .detail-head .badge {font-size:.76rem}
     #save-msg:not(:empty) {margin-top:12px;padding:12px;border-radius:16px;background:var(--forest);color:white}
     #save-msg a {color:inherit;text-decoration:underline}
-    .actions {position:fixed;inset:auto 0 0;z-index:8;margin:0;background:white;padding:10px 14px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px #142c2512;gap:8px;flex-wrap:nowrap}
-    .actions .wide {display:none}
-    .actions a {font-size:.94rem}
-    .actions .cta {flex:1.6;line-height:1.15;text-align:center;text-wrap:balance;white-space:normal}
-    .actions [data-save] {flex:1}
+    .actions {
+      position:fixed; inset:auto max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      z-index:8; display:grid; grid-template-columns:minmax(0,1fr) minmax(88px,auto); gap:8px;
+      margin:0; padding:6px; border:1px solid var(--color-border); border-radius:999px;
+      background-color:var(--color-surface); box-shadow:0 8px 24px #142c2533;
+    }
+    @supports (backdrop-filter:blur(16px)) {
+      .detail-head .actions,
+      :global(html[data-theme=dark] .journey) .detail-head .actions {
+        background-color:color-mix(in srgb,var(--color-surface) 86%,transparent);
+        backdrop-filter:blur(16px);
+      }
+    }
+    .apply-wide {display:none}
+    .apply-short {display:inline}
+    .actions a {font-size:.94rem;min-height:46px}
+    .actions a.cta {padding-inline:40px}
+    .actions a.cta :global(.btn-icon) {width:26px;height:26px}
+    .actions [data-save] {padding-inline:14px}
+    .report :global([data-report] button[type=submit]) {justify-self:stretch}
     :global(body:has(.detail-head .actions:not([hidden]))) {padding-bottom:calc(80px + env(safe-area-inset-bottom))}
-    :global(html:has(.detail-head)) {scroll-padding-bottom:90px}
+    :global(html:has(.detail-head .actions)) {scroll-padding-bottom:calc(80px + env(safe-area-inset-bottom))}
     .decision:has(.actions) {border-radius:18px}
     .leave {font-size:.81rem}
   }

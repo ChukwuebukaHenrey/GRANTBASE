@@ -1,7 +1,5 @@
 // Only for paused staging forms. The fragment selects a sample and is not
 // an authorization mechanism. Turnstile and all normal Worker checks still run.
-import { loadTurnstile } from './forms';
-
 export async function prepare(form: HTMLFormElement) {
   const code = location.hash.slice('#check='.length);
   if (!form.dataset.sitekey || !form.dataset.check || !/^[0-9a-f-]{36}$/.test(code)) return;
@@ -33,6 +31,10 @@ export async function prepare(form: HTMLFormElement) {
     }
     document.querySelector<HTMLElement>('[data-report-paused]')!.hidden = true;
     form.hidden = false;
+    const disclosure = form.closest<HTMLDetailsElement>('[data-report-disclosure]')!;
+    disclosure.hidden = false;
+    disclosure.open = true;
+    disclosure.closest('section')!.setAttribute('aria-labelledby', 'report-check-h');
   } else {
     const select = form.querySelector('select')!;
     select.value = action === 'enquiry' ? 'other' : 'public';
@@ -46,12 +48,7 @@ export async function prepare(form: HTMLFormElement) {
   button.textContent = 'Send test ' + label;
   const widget = document.createElement('div');
   widget.className = 'cf-turnstile';
-  Object.assign(widget.dataset, {sitekey: form.dataset.sitekey, action, size:'flexible'});
-  button.before(widget);
+  Object.assign(widget.dataset, {sitekey: form.dataset.sitekey, action});
+  form.querySelector('.verify-controls')!.before(widget);
   form.scrollIntoView({block:'start'});
-  await loadTurnstile();
-  if (!('turnstile' in window)) {
-    form.querySelector<HTMLElement>('[data-msg]')!.textContent = 'Verification could not load. Check your connection and try again.';
-  }
-  button.disabled = false;
 }

@@ -1,5 +1,15 @@
 // Each path gets a separate review. Never follow redirects, links or embedded resources.
 const approved = new Set([
+  // Exact paths only. See docs/research/ORGANISER_LINKS.md for the 20 December review.
+  'https://www.europubhealth.org/application-procedure/',
+  'https://phd.pages.ista.ac.at/phd-application-admission/',
+  'https://diamondchallenge.org/competition/',
+  'https://www.embo.org/funding/fellowships-grants-and-career-support/postdoctoral-fellowships/',
+  'https://perimeterinstitute.ca/training/masters-program/psi-how-apply',
+  'https://www.ru.nl/en/education/scholarships/radboud-scholarship-programme',
+  'https://www.manchester.ac.uk/study/international/country-specific-information/nigeria/scholarships/',
+  'https://dl4all.nitda.gov.ng/',
+  'https://pulitzercenter.org/grants-fellowships/opportunities-journalists/global-reporting-grants',
   'https://3mtt.nitda.gov.ng/',
   'https://aws.amazon.com/education/awseducate/',
   'https://careers.cern/jobs/cern-openlab-summer-student-programme-2027/',
