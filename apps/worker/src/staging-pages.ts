@@ -41,7 +41,7 @@ export async function onRequest({ request, env }: Context) {
   if (origin !== 'https://grantbase-staging.pages.dev' || !(form || webhook || confirm || unsubscribe || calendar)) {
     return html(404, pages.notFound());
   }
-  if (unsubscribe && request.method === 'GET') return html(200, pages.unsubscribeConfirm(pathname));
+  if (unsubscribe && request.method === 'GET') return html(200, pages.unsubscribeConfirm(pathname, 'digest'));
   const methods = confirm ? ['GET', 'POST'] : [form || webhook || unsubscribe ? 'POST' : 'GET'];
   if (!methods.includes(request.method)) return new Response(null, {status:405});
   // Do not forward secrets in query strings. The Worker checks the actual secret.

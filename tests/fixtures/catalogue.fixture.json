@@ -174,7 +174,14 @@
       "version_id": 104,
       "eligibility": null,
       "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
-      "evidence": [],
+      "evidence": [
+        {
+          "field": "benefit.recipient_payment",
+          "url": "https://fixture-closing-in-three-days.example.org/programme",
+          "quote": "Selected fellows receive a monthly stipend of ₦25,000 (fictional).",
+          "retrieved_at": "2026-11-28T10:00:00Z"
+        }
+      ],
       "_fixture": {
         "deadline_days": 3,
         "deadline_time": "23:59",

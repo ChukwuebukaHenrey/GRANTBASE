@@ -122,7 +122,7 @@ test('each form requires its own service settings before consuming a verificatio
 
 test('staging digest signup requires a true server switch before verifying Turnstile or requesting consent', async () => {
   const {send,checks,calls,replies} = rehearsal();
-  const subscription = { email: 'reader@example.invalid', consent: true };
+  const subscription = { email: 'reader@example.invalid', consent: true, cadence: 'daily' };
   for (const off of [false, null, 'true', new Error('unavailable')]) {
     replies.staging_digest_enabled = off;
     assert.equal((await send('subscribe', subscription)).status, 503);
@@ -138,6 +138,24 @@ test('staging digest signup requires a true server switch before verifying Turns
   assert.deepEqual(calls.slice(-2).map(({fn}) => fn), ['staging_digest_enabled', 'subscribe_request']);
 });
 
+test('only an explicit, verified daily signup uses the daily consent version', async () => {
+  const {send,calls,env} = rehearsal();
+  const subscription = { email: 'reader@example.invalid', consent: true };
+  for (const payload of [subscription, { ...subscription, cadence: 'weekly' }, { ...subscription, cadence: 'daily' }]) {
+    assert.equal((await send('subscribe', payload)).status, 202);
+  }
+  for (const cadence of ['', 'monthly', null, ['daily']]) {
+    assert.equal((await send('subscribe', { ...subscription, cadence })).status, 422);
+  }
+  const daily = { ...subscription, cadence: 'daily' };
+  assert.equal((await send('subscribe', { ...daily, consent: false })).status, 422);
+  assert.equal((await send('subscribe', daily, 'enquiry')).status, 403);
+
+  const requests = calls.filter(({fn}) => fn === 'subscribe_request');
+  assert.deepEqual(requests.map(({args}) => args.p_text_version), [env.CONSENT_TEXT_VERSION, env.CONSENT_TEXT_VERSION, 'digest-daily-v1']);
+  assert.deepEqual(requests.map(({args}) => args.p_purposes), [['digest_email'], ['digest_email'], ['digest_email']]);
+});
+
 test('staging relays confirmation and one-click unsubscribe while signup is paused', async () => {
   const {relay,calls,replies} = rehearsal();
   const token = 'ABCDEFGHIJKLMNOPQRSTUV';
@@ -148,20 +166,23 @@ test('staging relays confirmation and one-click unsubscribe while signup is paus
   const page = await relay(new Request(`${origin}/confirm?token=${token}`));
   assert.equal(page.status, 200);
   assert.equal(page.headers.get('Referrer-Policy'), 'no-referrer');
-  assert.match(await page.text(), /<form method="post" action="\/confirm">/);
+  assert.match(await page.text(), /Confirm your digest subscription<\/h1><form method="post" action="\/confirm">/);
+  const unsubscribe = await relay(new Request(`${origin}/u/${token}`));
+  assert.equal(unsubscribe.status, 200);
+  assert.match(await unsubscribe.text(), /Unsubscribe from the digest\?/);
   assert.deepEqual(calls, []);
 
   const confirm = (body: URLSearchParams) => relay(new Request(`${origin}/confirm`, { method: 'POST', body }));
   assert.equal((await confirm(new URLSearchParams())).status, 400);
   const r = await confirm(new URLSearchParams({token}));
   assert.equal(r.status, 200);
-  assert.match(await r.text(), /You are subscribed/);
+  assert.match(await r.text(), /You will receive the digest at the frequency you chose/);
   replies.subscribe_confirm = 'invalid_or_used';
   assert.equal((await confirm(new URLSearchParams({token}))).status, 410);
 
   const u = await relay(new Request(`${origin}/u/${token}`, { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) }));
   assert.equal(u.status, 200);
   assert.equal(u.headers.get('Referrer-Policy'), 'no-referrer');
-  assert.match(await u.text(), /Unsubscribe request received/);
+  assert.match(await u.text(), /The digest will stop for any subscription linked to this request/);
   assert.deepEqual(calls, ['subscribe_confirm', 'subscribe_confirm', 'unsubscribe'].map((fn) => ({ fn, args: { p_token: token } })));
 });

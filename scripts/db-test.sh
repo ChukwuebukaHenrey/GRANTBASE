@@ -64,3 +64,5 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/112_rpc_boundaries.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/113_staging_link_checks.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/114_staging_daily_review.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/115_staging_operations.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/116_staging_daily_digest.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/117_staging_watchdog_alerts.sql

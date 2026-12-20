@@ -1,5 +1,5 @@
 // S9 /subscribe, S10 /submit, S11 /advertise and the shared form states table (docs/05-screens.md).
-import { test, expect, known, FORBIDDEN_TEXT } from './lib/base.ts';
+import { test, expect, known, FORBIDDEN_TEXT, STAGING_URL } from './lib/base.ts';
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 interface FormDef { path: string; id: string; endpoint: string; h1: string; button: string; fill: (p: any) => Promise<Record<string, unknown>>; success: string; ref?: string }
@@ -14,7 +14,8 @@ const FORMS: FormDef[] = [
     success: 'Thank you. Your reference is S-123. We review submissions within 5 working days and will email you if we publish it.' },
   { path: '/advertise', id: '#enq', endpoint: '**/api/enquiry', h1: 'Reach students who are actively looking', button: 'Send enquiry', ref: 'E-7',
     fill: async (p) => { await p.locator('[name=org_name]').fill('Fixture Org (TEST)'); await p.getByLabel('Your name').fill('Test Person'); await p.getByLabel('Work email').fill('partner@example.org');
-      return { org_name: 'Fixture Org (TEST)', contact_name: 'Test Person', contact_email: 'partner@example.org' }; },
+      await p.getByLabel('Interested in').selectOption('sponsored_listing');
+      return { org_name: 'Fixture Org (TEST)', contact_name: 'Test Person', contact_email: 'partner@example.org', product: 'sponsored_listing' }; },
     success: 'Thanks. Your reference is E-7. We reply within 2 working days.' },
 ];
 
@@ -141,6 +142,37 @@ test.describe('/advertise copy (S11)', () => {
     await expect(no).toContainText('Student contact details');
     await expect(page.locator('main')).toContainText("We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them.");
     await expect(page.locator('main').getByRole('link', { name: 'Advertising policy' })).toHaveAttribute('href', '/about/advertising-policy');
+  });
+
+  test('staging sponsors can choose a placement and send an enquiry from its card', async ({ page }) => {
+    await page.goto(`${STAGING_URL}/advertise`);
+    const placement = page.getByLabel('Interested in');
+    const requests: unknown[] = [];
+    await page.route('**/api/enquiry', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: { reference: 'E-7' } });
+    });
+
+    await page.getByRole('link', { name: 'Ask about sponsorship' }).click();
+    await expect(page).toHaveURL(`${STAGING_URL}/advertise#enquiry`);
+    await expect(page.getByText(/reply by email with pricing and availability/)).toBeVisible();
+    await expect(placement).toHaveValue('');
+    await page.getByLabel('Organisation').fill('Fixture Org (TEST)');
+    await page.getByLabel('Your name').fill('Test Person');
+    await page.getByLabel('Work email').fill('partner@example.org');
+    await page.getByRole('button', { name: 'Send enquiry' }).click();
+    await expect(placement).toBeFocused();
+    expect(requests).toEqual([]);
+
+    await page.getByRole('link', { name: 'Sponsored listing' }).click();
+    await expect(page.getByRole('heading', { name: 'Ask about pricing' })).toBeFocused();
+    await expect(placement).toHaveValue('sponsored_listing');
+    await page.getByRole('button', { name: 'Send enquiry' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Your reference is E-7' })).toBeVisible();
+    expect(requests).toEqual([{
+      product: 'sponsored_listing', org_name: 'Fixture Org (TEST)', contact_name: 'Test Person',
+      contact_email: 'partner@example.org', message: '', turnstile: 'fixture-enquiry',
+    }]);
   });
 });
 

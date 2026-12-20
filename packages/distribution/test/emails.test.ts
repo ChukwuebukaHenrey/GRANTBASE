@@ -147,7 +147,7 @@ test('E-17 digest omits unsafe sponsor and listing links and falls back to a saf
       ? { ...cyc.a, go_url: 'javascript:doSomething()' }
       : { ...cyc.a, programme_name: 'Broken listing', go_url: 'http://example.invalid', page_url: 'data:text/html,example' },
   });
-  assert.equal(msg.subject, '1 new opportunities, 0 closing this week');
+  assert.equal(msg.subject, '1 new opportunity, 0 closing this week');
   assert.match(msg.html, /href="https:\/\/grantbase\.ng\/p\/example"/);
   assert.doesNotMatch(msg.html + msg.text, /javascript:|data:|Unsafe sponsor|Broken listing/);
 });
@@ -157,4 +157,107 @@ test('E-18 campaign report links remain on the email site origin', async () => {
   assert.match((await buildEmail(report, deps)).html, /href="https:\/\/grantbase\.ng\/partners\/r\/example"/);
   await assert.rejects(buildEmail({ ...report, payload: { report_url: 'https://elsewhere.example/partners/r/example' } }, deps),
     /Unavailable campaign report link/);
+});
+
+test('E-19 daily and weekly confirmations are one-off notices with the requested frequency', async () => {
+  for (const frequency of [undefined, 'daily', 'weekly']) {
+    const token = 'K'.repeat(22);
+    const m = await buildEmail(row('subscribe_confirm', 'P0', { token, frequency }), deps);
+    assert.deepEqual(m.headers, {});
+    for (const part of [m.subject, m.html, m.text]) {
+      assert.ok(part.includes((frequency ?? 'weekly') + ' digest'));
+      assert.doesNotMatch(part, /Unsubscribe|\/u\/|Sponsored/);
+    }
+    for (const part of [m.html, m.text]) {
+      assert.equal(part.split(token).length, 2);
+      assert.ok(part.includes('/confirm?token=' + token));
+    }
+  }
+});
+
+test('E-20 daily digest uses approved live listings, matching unsubscribe headers and staging URLs throughout', async () => {
+  const origin = 'https://grantbase-staging.pages.dev';
+  const env = { ...deps, origin, loadCycle: async (id: string) => ({
+    ...cyc.a, programme_name: id + ' scholarship', page_url: origin + '/p/' + id, go_url: origin + '/go/' + id,
+    deadline_at: id === 'expired' ? deps.now.toISOString() : '2027-02-10T16:00:00Z',
+    status: id === 'removed' ? 'withdrawn' : 'published',
+  }) };
+  const payload = { day: '2027-02-10', new: ['fresh', 'removed'], closing: ['expired', 'soon'] };
+  const m = await buildEmail(row('daily_digest', 'P3', payload), env);
+  assert.equal(TEMPLATES.daily_digest.priority, 'P3');
+  assert.deepEqual(marketingCompliant(m.html, m.headers), []);
+  assert.equal(m.subject, 'Daily digest: 1 new, 1 closing soon');
+  for (const part of [m.html, m.text]) {
+    assert.match(part, /10 Feb 2027/);
+    assert.match(part, /17:00 WAT/);
+    assert.match(part, /daily digest/);
+    assert.doesNotMatch(part, /grantbase\.ng|weekly|expired scholarship|removed scholarship|reader@example.com/);
+    assert.ok(part.includes(m.headers['List-Unsubscribe'].slice(1, -1)));
+    for (const path of ['/go/fresh', '/p/fresh', '/go/soon', '/p/soon', '/discover', '/saved', '/calendar']) {
+      assert.ok(part.includes(origin + path));
+    }
+  }
+  await assert.rejects(buildEmail(row('daily_digest', 'P3', { day: payload.day, new: ['expired', 'removed'] }), env), /skip: digest has no live items/);
+  await assert.rejects(buildEmail(row('daily_digest', 'P3', { ...payload, day: '2027-02-29' }), env), /invalid daily digest date/);
+  await assert.rejects(buildEmail(row('daily_digest', 'P1', payload), env), /incorrect email priority/);
+  await assert.rejects(buildEmail(row('daily_digest', 'P3', payload), { ...env, unsubscribeSecret: '' }), /missing unsubscribe/);
+});
+
+test('E-21 fee claims follow catalogue rules, including notes and unknowns', async () => {
+  for (const r of [row('weekly_digest', 'P3', { new: ['a'] }), row('daily_digest', 'P3', { day: '2027-02-10', new: ['a'] }),
+    row('deadline_reminder', 'P1', { cycle_id: 'a' }), row('cycle_corrected', 'P1', { cycle_id: 'a' })]) {
+    const compose = (fee: Partial<CycleCtx>) => buildEmail(r, { ...deps, loadCycle: async () => ({ ...cyc.a, ...fee }) });
+    const paid = await compose({ fee_required: true, fee_note: '₦2,000 <per team>' });
+    assert.match(paid.html, /Application fee required · ₦2,000 &lt;per team&gt;/);
+    assert.match(paid.text, /Application fee required · ₦2,000 <per team>/);
+    const note = await compose({ fee_required: false, fee_note: 'Ask the organiser' });
+    const unknown = await compose({});
+    assert.match(note.html, /Ask the organiser/);
+    assert.doesNotMatch(paid.html + paid.text + note.html + note.text + unknown.html + unknown.text, /Free to apply/);
+    const free = await compose({ fee_required: false });
+    assert.match(free.html, /Free to apply/);
+    assert.match(free.text, /Free to apply/);
+  }
+});
+
+test('E-22 all messages have live text, one responsive masthead and safe static artwork', async () => {
+  for (const [name, tpl] of Object.entries(TEMPLATES)) {
+    const m = await buildEmail(row(name, tpl.priority, { cycle_id: name === 'cycle_withdrawn' ? 'w' : 'a',
+      new: ['a'], day: '2027-02-10', token: 'D'.repeat(22), campaign_name: 'Example', report_url: deps.origin + '/partners/r/xyz' }), deps);
+    assert.equal((m.html.match(/<h1 /g) ?? []).length, 1);
+    assert.match(m.html, /prefers-color-scheme:dark/);
+    assert.match(m.html, /max-width:600px/);
+    assert.doesNotMatch(m.html, /<script|<form|<iframe|\{\{|href="http:|src="data:/i);
+    const images = [...m.html.matchAll(/<img [^>]+>/g)];
+    assert.equal(images.length, 2);
+    for (const [img] of images) {
+      assert.match(img, /alt=""/);
+      assert.match(img, /src="https:\/\/grantbase\.ng\/email\/(?:grantbase\.png|(?:confirm|update|digest|report|reminder)\.jpg)"/);
+    }
+    if (tpl.priority !== 'P3') {
+      assert.deepEqual(m.headers, {});
+      assert.doesNotMatch(m.html + m.text, /Unsubscribe|\/u\//);
+    }
+  }
+});
+
+test('E-23 reminders fall back to a correctly labelled listing and safety notices omit suspect links', async () => {
+  const reminder = await buildEmail(row('deadline_reminder', 'P1', { cycle_id: 'a' }), {
+    ...deps, loadCycle: async () => ({ ...cyc.a, go_url: 'javascript:unsafe' }),
+  });
+  assert.match(reminder.html, /View the listing/);
+  assert.doesNotMatch(reminder.html + reminder.text, /Open the official page|javascript:/);
+  const withdrawn = await buildEmail(row('cycle_withdrawn', 'P1', { cycle_id: 'w' }), deps);
+  assert.doesNotMatch(withdrawn.html + withdrawn.text, /\/p\/gone|\/go\/|turned on reminders/);
+});
+
+test('E-24 long titles stay in the body, and campaign buttons require an explicit destination', async () => {
+  const programme_name = 'Example\nFoundation ' + 'Scholarship '.repeat(10);
+  const m = await buildEmail(row('deadline_reminder', 'P1', { cycle_id: 'a' }), {
+    ...deps, loadCycle: async () => ({ ...cyc.a, programme_name }),
+  });
+  assert.match(m.subject, /^Closes in 2 days: Example Foundation .*…$/);
+  assert.ok(m.subject.length <= 64);
+  assert.ok(m.text.includes(programme_name));
+  await assert.rejects(buildEmail(row('sponsor_report', 'P2', {}), deps), /Unavailable campaign report link/);
 });

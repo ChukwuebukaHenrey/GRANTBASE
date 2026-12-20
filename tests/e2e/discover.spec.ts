@@ -374,3 +374,21 @@ test('category totals respond to search and the detail breadcrumb restores the r
   await expect(page.locator('#q')).toHaveValue(title);
   await expect(page.locator('#results article:visible h3')).toHaveText(title);
 });
+
+test('paid placements stay separate and respect application fee filters', async ({page}) => {
+  await page.goto(SPONSORED_URL + '/discover?placements=1');
+  await expect(page.locator('.sponsored-slot')).toBeVisible();
+  await expect(page.locator('#count')).toHaveText('1 open');
+  await expect(page.locator('#results article')).toHaveCount(0);
+  await page.goto('/discover?placements=1');
+  await expect(page.locator('#empty-title')).toHaveText('No active paid placements match these filters.');
+  await expect(page.locator('#count')).toHaveText('0 open');
+  await page.goto('/discover?paid=1');
+  await expect(page.locator('#results article h3')).toHaveText([doc('fixture-closing-in-three-days').programme_name]);
+  await page.goto('/discover?fee=1');
+  await expect(page.locator('#results article')).toHaveCount(OPEN.filter(d => d.fee_required).length);
+  await openFilters(page);
+  await page.locator('input[name=nofee]').check();
+  await expect(page.locator('input[name=fee]')).not.toBeChecked();
+  await expect(page).toHaveURL(/nofee=1$/);
+});

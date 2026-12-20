@@ -24,6 +24,9 @@ const expires = all.reduce((min,d) => {
   return end ? Math.min(min, Date.parse(end)) : min;
 }, Infinity);
 const sponsored = placementsFor('browse_inline', PLACEMENTS, DOCS, now).slice(0, 1);
+const placementEnd = sponsored.length ? Math.max(...PLACEMENTS
+  .filter(p => p.slot === 'browse_inline' && p.cycle_id === sponsored[0].cycle_id && Date.parse(p.starts_at) <= Date.parse(now))
+  .map(p => Date.parse(p.ends_at))) : Infinity;
 const opts = filterOptions(all);
 // Type chips: the home-page categories always (so a category link never lands on a missing chip), then any other live type.
 const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types])];
@@ -58,8 +61,17 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           <select name="level"><option value="">Any level</option>{opts.levels.map((l) => <option value={l}>{levelLabel(l)}</option>)}</select></label>
         <label class="field"><span>Closing</span>
           <select name="closing"><option value="">Any time</option><option value="week">This week</option><option value="month">This month</option></select></label>
-        <label class="check"><input type="checkbox" name="funded" value="1" /> <span>Fully funded</span></label>
-        <label class="check"><input type="checkbox" name="nofee" value="1" /> <span>No application fee</span></label>
+        <fieldset class="money-filters"><legend>Recipient benefits</legend>
+          <label class="check"><input type="checkbox" name="paid" value="1" /> <span>Pays a stipend, salary, grant or prize</span></label>
+          <label class="check"><input type="checkbox" name="funded" value="1" /> <span>Fully funded</span></label>
+        </fieldset>
+        <fieldset class="money-filters"><legend>Cost to apply</legend>
+          <label class="check"><input type="checkbox" name="nofee" value="1" /> <span>No application fee</span></label>
+          <label class="check"><input type="checkbox" name="fee" value="1" /> <span>Application fee required</span></label>
+        </fieldset>
+        <fieldset class="money-filters"><legend>Advertising</legend>
+          <label class="check"><input type="checkbox" name="placements" value="1" /> <span>Paid placements only</span></label>
+        </fieldset>
         <div class="filter-actions">
           <button type="button" class="btn secondary small" id="clear-all">Clear all</button>
           <button type="button" class="btn small show-results" id="filters-done">Show results <span id="preview-count" aria-hidden="true"></span></button>
@@ -80,7 +92,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
 
         <div id="active" role="group" aria-label="Applied filters" hidden></div>
         {sponsored.length > 0 && (
-          <section class="sponsored-slot" aria-label="Sponsored">
+          <section class="sponsored-slot" aria-label="Sponsored" data-cycle={sponsored[0].cycle_id} data-ends={placementEnd}>
             {sponsored.map((d) => <Card doc={d} now={now} sponsored />)}
           </section>
         )}
@@ -92,7 +104,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           </div>
         </div>
         {all.length === 0 && (
-          <div class="card empty"><h3>There are no open listings right now.</h3>
+          <div class="card empty" id="empty-catalogue"><h3>There are no open listings right now.</h3>
             <p>We only list opportunities an editor has checked against the organiser’s official page.{!digestPaused && <> <a href="/subscribe">Get the weekly digest</a> to hear about new ones.</>}</p></div>
         )}
         <div id="index-error" role="alert" hidden>
@@ -105,7 +117,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           <a class="btn secondary small" id="next-page" rel="next" hidden={page >= lastPage} href={page < lastPage ? '/discover/' + (page + 1) : undefined}>Next</a>
         </nav>
         {lastPage > 1 && <template id="card-template"><Card doc={all[0]} now={now} skeleton /></template>}
-        <script type="application/json" id="directory-data" data-page={page} data-expires={expires}
+        <script type="application/json" id="directory-data" data-page={page} data-expires={Math.min(expires, placementEnd)}
           set:html={safeJson(lastPage <= 1 ? all.map(directoryRow) : null)} />
       </div>
     </div>
@@ -129,6 +141,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     let loading: Promise<void> | undefined;
     const template = document.querySelector<HTMLTemplateElement>('#card-template');
     const cards = new Map([...list.querySelectorAll<HTMLElement>('article[data-cycle]')].map(c => [c.dataset.cycle!, c]));
+    const placement = document.querySelector<HTMLElement>('.sponsored-slot');
     const pages = document.getElementById('pages')!;
     const prev = document.getElementById('previous-page') as HTMLAnchorElement;
     const next = document.getElementById('next-page') as HTMLAnchorElement;
@@ -190,8 +203,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         if (v && ![...sel.options].some((o) => o.value === v)) sel.add(new Option(v.replaceAll('_', ' '), v));   // keep a shared value visible
         sel.value = v || sel.options[0].value;
       }
-      el<HTMLInputElement>('nofee')!.checked = s.nofee;
-      el<HTMLInputElement>('funded')!.checked = s.funded;
+      for (const key of ['nofee', 'funded', 'fee', 'paid', 'placements'] as const) el<HTMLInputElement>(key)!.checked = s[key];
     }
     function read(): DiscoverState { return parseDiscover(new URLSearchParams(new FormData(form) as unknown as Record<string, string>)); }
 
@@ -217,20 +229,19 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         item.onclick = () => { suggested = false; update(); el<HTMLInputElement>('q')?.focus(); };
         active.append(item);
       }
-      for (const key of ['type', 'discipline', 'level', 'closing', 'funded', 'nofee'] as const) {
+      for (const key of ['type', 'discipline', 'level', 'closing', 'funded', 'nofee', 'paid', 'fee', 'placements'] as const) {
         if (!s[key]) continue;
         const item = document.createElement('button');
         item.type = 'button';
         let name: string;
         if (key === 'type') name = TYPE_LABEL[s.type] ?? s.type.replaceAll('_', ' ');
-        else if (key === 'funded') name = 'Fully funded';
-        else if (key === 'nofee') name = 'No application fee';
+        else if (typeof s[key] === 'boolean') name = el<HTMLInputElement>(key)!.labels![0].textContent!.trim();
         else name = el<HTMLSelectElement>(key)!.selectedOptions[0].text;
         item.textContent = name;
         item.setAttribute('aria-label', 'Remove ' + name);
         item.addEventListener('click', () => {
           const next = read();
-          if (key === 'funded' || key === 'nofee') next[key] = false;
+          if (key === 'funded' || key === 'nofee' || key === 'fee' || key === 'paid' || key === 'placements') next[key] = false;
           else next[key] = '';
           write(next);
           update();
@@ -252,11 +263,14 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         mark.replaceChildren((icon?.content ?? original).cloneNode(true));
       }
       const now = new Date().toISOString();
-      const query = { discipline: s.discipline || undefined, level: s.level || undefined, closing: s.closing || undefined, noFee: s.nofee, fullyFunded: s.funded };
+      const query = { discipline: s.discipline || undefined, level: s.level || undefined, closing: s.closing || undefined, noFee: s.nofee, feeRequired: s.fee, recipientPayment: s.paid, fullyFunded: s.funded };
       const totals = new Map<string, number>();
       const nowMs = Date.parse(now);
       const days = s.closing === 'week' ? 7 : s.closing === 'month' ? 31 : 0;
-      let due = Infinity;
+      const placementEnds = Number(placement?.dataset.ends);
+      const placementActive = placement && placementEnds > nowMs;
+      let due = placementActive ? placementEnds : Infinity;
+      let placementMatches = false;
       const matching = rows.filter(row => {
         if (row.expires > nowMs) due = Math.min(due, row.expires);
         const enters = row.expires - days * 86_400_000;
@@ -264,15 +278,19 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         if (row.expires <= nowMs || (suggested && !matchesSuggestion(row.doc, choices))) return false;
         if (s.q && !matchesQuery(row.search, s.q) && !searchHits?.has(row.doc.programme_slug)) return false;
         if (!matchesFilters(row, query, now)) return false;
+        const isPlacement = !!placementActive && placement.dataset.cycle === row.doc.cycle_id;
+        if (s.placements && !isPlacement) return false;
+        if (isPlacement && (!s.type || row.type === s.type)) placementMatches = true;
         for (const type of ['', row.type]) totals.set(type, (totals.get(type) ?? 0) + 1);
         return !s.type || row.type === s.type;
       });
+      if (placement) placement.hidden = !placementMatches;
       const shown = matching.length;
       // The static index already has deadline order.
       if (s.sort === 'recent') matching.sort((a, b) => compareListings(s.sort, a, b));
       const last = Math.max(1, Math.ceil(shown / PAGE_SIZE));
       currentPage = Math.max(1, Math.min(last, requested));
-      const visible = matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+      const visible = s.placements ? [] : matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
       const nodes = visible.map(({doc}) => {
         let card = cards.get(doc.cycle_id);
         if (!card) {
@@ -300,9 +318,11 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       document.getElementById('preview-count')!.textContent = '(' + shown + ')';
       document.getElementById('count')!.textContent = `${shown} open`;
       const body = document.getElementById('empty-body')!;
-      body.hidden = shown > 0 || rows.length === 0;
+      body.hidden = shown > 0 || (rows.length === 0 && !s.placements);
+      const emptyCatalogue = document.getElementById('empty-catalogue');
+      if (emptyCatalogue) emptyCatalogue.hidden = s.placements;
       const onlySearch = !!s.q && !suggested && appliedFilterCount(s) === 0;
-      document.getElementById('empty-title')!.textContent = onlySearch ? `No matches for “${s.q}”.` : 'No open opportunities match these filters.';
+      document.getElementById('empty-title')!.textContent = s.placements ? 'No active paid placements match these filters.' : onlySearch ? `No matches for “${s.q}”.` : 'No open opportunities match these filters.';
       document.getElementById('empty-text')!.firstElementChild!.textContent = onlySearch ? 'Clear the search' : 'Clear filters';
       if (onlySearch) document.getElementById('empty-text')!.dataset.search = '1'; else delete document.getElementById('empty-text')!.dataset.search;
       const n = appliedFilterCount(s) + Number(suggested); const badge = document.getElementById('applied')!;
@@ -331,6 +351,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
             retryPage = requested;
             error.hidden = false;
             list.hidden = true;
+            if (placement) placement.hidden = true;
             document.getElementById('count')!.textContent = 'Results unavailable';
           }
           return;
@@ -382,7 +403,13 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       void update(0, requested, true);
     });
     el<HTMLInputElement>('q')!.addEventListener('input', () => update(220));
-    form.addEventListener('change', (e) => { if (e.target !== el('q')) update(); });
+    form.addEventListener('change', (e) => {
+      const control = e.target;
+      if (control instanceof HTMLInputElement && control.checked && (control.name === 'fee' || control.name === 'nofee')) {
+        el<HTMLInputElement>(control.name === 'fee' ? 'nofee' : 'fee')!.checked = false;
+      }
+      if (control !== el('q')) update();
+    });
     form.addEventListener('submit', (e) => { e.preventDefault(); update(); });
     document.getElementById('clear-all')!.addEventListener('click', () => { suggested = false; const q = read().q; write({ ...parseDiscover(new URLSearchParams()), q }); update(); });
     document.getElementById('empty-clear')!.addEventListener('click', (e) => { e.preventDefault(); suggested = false; write(parseDiscover(new URLSearchParams())); update(); (el<HTMLInputElement>('q')!).focus(); });
@@ -457,6 +484,8 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   .filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
   .filter-head h2 { font-size: var(--text-lg); margin: 0; }
   .filter-panel select { max-width: none; }
+  .money-filters { margin:12px 0 0; padding:0; border:0; }
+  .money-filters legend { font-weight:600; font-size:.91rem; }
   .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
   :global(body.no-scroll) { overflow: hidden; }
   @media (min-width: 900px) {

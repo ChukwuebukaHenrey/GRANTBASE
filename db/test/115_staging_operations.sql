@@ -30,6 +30,8 @@ $$;
 \ir ../staging-snapshots.sql
 select app.snapshot_key() as original_key \gset
 \ir ../staging-snapshots.sql
+\ir ../staging-offsite.sql
+\ir ../staging-offsite.sql
 \ir ../staging-operations.sql
 \ir ../staging-operations.sql
 \ir ../staging-daily-review.sql
@@ -40,7 +42,7 @@ select t.ok(app.snapshot_key()=:'original_key' and (select count(*)=1 from vault
   'SO01 installs idempotently, keeps the original key and does not issue network requests');
 select t.ok(not exists(select from unnest(array['anon','authenticated','service_role']) as a(role_name)
   cross join unnest(array['app.snapshot_key()','app.snapshot_data()','app.enqueue_staging_operation(text)',
-    'app.refresh_staging_operations()','app.daily_ops_items()']) as f(signature)
+    'app.refresh_staging_operations()','app.daily_ops_items()','app.offsite_mac(text,app.recovery_point,bigint)']) as f(signature)
   where has_function_privilege(role_name,f.signature,'execute'))
   and not exists(select from unnest(array['anon','authenticated','service_role']) as a(role_name)
     cross join unnest(array['app.operation_request','app.operation_health','app.operation_incident','app.recovery_point']) as t(relation)
@@ -50,7 +52,8 @@ select t.ok(not exists(select from unnest(array['anon','authenticated','service_
                and has_function_privilege('service_role',signature,'execute'))
     from unnest(array['public.ops_heartbeat()','public.prepare_staging_snapshot()',
       'public.verify_staging_snapshot(uuid,text)','public.expired_staging_snapshots()',
-      'public.forget_staging_snapshots(text[])']) as f(signature)),
+      'public.forget_staging_snapshots(text[])','public.prepare_staging_offsite(uuid)',
+      'public.confirm_staging_offsite(uuid,bigint,text)']) as f(signature)),
   'SO02 browsers cannot read operations and only the service role can use dispatcher RPCs');
 
 select t.refused('select app.enqueue_staging_operation(''unexpected'')','Invalid operation','SO03 arbitrary jobs are rejected');
@@ -82,6 +85,8 @@ select app.snapshot_data() ? 'data' and not ((app.snapshot_data()->'data') ?| ar
 set local role service_role;
 select public.prepare_staging_snapshot() as prepared \gset
 select public.prepare_staging_snapshot() as duplicate \gset
+select t.refused('select public.prepare_staging_offsite(null)','Verified staging snapshot unavailable',
+  'SO05a a pending snapshot cannot be signed');
 select t.refused(format('select public.verify_staging_snapshot(%L,%L)',
   :'prepared'::jsonb->>'id',encode(convert_to('wrong archive','UTF8'),'base64')),
   'Recovery object mismatch','SO06 wrong ciphertext cannot mark the snapshot verified');
@@ -136,6 +141,34 @@ select t.ok(not public.ops_heartbeat()
   and (select count(*)=1 from app.operation_incident where code='schedule' and resolved_at is null)
   and app.daily_ops_items() @> '[{"queue":"daily","kind":"service"}]',
   'SO12 unconfirmed dispatch and absent schedules degrade health and open incidents only once');
+select t.ok(exists(select from app.operation_incident where code='backup' and resolved_at is null),
+  'SO12a a local drill alone does not resolve missing offsite recovery');
+select t.refused('select public.prepare_staging_offsite(null)','Offsite signing unavailable',
+  'SO12b no fallback to the encryption key when the signing key is missing');
+insert into vault.fixture_secrets values ('grantbase_staging_recovery_token',repeat('ab',32));
+set local role service_role;
+select public.prepare_staging_offsite((:'retried'::jsonb->>'id')::uuid) as offer \gset
+select public.prepare_staging_offsite(null) as second_pass \gset
+select public.confirm_staging_offsite((:'offer'::jsonb->>'id')::uuid,(:'offer'::jsonb->>'issued')::bigint,
+  :'offer'::jsonb->>'signature') as wrong_direction \gset
+reset role;
+select t.ok(:'offer'::jsonb=:'second_pass'::jsonb and not :'wrong_direction'::boolean
+  and :'offer'::jsonb->>'path'=:'retried'::jsonb->>'path'
+  and :'offer'::jsonb->>'sha256'=encode(sha256(decode(:'retried'::jsonb->>'cipher','base64')),'hex')
+  and not exists(select from app.recovery_point where offsite_verified_at is not null),
+  'SO12c retries sign the same verified archive and an upload signature cannot certify a readback');
+select encode(extensions.hmac(convert_to(concat_ws('|','grantbase-staging-v1','readback',
+  :'offer'::jsonb->>'path',:'offer'::jsonb->>'sha256',:'offer'::jsonb->>'bytes',
+  :'offer'::jsonb->>'created',:'offer'::jsonb->>'issued'),'UTF8'),decode(repeat('ab',32),'hex'),'sha256'),'hex')
+  as receipt \gset
+set local role service_role;
+select public.confirm_staging_offsite((:'offer'::jsonb->>'id')::uuid,(:'offer'::jsonb->>'issued')::bigint,
+  :'receipt') as acknowledged \gset
+select public.prepare_staging_offsite(null) as complete \gset
+reset role;
+select t.ok(:'acknowledged'::boolean and :'complete'::jsonb='{"skipped":true}'::jsonb
+  and (select count(*)=1 from app.recovery_point where offsite_verified_at is not null),
+  'SO12d only a signed matching receipt marks a copy verified and suppresses another upload');
 insert into cron.job(jobid,jobname,active) select row_number() over(order by name),name,true from cron.jobs;
 insert into cron.job_run_details(end_time,jobid,status)
   select now(),jobid,'succeeded' from cron.job where jobname in ('dispatch','expire-cycles');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import test from 'node:test';
 import worker from './worker.mjs';
 
@@ -7,6 +8,7 @@ const minute = 60000;
 const cron = '*/15 * * * *';
 const healthUrl = 'https://watchdog.example/health';
 const webhookUrl = 'https://webhook.example/alert';
+const brevoUrl = 'https://api.brevo.com/v3/smtp/email';
 const catalogue = 'https://grantbase-staging.pages.dev/catalogue-meta.json';
 const discover = 'https://grantbase-staging.pages.dev/discover';
 const dispatcher = 'https://gucafmihsysrqftdeico.supabase.co/functions/v1/dispatcher?uptime=1';
@@ -21,11 +23,12 @@ function fixture(t, options = {}) {
     [discover]: () => new Response('<html>Discover opportunities</html>', { headers: { 'Content-Type': 'text/html' } }),
     [dispatcher]: () => Response.json({ ok: true }),
     [webhookUrl]: () => new Response(null, { status: 204 }),
+    [brevoUrl]: () => Response.json({ messageId: 'provider-message-id' }, { status: 201 }),
   };
   t.mock.method(console, 'log', (message) => logs.push(JSON.parse(message)));
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     requests.push({ url, init });
-    assert.ok(handlers[url], 'fetch target must be an allowed fixed probe or the configured webhook');
+    assert.ok(handlers[url], 'fetch target must be a fixed API or probe or the configured webhook');
     assert.equal(init.redirect, 'manual');
     assert.ok(init.signal instanceof AbortSignal);
     return handlers[url](init);
@@ -167,6 +170,107 @@ test('retries a failed webhook with the same idempotency key', async (t) => {
   const alerts = f.requests.filter(({ url }) => url === webhookUrl);
   assert.equal(alerts.length, 2);
   assert.equal(alerts[0].init.headers['Idempotency-Key'], alerts[1].init.headers['Idempotency-Key']);
+  assert.equal(alerts[0].init.body, alerts[1].init.body);
+});
+
+test('signs relay requests and summarizes undelivered degradation after recovery', async (t) => {
+  const token = 'synthetic-relay-secret';
+  const f = fixture(t, { ALERT_WEBHOOK_URL: webhookUrl, ALERT_WEBHOOK_TOKEN: token });
+  f.handlers[dispatcher] = () => Response.json({ ok: false, private: 'upstream-body' }, { status: 503 });
+  f.handlers[webhookUrl] = () => Response.json({ private: 'relay-body' }, { status: 503 });
+  await f.run();
+  await f.run(15);
+  await f.run(30);
+  f.handlers[dispatcher] = () => Response.json({ ok: true });
+  f.handlers[webhookUrl] = () => new Response(null, { status: 204 });
+  await f.run(45);
+  await f.run(60);
+
+  const alerts = f.requests.filter(({ url }) => url === webhookUrl);
+  assert.deepEqual(alerts.map(({ init }) => JSON.parse(init.body).event), ['degraded', 'degraded', 'recovered']);
+  for (const { init } of alerts) {
+    const timestamp = init.headers['X-Watchdog-Timestamp'];
+    assert.equal(init.headers['X-Watchdog-Signature'], createHmac('sha256', token).update(`${timestamp}.${init.body}`).digest('hex'));
+    assert.match(init.headers['X-Watchdog-Delivery-Id'], /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  }
+  assert.equal(alerts[0].init.headers['X-Watchdog-Delivery-Id'], alerts[1].init.headers['X-Watchdog-Delivery-Id']);
+  assert.deepEqual(JSON.parse(alerts[2].init.body).incident.checks.dispatcher, {
+    ok: false, reason: 'heartbeat_unhealthy', httpStatus: 503,
+  });
+  const diagnostics = JSON.stringify([f.logs, await (await f.health()).json(), ...alerts.map(({ init }) => init.body)]);
+  for (const privateValue of [token, 'relay-body', 'upstream-body']) assert.ok(!diagnostics.includes(privateValue));
+  assert.ok(!('incident' in await (await f.health()).json()));
+});
+
+test('queues a fixed-recipient branded email through Brevo and suppresses provider duplicates', async (t) => {
+  const f = fixture(t, {
+    ALERT_BREVO_API_KEY: 'synthetic-provider-key',
+    ALERT_FROM_EMAIL: 'sender@example.org',
+    ALERT_TO_EMAIL: 'operator@gmail.com',
+  });
+  f.handlers[dispatcher] = () => Response.json({ ok: false }, { status: 503 });
+  f.handlers[brevoUrl] = () => new Response(null, { status: 429 });
+  await f.run();
+  f.handlers[brevoUrl] = () => Response.json({ code: 'duplicate_parameter' }, { status: 400 });
+  await f.run(15);
+  await f.run(30);
+  const alerts = f.requests.filter(({ url }) => url === brevoUrl);
+  assert.equal(alerts.length, 2);
+  assert.equal(alerts[0].init.body, alerts[1].init.body);
+  const { init } = alerts[0];
+  assert.equal(init.headers['api-key'], 'synthetic-provider-key');
+  const message = JSON.parse(init.body);
+  assert.deepEqual(message.to, [{ email: 'operator@gmail.com' }]);
+  assert.deepEqual(message.sender, { email: 'sender@example.org', name: 'GrantBase Watchdog' });
+  assert.match(message.htmlContent, /https:\/\/grantbase-staging\.pages\.dev\/email\/grantbase\.png/);
+  assert.match(message.textContent, /Scheduled jobs · Dispatcher heartbeat is unhealthy/);
+  assert.equal(f.logs.filter(({ event }) => event === 'watchdog_alert_accepted').length, 1);
+});
+
+test('a successful receipt prevents a second delivery after snapshot persistence fails', async (t) => {
+  const f = fixture(t, { ALERT_WEBHOOK_URL: webhookUrl });
+  f.handlers[dispatcher] = () => Response.json({ ok: false }, { status: 503 });
+  const put = f.env.STATE.put;
+  f.env.STATE.put = async (key, value) => {
+    if (key === 'watchdog-v1') throw new Error('synthetic storage failure');
+    return put(key, value);
+  };
+  await assert.rejects(f.run(), /snapshot persistence failed/);
+  f.env.STATE.put = put;
+  await f.run(15);
+  assert.equal(f.requests.filter(({ url }) => url === webhookUrl).length, 1);
+  assert.equal((await f.health()).status, 503);
+});
+
+test('rate limits alert attempts when checks change repeatedly', async (t) => {
+  const f = fixture(t, { ALERT_WEBHOOK_URL: webhookUrl });
+  for (let i = 0; i < 8; i++) {
+    f.handlers[dispatcher] = () => Response.json({ ok: i % 2 === 1 });
+    await f.run(i * 15);
+  }
+  assert.equal(f.requests.filter(({ url }) => url === webhookUrl).length, 4);
+  assert.equal(f.logs.filter(({ event }) => event === 'watchdog_alert_suppressed').length, 4);
+  assert.equal((await f.health()).status, 200);
+});
+
+test('exercises signed relay once per test binding through cron only', async (t) => {
+  const f = fixture(t, {
+    ALERT_WEBHOOK_URL: webhookUrl,
+    ALERT_WEBHOOK_TOKEN: 'synthetic-relay-secret',
+    ALERT_TEST_ID: 'test-december-20',
+  });
+  const response = await f.health('POST', 'https://watchdog.example/alert-test');
+  assert.equal(response.status, 404);
+  assert.equal(f.requests.length, 0);
+  await f.run();
+  await f.run(15);
+  const alerts = f.requests.filter(({ url }) => url === webhookUrl);
+  assert.equal(alerts.length, 1);
+  const { init } = alerts[0];
+  assert.ok(init.headers['X-Watchdog-Signature']);
+  assert.equal(JSON.parse(init.body).event, 'test');
+  assert.equal((await f.health()).status, 200);
+  assert.ok(!(await (await f.health()).text()).includes('test-december-20'));
 });
 
 test('continues checking when storage is unbound while reporting unavailable evidence', async (t) => {

@@ -2,5 +2,9 @@
 // Renders docs/legal/privacy.md. DRAFT: must be reviewed by a Nigerian lawyer before launch (docs/legal/README.md).
 import Legal from '../components/Legal.astro';
 import { Content, getHeadings } from '../../../../docs/legal/privacy.md';
+const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
 ---
-<Legal headings={getHeadings()} title="Privacy notice" current="privacy"><Content /></Legal>
+<Legal headings={getHeadings()} title="Privacy notice" current="privacy">
+  {staging && <p id="digest-frequency"><strong>Digest subscriptions on staging.</strong> The digest provisions below apply to both weekly and daily subscriptions. We keep your email address, chosen frequency and consent record to send the digest you confirm. You can withdraw your consent using the unsubscribe link in any digest email.</p>}
+  <Content />
+</Legal>

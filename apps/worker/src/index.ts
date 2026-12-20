@@ -61,6 +61,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$/;
 const PAYSTACK_REF = /^[A-Za-z0-9._=-]{1,100}$/;
 const EMAIL_LINK_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+const STAGING_ORIGIN = 'https://grantbase-staging.pages.dev';
+const DAILY_DIGEST_CONSENT_VERSION = 'digest-daily-v1';
 const EMAIL_SUPPRESSION_REASONS = new Map([
   ['hard_bounce', 'hard_bounce'], ['hardBounce', 'hard_bounce'],
   ['invalid_email', 'invalid_email'], ['invalidEmail', 'invalid_email'],
@@ -177,6 +179,7 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
   const url = new URL(req.url);
   const ip = req.headers.get('CF-Connecting-IP') ?? '0.0.0.0';
   const path = url.pathname;
+  const staging = env.SITE_ORIGIN === STAGING_ORIGIN;
 
   // ------------------------------------------------------------------ GET|HEAD /go/{cycle}
   const go = /^\/go\/([0-9a-f-]{36})$/i.exec(path);
@@ -236,12 +239,13 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
     if (rate === 'limited') return json(429,
       {error:{code:'rate_limited', message:'Too many requests. Try again in a minute.'}}, {'Retry-After':'60'});
     if (rate === 'unavailable' || !env.TURNSTILE_SECRET?.trim() || (needsHash && !env.IP_HASH_SECRET?.trim()) ||
-        (path === '/api/subscribe' && (!env.UNSUBSCRIBE_SECRET?.trim() || !env.CONSENT_TEXT_VERSION?.trim()))) {
+        (path === '/api/subscribe' && (!env.UNSUBSCRIBE_SECRET?.trim() || !env.CONSENT_TEXT_VERSION?.trim() ||
+          env.CONSENT_TEXT_VERSION.trim() === DAILY_DIGEST_CONSENT_VERSION))) {
       return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');
     }
-    if (path === '/api/subscribe' && env.SITE_ORIGIN === 'https://grantbase-staging.pages.dev') {
+    if (path === '/api/subscribe' && staging) {
       const enabled = await db.rpc<boolean>('staging_digest_enabled', {}).catch(() => false);
-      if (enabled !== true) return err(503, 'unavailable', 'Weekly digest subscriptions are paused on staging.');
+      if (enabled !== true) return err(503, 'unavailable', 'Digest subscriptions are paused on staging.');
     }
     const body = await readJson(req);
     if (!isJsonObject(body)) return err(400, 'invalid_body', 'Please shorten your answers and try again.');
@@ -272,8 +276,13 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
       if (path === '/api/subscribe') {
         const email = str(body.email, 254);
         if (!email || !EMAIL.test(email) || body.consent !== true) return err(422, 'validation', 'A valid email and ticked consent are required.');
+        const cadence = body.cadence === undefined ? 'weekly' : body.cadence;
+        if (cadence !== 'weekly' && (!staging || cadence !== 'daily')) {
+          return err(422, 'validation', staging ? 'Choose a weekly or daily digest.' : 'Choose the weekly digest.');
+        }
         const r = await db.rpc<{ status: string }>('subscribe_request', { p_email: email, p_purposes: ['digest_email'],
-          p_text_version: env.CONSENT_TEXT_VERSION, p_ip_hash: await ipHash(formSource, env.IP_HASH_SECRET, today()),
+          p_text_version: cadence === 'daily' ? DAILY_DIGEST_CONSENT_VERSION : env.CONSENT_TEXT_VERSION,
+          p_ip_hash: await ipHash(formSource, env.IP_HASH_SECRET, today()),
           p_confirm_token: randomToken(), p_unsubscribe_token: await unsubscribeToken(email, env.UNSUBSCRIBE_SECRET) });
         // identical response for every outcome: never reveal whether an address is subscribed or suppressed
         if (!['pending_confirmation', 'already_active', 'suppressed'].includes(r?.status)) throw new DbError('Invalid subscription receipt');
@@ -306,10 +315,12 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
     }
     const [token] = tokens;
     // Security scanners open confirmation links. Only an explicit form submission grants consent.
-    if (req.method === 'GET') return emailPage(200, pages.subscriptionConfirm(token));
+    if (req.method === 'GET') return emailPage(200, pages.subscriptionConfirm(token, staging ? 'digest' : 'weekly digest'));
     try {
       const r = await db.rpc<string>('subscribe_confirm', { p_token: token });
-      if (r === 'active') return emailPage(200, pages.message('You are subscribed.', 'The weekly digest arrives on Thursdays. Grantbase never charges you.'));
+      if (r === 'active') return emailPage(200, pages.message('You are subscribed.', staging
+        ? 'You will receive the digest at the frequency you chose. Grantbase never charges you.'
+        : 'The weekly digest arrives on Thursdays. Grantbase never charges you.'));
       if (r === 'invalid_or_used') return emailPage(410, pages.message('This link has already been used or has expired.', 'If you are not receiving emails, subscribe again.'));
       throw new DbError('Invalid confirmation receipt');
     } catch { return emailPage(503, pages.message('Something went wrong.', 'Please try again shortly.')); }
@@ -317,12 +328,13 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
   const unsub = /^\/u\/([A-Za-z0-9_-]{22})$/.exec(path);
   if (unsub && (req.method === 'GET' || req.method === 'POST')) {
     // GET shows a confirm button (link scanners must not unsubscribe people); POST performs it (RFC 8058 one-click).
-    if (req.method === 'GET') return emailPage(200, pages.unsubscribeConfirm(path));
+    const digest = staging ? 'digest' : 'weekly digest';
+    if (req.method === 'GET') return emailPage(200, pages.unsubscribeConfirm(path, digest));
     try {
       const r = await db.rpc<string>('unsubscribe', { p_token: unsub[1] });
       if (r !== 'unsubscribed' && r !== 'invalid') throw new DbError('Invalid unsubscribe receipt');
     } catch { return emailPage(503, pages.message('Something went wrong.', 'Please try again shortly.')); }
-    return emailPage(200, pages.message('Unsubscribe request received', 'The weekly digest will stop for any subscription linked to this request.'));
+    return emailPage(200, pages.message('Unsubscribe request received', `The ${digest} will stop for any subscription linked to this request.`));
   }
 
   // ------------------------------------------------------------------ calendar feed

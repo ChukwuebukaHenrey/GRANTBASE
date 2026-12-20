@@ -44,8 +44,8 @@ export const pages = {
     `<h1>Applications have closed</h1><p>The deadline for this opportunity has passed.</p><p><a href="${esc(detailUrl)}">See the listing and past dates</a></p>`),
   notFound: () => shell('Not found', `<h1>Not found</h1><p>We couldn't find that page.</p><p><a href="/">Browse opportunities</a></p>`),
   message: (title: string, text: string) => shell(title, `<h1>${esc(title)}</h1><p>${esc(text)}</p><p><a href="/">Grantbase home</a></p>`),
-  subscriptionConfirm: (token: string) => shell('Confirm your subscription',
-    `<h1>Confirm your weekly digest subscription</h1><form method="post" action="/confirm"><input type="hidden" name="token" value="${esc(token)}"><button type="submit">Confirm subscription</button></form>`),
-  unsubscribeConfirm: (action: string) => shell('Unsubscribe',
-    `<h1>Unsubscribe from the weekly digest?</h1><form method="post" action="${esc(action)}"><button type="submit">Yes, unsubscribe me</button></form>`),
+  subscriptionConfirm: (token: string, digest: string) => shell('Confirm your subscription',
+    `<h1>Confirm your ${esc(digest)} subscription</h1><form method="post" action="/confirm"><input type="hidden" name="token" value="${esc(token)}"><button type="submit">Confirm subscription</button></form>`),
+  unsubscribeConfirm: (action: string, digest: string) => shell('Unsubscribe',
+    `<h1>Unsubscribe from the ${esc(digest)}?</h1><form method="post" action="${esc(action)}"><button type="submit">Yes, unsubscribe me</button></form>`),
 };

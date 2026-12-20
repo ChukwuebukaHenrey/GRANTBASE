@@ -414,7 +414,7 @@ const confirmations = [
       // built with DOM APIs: quotes come from third-party pages and must never be parsed as HTML
       const sel = document.createElement('select'); sel.name = 'ev_field';
       // Preserve existing detailed fields such as eligibility.citizenship.
-      for (const x of new Set(['deadline','eligibility','benefit','fee','apply_link','open_status','other',e.field])) sel.add(new Option(x, x, false, x === e.field));
+      for (const x of new Set(['deadline','eligibility','benefit','benefit.recipient_payment','fee','apply_link','open_status','other',e.field])) sel.add(new Option(x === 'benefit.recipient_payment' ? 'Payment to recipients (quote amount or terms)' : x, x, false, x === e.field));
       const url = Object.assign(document.createElement('input'), { name: 'ev_url', type: 'url', placeholder: 'https://… (official page)', value: e.url, required: true });
       const quote = Object.assign(document.createElement('textarea'), { name: 'ev_quote', maxLength: 400, rows: 2, placeholder: 'Exact sentence', value: e.quote, required: true });
       sel.setAttribute('aria-label','Evidence field');

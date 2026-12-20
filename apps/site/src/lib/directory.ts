@@ -1,6 +1,8 @@
 import { freeToApply, listingBoundary, reviewExpiry, TYPE_LABEL, type PublicDoc } from '../../../../packages/catalogue/src/index.ts';
 import { disciplineLabel, fundingText, levelLabel, normaliseText, stateLabel } from '../../../../packages/catalogue/src/display.ts';
 
+import { offersRecipientPayment } from '../../../../packages/catalogue/src/recipient-payments.ts';
+
 export const PAGE_SIZE = 24;
 
 // Only the fields shown or filtered on Discover. No evidence, organiser URLs or eligibility rules.
@@ -12,7 +14,7 @@ export function directoryRow(d: PublicDoc) {
     eligible_nationalities: d.eligible_nationalities ?? [],
     deadline_at: d.deadline_at, deadline_on: d.deadline_on, rolling: d.rolling,
     open_when_checked: d.open_when_checked, last_checked_at: d.last_checked_at,
-    benefit: d.benefit, summary: d.summary, funding_level: d.funding_level, free: freeToApply(d),
+    benefit: d.benefit, summary: d.summary, funding_level: d.funding_level, free: freeToApply(d), recipientPayment: offersRecipientPayment(d.evidence),
   };
 }
 export type DirectoryRow = ReturnType<typeof directoryRow>;
@@ -32,7 +34,7 @@ export function indexRows(rows: DirectoryRow[]) {
       doc, deadline, version: doc.version_id, name: doc.programme_name,
       expires: end ? Date.parse(end) : Infinity, search: searchable(doc),
       type: doc.type, disciplines: doc.disciplines, levels: doc.levels,
-      states: doc.eligible_states, funding: doc.funding_level, fee: doc.free !== true,
+      states: doc.eligible_states, funding: doc.funding_level, free: doc.free, recipientPayment: doc.recipientPayment,
     };
   });
 }

@@ -1,3 +1,4 @@
+import { offersRecipientPayment, type BenefitEvidence } from './recipient-payments.ts';
 // Catalogue helpers shared by the site build, admin and Worker. Pure functions; no I/O.
 // Spec: docs/02-database.md (catalogue), docs/05-screens.md (deadline display), v1 §14.4 (risk rules).
 
@@ -107,7 +108,7 @@ export interface PublicDoc {
   benefit: string | null; funding_level: string | null; fee_required: boolean; fee_note: string | null;
   levels: string[]; eligible_states: string[]; eligible_nationalities: string[]; participation_mode: string | null;
   official_url: string; apply_url: string | null; last_checked_at: string | null; status: 'published' | 'closed' | 'archived'; recurring?: string | null;
-  version_id: number; eligibility?: { rule: unknown; verified: boolean; source_conflict: boolean; version: number } | null;
+  version_id: number; evidence?: BenefitEvidence[]; eligibility?: { rule: unknown; verified: boolean; source_conflict: boolean; version: number } | null;
 }
 /** Internal WAT boundary for sorting and day badges only. Never a stated application time. */
 export function listingBoundary(d: Pick<PublicDoc, 'deadline_at' | 'deadline_on'>): string | null {
@@ -125,11 +126,11 @@ export function freeToApply(d: { fee_required?: unknown; fee_note?: unknown }): 
 }
 
 export interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
-  closing?: 'week' | 'month'; noFee?: boolean; fullyFunded?: boolean; includeClosed?: boolean; sort?: 'deadline' | 'recent' }
+  closing?: 'week' | 'month'; noFee?: boolean; feeRequired?: boolean; recipientPayment?: boolean; fullyFunded?: boolean; includeClosed?: boolean; sort?: 'deadline' | 'recent' }
 
 /** The facts a filter looks at. Shared by browse() (build time) and the Discover page script (data attributes on each card),
  *  so the client filter cannot drift from the tested rule (docs/CANONICAL_SPEC "browse page must mirror browse"). */
-export interface FilterFacts { type: string; disciplines: string[]; levels: string[]; states: string[]; deadline: string | null; fee: boolean; funding?: string | null }
+export interface FilterFacts { type: string; disciplines: string[]; levels: string[]; states: string[]; deadline: string | null; free: boolean | null; recipientPayment?: boolean; funding?: string | null }
 
 /** One listing against the filters. Empty levels/states never exclude (docs/08); "closing" needs a dated deadline. */
 export function matchesFilters(f: FilterFacts, q: BrowseQuery, nowIso: string): boolean {
@@ -137,7 +138,9 @@ export function matchesFilters(f: FilterFacts, q: BrowseQuery, nowIso: string): 
   if (q.discipline && !f.disciplines.includes(q.discipline) && !f.disciplines.includes('general')) return false;
   if (q.level && f.levels.length > 0 && !f.levels.includes(q.level) && !f.levels.includes('any')) return false;
   if (q.state && f.states.length > 0 && !f.states.includes(q.state)) return false;
-  if (q.noFee && f.fee) return false;
+  if (q.noFee && f.free !== true) return false;
+  if (q.feeRequired && f.free !== false) return false;
+  if (q.recipientPayment && !f.recipientPayment) return false;
   if (q.fullyFunded && f.funding !== 'full') return false;
   const horizon = q.closing === 'week' ? 7 : q.closing === 'month' ? 31 : Infinity;
   if (horizon !== Infinity) {
@@ -157,7 +160,7 @@ export function compareListings(sort: BrowseQuery['sort'], a: { deadline: string
 
 /** Filter + sort used by /discover. Closed items are hidden unless asked for; rolling items sort after dated ones. */
 export function browse(docs: PublicDoc[], q: BrowseQuery, nowIso: string): PublicDoc[] {
-  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: listingBoundary(d), funding: d.funding_level, fee: freeToApply(d) !== true });
+  const facts = (d: PublicDoc): FilterFacts => ({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states, deadline: listingBoundary(d), funding: d.funding_level, free: freeToApply(d), recipientPayment: offersRecipientPayment(d.evidence) });
   const key = (d: PublicDoc) => ({ deadline: listingBoundary(d), version: d.version_id, name: d.programme_name });
   return docs.filter((d) => {
     const expires = reviewExpiry(d);

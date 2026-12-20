@@ -73,8 +73,9 @@ begin
       or ((l->>'eligible')::int>0 and coalesce((l->>'last_checked_at')::timestamptz,'-infinity'::timestamptz)<now()-interval '26 hours'
         and (l->>'skipped')::int<(l->>'eligible')::int)),
     ('daily','Daily review has not refreshed','Run the daily summary and inspect the review schedule.',not daily_ok),
-    ('backup','Verified backup overdue','Check private Storage and Vault. Retry the backup and confirm the restore drill.',
-      not exists(select from app.recovery_point where verified_at is not null and created_at>now()-interval '26 hours')),
+    ('backup','Verified backup overdue','Check private Storage, Vault and the offsite copy. Retry and confirm both readbacks.',
+      not exists(select from app.recovery_point where verified_at is not null and offsite_verified_at is not null
+        and created_at>now()-interval '26 hours')),
     ('expiry','Deadline checks overdue','Check the expire-cycles job before relying on the catalogue.',
       not exists(select from cron.job j join cron.job_run_details r using(jobid) where j.jobname='expire-cycles'
          and j.active and r.status='succeeded' and r.end_time>now()-interval '35 minutes')),

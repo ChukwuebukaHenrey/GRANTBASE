@@ -13,6 +13,7 @@ import { checkDigest } from './digest-check.ts';
 import { sha256Hex } from './lib/platform/src/index.ts';
 
 import { operation, uptime } from './operations.ts';
+import { stagingAlert } from './alert.ts';
 
 Deno.serve(async (req) => {
   const url = Deno.env.get('SUPABASE_URL')!;
@@ -25,6 +26,10 @@ Deno.serve(async (req) => {
     return uptime(db);
   }
   if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  if (params.has('alert')) {
+    if (!staging || params.size !== 1 || params.get('alert') !== 'watchdog') return new Response('not found', {status:404});
+    return stagingAlert(req,db,Deno.env.get('MAIL_FROM')?.trim().toLowerCase(),Deno.env.get('BREVO_API_KEY'));
+  }
   if (params.has('operations')) {
     if (!staging || params.size !== 1) return new Response('not found', { status: 404 });
     return operation(req, db, params.get('operations'));
@@ -156,7 +161,7 @@ Deno.serve(async (req) => {
             p_remaining: remaining, p_reserve: reserve, p_limit: limit - rows.length,
           }) ?? []) as OutboxRow[];
           if (mail.length + rows.length > Math.min(limit, remaining) || mail.some(row => row.channel !== 'email' ||
-              !(row.priority === 'P0' && row.template === 'subscribe_confirm' || row.priority === 'P3' && row.template === 'weekly_digest'))) {
+              !(row.priority === 'P0' && row.template === 'subscribe_confirm' || row.priority === 'P3' && (row.template === 'weekly_digest' || row.template === 'daily_digest')))) {
             throw new Error('unexpected staging digest batch');
           }
           return rows.concat(mail);
@@ -174,7 +179,7 @@ Deno.serve(async (req) => {
     renderEmail: async (row) => {
       if (!origin) throw new Error('SITE_ORIGIN is required for email');
       const msg = await buildEmail(row, { origin, unsubscribeSecret: Deno.env.get('UNSUBSCRIBE_SECRET')!, loadCycle });
-      if (staging && row.template === 'weekly_digest') {
+      if (staging && (row.template === 'weekly_digest' || row.template === 'daily_digest')) {
         const header = msg.headers['List-Unsubscribe'];
         const token = header?.slice(('<' + origin + '/u/').length, -1);
         if (!token || !/^[A-Za-z0-9_-]{22}$/.test(token) || header !== '<' + origin + '/u/' + token + '>' ||

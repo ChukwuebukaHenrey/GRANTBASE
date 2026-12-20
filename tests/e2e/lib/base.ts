@@ -96,6 +96,7 @@ export const PAGES: Array<{ path: string; name: string }> = [
 const PORT = Number(process.env.E2E_PORT ?? 4321);
 export const EMPTY_URL = `http://127.0.0.1:${PORT + 1}`;
 export const SPONSORED_URL = `http://127.0.0.1:${PORT + 2}`;
+export const STAGING_URL = `http://127.0.0.1:${PORT + 3}`;
 
 /** Open listings ordered the way docs/05 orders them: soonest deadline first, rolling and undated last, then name. */
 export const OPEN_BY_DEADLINE = [...OPEN].sort((a, b) =>

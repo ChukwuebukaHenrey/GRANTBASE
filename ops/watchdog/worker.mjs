@@ -1,3 +1,6 @@
+import { alertEmail } from './alert-email.mjs';
+import { fetchRecovery } from './recovery.mjs';
+
 const INTERVAL_MS = 15 * 60 * 1000;
 const STALE_AFTER_MS = 35 * 60 * 1000;
 const CATALOGUE_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -5,6 +8,13 @@ const TIMEOUT_MS = 6000;
 const JSON_LIMIT = 4096;
 const STATE_KEY = 'watchdog-v1';
 const PAGES = 'https://grantbase-staging.pages.dev';
+const BREVO = 'https://api.brevo.com/v3/smtp/email';
+const ALERT_LOGO_URL = `${PAGES}/email/grantbase.png`;
+const ALERT_RECEIPT_TTL_SECONDS = 7 * 24 * 60 * 60;
+const ALERT_WINDOW_MS = 2 * 60 * 60 * 1000;
+const ALERT_ATTEMPTS_PER_WINDOW = 4;
+const ALERT_MAX_ATTEMPTS = 2;
+const ALERT_RETRY_WINDOW_MS = 25 * 60 * 1000;
 const PROBES = {
   catalogue: `${PAGES}/catalogue-meta.json`,
   discover: `${PAGES}/discover`,
@@ -128,42 +138,186 @@ function publicSnapshot(state) {
   return { ok, status: ok ? 'healthy' : 'degraded', checkedAt: state.checkedAt, checks };
 }
 
-async function alertTransition(url, alert, snapshot) {
-  try {
-    const webhook = new URL(url);
-    if (webhook.protocol !== 'https:' || webhook.username || webhook.password || webhook.hash) {
-      throw new Error('invalid webhook');
+function alertProvider(env) {
+  if (env.ALERT_WEBHOOK_URL) {
+    try {
+      const url = new URL(env.ALERT_WEBHOOK_URL);
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error();
+      return { name: 'webhook', url: url.href, token: env.ALERT_WEBHOOK_TOKEN };
+    } catch {
+      log('watchdog_alert_failed', { reason: 'invalid_webhook' });
+      return null;
     }
-  } catch {
-    log('watchdog_alert_failed', { reason: 'invalid_webhook' });
-    return false;
   }
-
-  const outcome = await withResponse(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': alert.id },
-    body: JSON.stringify({ source: 'grantbase-staging-watchdog', ...snapshot, event: alert.event, id: alert.id }),
-  }, (response) => ({ ok: response.ok, reason: 'http_error', httpStatus: response.status }));
-  if (!outcome.ok) log('watchdog_alert_failed', { reason: outcome.reason, httpStatus: outcome.httpStatus });
-  return outcome.ok;
+  if (!env.ALERT_BREVO_API_KEY) return null;
+  const sender = env.ALERT_FROM_EMAIL ?? '';
+  const recipient = env.ALERT_TO_EMAIL ?? '';
+  if (!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(sender)
+    || !/^[a-z0-9.+]+@gmail\.com$/i.test(recipient)) {
+    log('watchdog_alert_failed', { reason: 'invalid_mail_binding' });
+    return null;
+  }
+  return {
+    name: 'brevo',
+    url: BREVO,
+    apiKey: env.ALERT_BREVO_API_KEY,
+    sender: { email: sender, name: env.ALERT_FROM_NAME || 'GrantBase Watchdog' },
+    recipient,
+    brandLogo: env.ALERT_BRAND_LOGO_URL ?? ALERT_LOGO_URL,
+  };
 }
 
-function transitionFor(previous, snapshot, previousRun) {
+async function deliveryUuid(id) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)));
+  const hex = [...bytes.subarray(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  const variant = ((bytes[8] & 0x3f) | 0x80).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20)}`;
+}
+
+async function signWebhook(token, body) {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`${timestamp}.${body}`));
+  return {
+    'X-Watchdog-Timestamp': timestamp,
+    'X-Watchdog-Signature': [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+  };
+}
+
+async function alertTransition(provider, alert) {
+  const deliveryId = await deliveryUuid(alert.id);
+  const headers = { 'Content-Type': 'application/json' };
+  let body;
+  if (provider.name === 'brevo') {
+    headers['api-key'] = provider.apiKey;
+    body = JSON.stringify({
+      sender: provider.sender,
+      to: [{ email: provider.recipient }],
+      ...alertEmail(alert.event, alert.snapshot, provider.brandLogo, alert.incident),
+      headers: { idempotencyKey: deliveryId },
+      tags: ['grantbase-staging-watchdog'],
+    });
+  } else {
+    body = JSON.stringify({
+      source: 'grantbase-staging-watchdog',
+      ...alert.snapshot,
+      event: alert.event,
+      id: alert.id,
+      incident: alert.incident ?? undefined,
+    });
+    headers['Idempotency-Key'] = alert.id;
+    if (provider.token) {
+      headers['X-Watchdog-Delivery-Id'] = deliveryId;
+      Object.assign(headers, await signWebhook(provider.token, body));
+    }
+  }
+
+  const outcome = await withResponse(provider.url, {
+    method: 'POST', headers, body,
+  }, async (response) => {
+    if (response.ok) return { ok: true };
+    if (provider.name === 'brevo' && response.status === 400) {
+      const { value } = await readJson(response);
+      if (value?.code === 'duplicate_parameter') return { ok: true };
+    }
+    return { ok: false, reason: 'http_error', httpStatus: response.status };
+  });
+  if (!outcome.ok) {
+    log('watchdog_alert_failed', {
+      provider: provider.name, alertEvent: alert.event, reason: outcome.reason, httpStatus: outcome.httpStatus,
+    });
+  }
+  return outcome;
+}
+
+function retryable(outcome) {
+  return outcome.reason === 'timeout' || outcome.reason === 'network_error'
+    || outcome.httpStatus === 408 || outcome.httpStatus === 429 || outcome.httpStatus >= 500;
+}
+
+function transitionFor(previous, snapshot, previousRun, scheduledAt, incident) {
   if (previous?.status === snapshot.status || (!previous && snapshot.ok)) return null;
   return {
     id: `grantbase-staging-watchdog-${previousRun}-${snapshot.status}`,
     event: snapshot.ok ? 'recovered' : 'degraded',
+    firstAt: scheduledAt,
+    attempts: 0,
+    snapshot,
+    incident: snapshot.ok ? incident : null,
   };
 }
 
-function readPendingAlert(state, snapshot) {
+function degradedSnapshot(snapshot) {
+  const publicState = publicSnapshot(snapshot);
+  return publicState?.status === 'degraded' ? publicState : null;
+}
+
+function readPendingAlert(state, snapshot, scheduledAt) {
   const alert = state?.pendingAlert;
   const expected = snapshot.ok ? 'recovered' : 'degraded';
   const idFormat = /^grantbase-staging-watchdog-\d{1,16}-(healthy|degraded)$/;
-  if (alert?.event === expected && idFormat.test(alert.id) && alert.id.endsWith(`-${snapshot.status}`)) {
-    return { id: alert.id, event: alert.event };
+  if (alert?.event !== expected || typeof alert.id !== 'string' || !idFormat.test(alert.id)
+    || !alert.id.endsWith(`-${snapshot.status}`)) return null;
+  const original = publicSnapshot(alert.snapshot);
+  return {
+    id: alert.id,
+    event: alert.event,
+    firstAt: Number.isSafeInteger(alert.firstAt) && alert.firstAt <= scheduledAt
+      ? alert.firstAt : previousRunTime(state) || scheduledAt,
+    attempts: isCount(alert.attempts) ? alert.attempts : 0,
+    snapshot: original?.status === snapshot.status ? original : snapshot,
+    incident: snapshot.ok ? degradedSnapshot(alert.incident) : null,
+  };
+}
+
+async function recordReceipt(env, key, value) {
+  try {
+    await env.STATE.put(key, value, { expirationTtl: ALERT_RECEIPT_TTL_SECONDS });
+  } catch {
+    log('watchdog_alert_state_write_failed');
   }
-  return null;
+}
+
+async function deliverAlert(env, provider, alert, scheduledAt, attempts) {
+  const receiptKey = `watchdog-alert-receipt:${alert.id}`;
+  const receipt = await env.STATE.get(receiptKey);
+  if (receipt) return { pending: null, delivered: receipt === 'accepted' };
+  if (attempts.length >= ALERT_ATTEMPTS_PER_WINDOW || scheduledAt - alert.firstAt > ALERT_RETRY_WINDOW_MS) {
+    log('watchdog_alert_suppressed', { alertEvent: alert.event });
+    return { pending: null, delivered: false };
+  }
+
+  attempts.push(scheduledAt);
+  const outcome = await alertTransition(provider, alert);
+  if (outcome.ok) {
+    await recordReceipt(env, receiptKey, 'accepted');
+    log('watchdog_alert_accepted', { provider: provider.name, alertEvent: alert.event });
+    return { pending: null, delivered: true };
+  }
+  if (retryable(outcome) && alert.attempts + 1 < ALERT_MAX_ATTEMPTS) {
+    return { pending: { ...alert, attempts: alert.attempts + 1 }, delivered: false };
+  }
+  await recordReceipt(env, receiptKey, 'failed');
+  return { pending: null, delivered: false };
+}
+
+async function runDeliveryTest(env, provider, snapshot) {
+  if (!provider || !env.ALERT_TEST_ID) return;
+  if (!/^[a-z0-9][a-z0-9-]{7,63}$/i.test(env.ALERT_TEST_ID)) {
+    log('watchdog_alert_failed', { alertEvent: 'test', reason: 'invalid_test_id' });
+    return;
+  }
+  const id = `grantbase-staging-watchdog-test-${env.ALERT_TEST_ID}`;
+  const claimKey = `watchdog-alert-test:${id}`;
+  if (await env.STATE.get(claimKey)) return;
+  // Claim before the external side effect. A test never retries automatically.
+  await env.STATE.put(claimKey, 'attempted');
+  if ((await alertTransition(provider, { id, event: 'test', snapshot })).ok) {
+    log('watchdog_alert_accepted', { provider: provider.name, alertEvent: 'test' });
+  }
 }
 
 function previousRunTime(state) {
@@ -207,21 +361,45 @@ async function scheduled(controller, env) {
   if (stateReadFailed) throw new Error('Watchdog snapshot could not read prior state');
 
   const previous = publicSnapshot(previousState);
-  const transition = transitionFor(previous, snapshot, previousRun);
-  let pendingAlert = transition ?? readPendingAlert(previousState, snapshot);
+  const provider = alertProvider(env);
+  let undeliveredIncident = degradedSnapshot(previousState?.undeliveredIncident);
+  const transition = transitionFor(previous, snapshot, previousRun, scheduledAt, undeliveredIncident);
+  const alertAttempts = Array.isArray(previousState?.alertAttempts)
+    ? previousState.alertAttempts.filter((time) => isCount(time) && time > scheduledAt - ALERT_WINDOW_MS && time <= scheduledAt)
+      .slice(-ALERT_ATTEMPTS_PER_WINDOW)
+    : [];
+  let pendingAlert = transition ?? readPendingAlert(previousState, snapshot, scheduledAt);
   if (pendingAlert) {
-    if (!env.ALERT_WEBHOOK_URL) {
+    if (transition) {
       log('watchdog_transition', { id: pendingAlert.id, alertEvent: pendingAlert.event, checkedAt: snapshot.checkedAt });
+    }
+    if (!provider) {
       pendingAlert = null;
-    } else if (await alertTransition(env.ALERT_WEBHOOK_URL, pendingAlert, snapshot)) {
-      pendingAlert = null;
+    } else {
+      const alert = pendingAlert;
+      if (alert.event === 'degraded') undeliveredIncident = alert.snapshot;
+      try {
+        const result = await deliverAlert(env, provider, alert, scheduledAt, alertAttempts);
+        if (result.delivered && alert.event === 'degraded') undeliveredIncident = null;
+        pendingAlert = result.pending;
+      } catch {
+        log('watchdog_alert_state_unavailable');
+      }
     }
   }
+  if (snapshot.ok) undeliveredIncident = null;
   try {
-    await env.STATE.put(STATE_KEY, JSON.stringify({ ...snapshot, scheduledAt, pendingAlert }));
+    await env.STATE.put(STATE_KEY, JSON.stringify({
+      ...snapshot, scheduledAt, pendingAlert, undeliveredIncident, alertAttempts,
+    }));
   } catch {
     log('watchdog_state_write_failed');
     throw new Error('Watchdog snapshot persistence failed');
+  }
+  try {
+    await runDeliveryTest(env, provider, snapshot);
+  } catch {
+    log('watchdog_alert_state_unavailable', { alertEvent: 'test' });
   }
 }
 
@@ -233,7 +411,9 @@ function jsonResponse(request, payload, status, extraHeaders = {}) {
 }
 
 async function fetchHealth(request, env) {
-  if (new URL(request.url).pathname !== '/health') {
+  const { pathname } = new URL(request.url);
+  if (pathname === '/recovery') return fetchRecovery(request, env);
+  if (pathname !== '/health') {
     return jsonResponse(request, { error: 'not_found' }, 404);
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {

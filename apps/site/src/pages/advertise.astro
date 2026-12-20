@@ -3,11 +3,13 @@
 import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
+import Arrow from '../components/Arrow.astro';
 ---
 <Base title="Partner with Grantbase" current="advertise">
   <div class="service-head">
     <h1>Reach students who are actively looking <Stamp kind="sound" /></h1>
     <p class="lead">Introduce your programme to Nigerian students. Paid placements help keep Grantbase free for students.</p>
+    <a class="btn secondary has-icon enquiry-cta" href="#enquiry">Ask about sponsorship <Arrow /></a>
   </div>
   <section class="offers">
     <h2>What you can buy</h2>
@@ -23,7 +25,7 @@ import Form from '../components/TurnstileForm.astro';
       </li>)}
     </ul>
   </section>
-  <div class="service-split" id="enquiry">
+  <div class="service-split">
     <section class="principles">
       <h2>What you can't buy</h2>
       <ul>
@@ -33,25 +35,35 @@ import Form from '../components/TurnstileForm.astro';
       </ul>
       <p class="measure">We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them. <a href="/about/advertising-policy">Advertising policy</a>.</p>
     </section>
-  <section class="form-paper" aria-labelledby="enq-h">
-    <h2 id="enq-h">Ask about pricing</h2>
+  <section class="form-paper" aria-labelledby="enquiry">
+    <h2 id="enquiry" tabindex="-1">Ask about pricing</h2>
+    <p class="enquiry-intro">Choose a placement and tell us about your programme. We’ll reply by email with pricing and availability.</p>
     <Form id="enq" endpoint="/api/enquiry" action="enquiry" submitLabel="Send enquiry" success="Thanks. Your reference is {ref}. We reply within 2 working days.">
-      <label class="field"><span>Organisation</span><input name="org_name" required maxlength="160" /></label>
+      <label class="field"><span>Interested in</span><select name="product" required>
+        <option value="" selected disabled>Choose a placement</option>
+        <option value="featured_event">Featured event</option>
+        <option value="sponsored_listing">Sponsored listing</option>
+        <option value="newsletter_slot">Digest slot</option>
+        <option value="board">Partner board</option>
+        <option value="other">Something else</option>
+      </select></label>
+      <label class="field"><span>Organisation</span><input name="org_name" required maxlength="160" autocomplete="organization" /></label>
       <label class="field"><span>Your name</span><input name="contact_name" required maxlength="120" autocomplete="name" /></label>
       <label class="field"><span>Work email</span><input name="contact_email" type="email" required autocomplete="email" /></label>
-      <label class="field"><span>Interested in</span><select name="product"><option value="featured_event">Featured event</option><option value="sponsored_listing">Sponsored listing</option><option value="newsletter_slot">Digest slot</option><option value="board">Partner board</option><option value="other">Something else</option></select></label>
-      <label class="field"><span>Message</span><textarea name="message" maxlength="2000" rows="4"></textarea></label>
+      <label class="field"><span>Message (optional)</span><textarea name="message" maxlength="2000" rows="4" aria-describedby="message-details"></textarea></label>
+      <p id="message-details" class="message-details">Include the official programme link and the dates you’re considering, if available.</p>
     </Form>
   </section>
   </div>
   <script>
     const product = document.querySelector<HTMLSelectElement>('#enq select[name=product]')!;
     for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-product]')) {
-      link.addEventListener('click', () => {
+      link.addEventListener('click', (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         if (product.disabled || product.form?.dataset.trial === 'true') return;
         product.value = link.dataset.product!;
         product.dispatchEvent(new Event('input', { bubbles: true }));
-        document.querySelector<HTMLInputElement>('#enq input[name=org_name]')?.focus({preventScroll:true});
+        document.querySelector<HTMLHeadingElement>('#enquiry')?.focus({preventScroll:true});
       });
     }
   </script>
@@ -73,6 +85,9 @@ import Form from '../components/TurnstileForm.astro';
   .principles ul {padding:0;list-style:none}
   .principles li {border-bottom:1px solid #d2d8cc;padding:16px 0}
   .measure {color:#3f584f;margin:24px 0 0}
+  .enquiry-cta {margin-top:18px}
+  .enquiry-intro {margin:0 0 22px}
+  .message-details {margin:-12px 0 0;font-size:.92rem}
   #enquiry {scroll-margin-top:90px}
   @media(hover:hover) and (prefers-reduced-motion:no-preference){.offers li:hover {transform:translateY(-6px)}.offers li:hover span {transform:rotate(-45deg)}}
   @media(max-width:800px){.offers {max-width:570px}.offers ul {grid-template-columns:1fr}.offers :global(.stamp){width:105px;margin:0 0 12px}.principles {padding:8px 0 16px}}

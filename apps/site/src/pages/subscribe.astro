@@ -1,39 +1,73 @@
 ---
 import { availability } from '../lib/availability';
-const {digestPaused} = availability(Astro.site);
 import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
+const {digestPaused} = availability(Astro.site);
+const cadenceChoice = Astro.site?.hostname === 'grantbase-staging.pages.dev' && !digestPaused;
 ---
-<Base title="Weekly digest" current="subscribe">
+<Base title={cadenceChoice ? 'Opportunity digest' : 'Weekly digest'} current="subscribe">
   <div class="service-split digest-signup">
   <section class="form-paper">
-    <h1 class="service-title">Get the weekly digest</h1>
-    {digestPaused ? <p class="service-lead">Subscriptions are paused on staging. <a href="/discover">Browse the latest opportunities</a>.</p> : <p class="service-lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>}
+    <h1 class="service-title">{cadenceChoice ? 'Get the opportunity digest' : 'Get the weekly digest'}</h1>
+    {digestPaused ? <p class="service-lead">Subscriptions are paused on staging. <a href="/discover">Browse the latest opportunities</a>.</p> : cadenceChoice ? (
+      <p class="service-lead">Get verified scholarships, internships, fellowships and competitions by email. No account needed.</p>
+    ) : <p class="service-lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>}
 
     <Form id="sub" endpoint="/api/subscribe" action="subscribe" submitLabel="Subscribe" success="Open the link in your email, then choose Confirm subscription. If it isn't there in 5 minutes, check Spam or Promotions.">
       <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
-      <label class="check"><input name="consent" type="checkbox" required /> <span>I am 18 or older. Send me the Grantbase weekly digest. I can unsubscribe at any time.</span></label>
-      <p class="muted">We use your email only to send the digest. We never sell or share it. <a href="/privacy">Privacy notice</a>.</p>
+      {cadenceChoice && <>
+        <label class="field cadence-field"><span>How often should we email you?</span>
+          <select name="cadence" aria-describedby="digest-frequency-details" required>
+            <option value="" selected disabled>Choose a frequency</option>
+            <option value="weekly">Weekly</option>
+            <option value="daily">Daily</option>
+          </select>
+        </label>
+        <p id="digest-frequency-details" class="muted">Weekly emails arrive on Thursday mornings and include opportunities closing in the next seven days. The daily digest sends up to one email per day when there are new verified opportunities.</p>
+      </>}
+      <label class="check"><input name="consent" type="checkbox" required /> <span>I am 18 or older. Send me <span data-consent-frequency>{cadenceChoice ? 'the Grantbase digest at the frequency I selected' : 'the Grantbase weekly digest'}</span>. I can unsubscribe at any time.</span></label>
+      <p class="muted">We use your email only to send the digest. We never sell or share it. <a href={cadenceChoice ? '/privacy#digest-frequency' : '/privacy'}>Privacy notice</a>.</p>
     </Form>
+    {cadenceChoice && <p class="muted switch-frequency">To change your frequency, unsubscribe using the link in a digest email, then sign up again here and confirm your subscription.</p>}
   </section>
   <aside class="poster" aria-label="A look inside the newsletter">
     <Stamp kind="letter" />
     <div class="letter">
-      <div class="from"><strong>Grantbase</strong><span>Thursday</span></div>
+      <div class="from"><strong>Grantbase</strong><span>{cadenceChoice ? 'Digest' : 'Thursday'}</span></div>
       <h2>Inside your digest</h2>
       <p><span>01</span> New opportunities</p>
-      <p><span>02</span> Closing in seven days</p>
+      <p><span>02</span> {cadenceChoice ? 'Upcoming deadlines' : 'Closing in seven days'}</p>
       <p><span>03</span> Official application links</p>
     </div>
   </aside>
   </div>
 </Base>
+<script>
+  const form = document.querySelector<HTMLFormElement>('#sub');
+  const cadence = form?.querySelector<HTMLSelectElement>('select[name=cadence]');
+  const consent = form?.querySelector<HTMLInputElement>('input[name=consent]');
+  const frequency = form?.querySelector<HTMLElement>('[data-consent-frequency]');
+  if (form && cadence && consent && frequency) {
+    const initialCopy = frequency.textContent;
+    const updateConsent = () => {
+      frequency.textContent = cadence.value ? `the Grantbase ${cadence.value} digest` : initialCopy;
+    };
+    cadence.addEventListener('change', () => {
+      consent.checked = false;
+      updateConsent();
+    });
+    form.addEventListener('reset', () => queueMicrotask(updateConsent));
+    updateConsent();
+  }
+</script>
 <style>
   .digest-signup {--tint:var(--sky)}
   .service-title {font-size:clamp(2.5rem,4.5vw,4rem);margin:0}
   .service-lead {margin:18px 0 26px}
   .muted {font-size:.93rem;margin:6px 0 8px}
+  .form-paper .cadence-field {margin-bottom:0}
+  .switch-frequency {margin-top:16px}
   .poster {align-items:center;overflow:hidden}
   .poster :global(.stamp) {width:min(80%,280px);margin-bottom:0;position:relative;z-index:1}
   .letter {width:min(100%,360px);background:white;transform:rotate(-4deg);padding:clamp(16px,2.6vw,32px);border-radius:16px;box-shadow:6px 8px 0 #142c25;text-align:left;transition:transform .42s var(--ease-out)}

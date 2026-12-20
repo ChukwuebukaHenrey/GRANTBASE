@@ -5,6 +5,7 @@ const enquiry = async (page: import('@playwright/test').Page) => {
   await page.getByLabel('Work email').fill('partner@example.org');
   await page.getByLabel('Your name').fill('Test Person');
   await page.locator('[name=org_name]').fill('on');
+  await page.getByLabel('Interested in').selectOption('sponsored_listing');
 };
 
 test('enquiry needs a valid receipt and preserves answers on malformed replies', async ({page})=>{

@@ -29,15 +29,22 @@ export async function checkDigest(req: Request, deps: {
       payload: { token: randomToken() } }, depsMail);
     const digest = await buildEmail({ ...common, priority: 'P3', template: 'weekly_digest',
       payload: { new: [cycle], closing: [], week: 'Staging check' } }, depsMail);
+    const daily = await buildEmail({ ...common, priority: 'P3', template: 'daily_digest',
+      payload: { new: [cycle], closing: [], day: new Date().toISOString().slice(0,10) } }, depsMail);
+    const dailyOptIn = await buildEmail({ ...common, priority: 'P0', template: 'subscribe_confirm',
+      payload: { frequency: 'daily', token: randomToken() } }, depsMail);
+    if (marketingCompliant(daily.html,daily.headers).length || !daily.text.includes(ctx.go_url) ||
+        !dailyOptIn.text.includes('/confirm?token=') || !dailyOptIn.text.toLowerCase().includes('daily'))
+      throw new Error('invalid daily links');
     if (marketingCompliant(digest.html, digest.headers).length || !digest.text.includes(ctx.go_url) ||
         !confirmation.text.includes(STAGING_ORIGIN + '/confirm?token=')) throw new Error('invalid sandbox links');
     const send = brevoSender(key, { email: sender, name: 'Grantbase' });
-    for (const msg of [confirmation, digest]) {
+    for (const msg of [confirmation, digest, dailyOptIn, daily]) {
       msg.headers['X-Sib-Sandbox'] = 'drop';
       const result = await send(recipient, msg);
       if (!result.ok) return Response.json({ check: 'sandbox', accepted: false, error: result.error }, { status: 502 });
     }
-    return Response.json({ check: 'sandbox', accepted: true, messages: 2 });
+    return Response.json({ check: 'sandbox', accepted: true, messages: 4 });
   } catch {
     return Response.json({ check: 'unconfirmed' }, { status: 503 });
   }

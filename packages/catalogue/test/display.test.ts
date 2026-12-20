@@ -82,7 +82,7 @@ test('client filter predicate is the same rule browse() uses; options come from 
   const qs = [{}, { closing: 'week' as const }, { level: '200L' }, { discipline: 'engineering', noFee: true }, { type: 'grant' }];
   for (const q of qs) {
     const viaPredicate = docs.filter((d) => matchesFilters({ type: d.type, disciplines: d.disciplines, levels: d.levels, states: d.eligible_states,
-      deadline: d.deadline_at, fee: d.fee_required }, q, now)).map((d) => d.cycle_id).sort();
+      deadline: d.deadline_at, free: !d.fee_required }, q, now)).map((d) => d.cycle_id).sort();
     assert.deepEqual(browse(docs, q, now).map((d) => d.cycle_id).sort(), viaPredicate);
   }
   assert.deepEqual(filterOptions(docs).levels, ['300L']);
@@ -116,4 +116,25 @@ test('funding filter is independent of the application fee and survives a shared
   assert.deepEqual(browse(items, { fullyFunded: true, noFee: true }, '2026-12-19T00:00:00Z'), []);
   assert.equal(matchesQuery('MEXT scholarship', 'scholarships'), true);
   assert.equal(matchesQuery('MEXT scholarship', 'law scholarships'), false);
+});
+
+test('recipient payments and confirmed application charges are independent of funding and cost caveats', () => {
+  const now = '2026-12-20T00:00:00Z';
+  const evidence = [{field:'benefit.recipient_payment', quote:'Recipients receive a stipend.', url:'https://example.org/terms'}];
+  const paid = doc({evidence, fee_required:true, fee_note:'Organiser charges a fee.'});
+  const free = doc({evidence});
+  const credit = doc({benefit:'US$100 in cloud credits', funding_level:'full', fee_note:'Cost unconfirmed.'});
+  const unknown = doc({benefit:'Cash award details to be announced.', fee_note:'Check the website.'});
+  const rows = [paid, free, credit, unknown];
+  assert.deepEqual(browse(rows, {recipientPayment:true}, now), [paid, free]);
+  assert.deepEqual(browse(rows, {recipientPayment:true, feeRequired:true}, now), [paid]);
+  assert.deepEqual(browse(rows, {noFee:true}, now), [free]);
+  const qualified = {field:'benefit', url:'https://www.rockefeller.edu/surf/',
+    quote:'SURF students receive a stipend of $6,500.00. Free housing will be provided for students who cannot commute.'};
+  const legacy = doc({evidence:[qualified]});
+  const revised = doc({evidence:[{...qualified, quote:'Free housing will be provided.'}]});
+  assert.deepEqual(browse([legacy, revised], {recipientPayment:true}, now), [legacy]);
+  const shared = parseDiscover(new URLSearchParams('fee=1&nofee=1&paid=1&placements=1'));
+  assert.equal(discoverQuery(shared), '?fee=1&paid=1&placements=1');
+  assert.equal(appliedFilterCount(shared), 3);
 });

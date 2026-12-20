@@ -104,12 +104,26 @@ test('W-06 subscribe never reveals whether an address exists or is suppressed', 
   const noConsent = await handle(post('/api/subscribe', { email: 'a@b.co', consent: false, turnstile: 'x' }), env, { db: fakeDb({}), fetcher: turnstileOk });
   assert.equal(noConsent.status, 422);
 });
-test('W-06a a subscription request requires a configured consent version before verifying the form', async () => {
+test('production only accepts weekly digest signups', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ subscribe_request: { status: 'pending_confirmation' } }, calls);
+  const signup = { email: 'a@b.co', consent: true, turnstile: 'x' };
+  for (const cadence of [undefined, 'weekly']) {
+    assert.equal((await handle(post('/api/subscribe', { ...signup, cadence }), env, { db, fetcher: turnstileOk })).status, 202);
+  }
+  assert.equal((await handle(post('/api/subscribe', { ...signup, cadence: 'daily' }), env, { db, fetcher: turnstileOk })).status, 422);
+  assert.deepEqual(calls.map(([fn, args]) => [fn, args.p_text_version]), [
+    ['subscribe_request', env.CONSENT_TEXT_VERSION], ['subscribe_request', env.CONSENT_TEXT_VERSION],
+  ]);
+});
+test('W-06a a subscription request requires a valid weekly consent version before verifying the form', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const fetcher: typeof fetch = async () => assert.fail('Turnstile was called');
-  const r = await handle(post('/api/subscribe', { email: 'a@b.co', consent: true, turnstile: 'x' }),
-    { ...env, CONSENT_TEXT_VERSION: ' ' }, { db: fakeDb({}, calls), fetcher });
-  assert.equal(r.status, 503);
+  for (const version of [' ', 'digest-daily-v1']) {
+    const r = await handle(post('/api/subscribe', { email: 'a@b.co', consent: true, turnstile: 'x' }),
+      { ...env, CONSENT_TEXT_VERSION: version }, { db: fakeDb({}, calls), fetcher });
+    assert.equal(r.status, 503);
+  }
   assert.deepEqual(calls, []);
 });
 test('W-06b IPv6 subscriber requests share a /64 quota and preserve the delivery address', async () => {

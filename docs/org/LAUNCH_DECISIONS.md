@@ -1,6 +1,6 @@
 # Grantbase owner decisions
 
-**Staging review, 20 December 2026.** Users can submit opportunities, sync calendars, report listings, send enquiries and opt in to deadline reminders. Weekly digests and other queued email types remain paused. Keep production separate.
+**Staging review, 20 December 2026.** Users can submit opportunities, sync calendars, report listings, send enquiries and opt in to deadline reminders. Daily and weekly digests require explicit confirmation. Other queued email types remain paused. Keep production separate.
 
 ## What can be approved now
 
@@ -15,7 +15,7 @@ The [staging runbook](../14-staging-handoff.md#enable-only-deadline-reminders) c
 | `UNSUBSCRIBE_SECRET` | [Supabase Edge Function secrets](https://supabase.com/dashboard/project/gucafmihsysrqftdeico/functions/secrets) and [Cloudflare staging Worker settings](https://dash.cloudflare.com/?to=/:account/workers/services/view/grantbase-edge-staging/production/settings) under Variables and Secrets |
 | `EMAIL_WEBHOOK_SECRET` | The same staging Worker and the authenticated header in [Brevo transactional webhooks](https://app.brevo.com/app-store/webhooks) for `https://grantbase-staging.pages.dev/webhooks/email` |
 
-The staging Worker is named **grantbase-edge-staging**. The one-time sender check reached the connected inbox. The scheduled queue was empty at activation. Before enabling other email types, verify digest confirmation and one-click unsubscribe, then review pending recipients again.
+The staging Worker is named **grantbase-edge-staging**. The one-time sender check reached the connected inbox. The scheduled queue was empty at activation. Daily delivery runs at 07:00 Lagos time on days with qualifying new listings. Thursday delivery stays weekly. The failure monitor runs at 15-minute intervals. Delivery uses the staging dispatcher, so a Supabase outage may delay the email until recovery.
 
 ## Editorial queue
 
@@ -24,7 +24,11 @@ Start at [Daily approvals](https://grantbase-staging.pages.dev/admin?queue=daily
 - Verify the stated OIST internship fee, the conditions for Awesome Foundation and Digital Literacy for All, and current availability and applicant eligibility for HerTechTrail and Microsoft for Startups. Keep drafts unpublished until the official evidence supports them.
 - NextGen STEM has conflicting event dates. Confirm the current edition, registration and Nigerian eligibility before creating a listing. Devpost only permits [manual entries under specific conditions](../research/ACQUISITION.md#devpost-manual-entries).
 - Nine live registrations need weekly rechecks. Daily approvals flags them 48 hours before expiry. Save current official evidence for each before republishing. The first checks are due for Femi Bewaji and 3MTT on 26 December.
-- Check the [service status](https://grantbase-staging-watchdog.chukwuebukahlove.workers.dev/health) and follow the [operations guide](../staging-operations.md) if it is degraded. Choose an approved alert destination and an independent backup location before relying on external notifications and project-loss recovery.
+- Check the [service status](https://grantbase-staging-watchdog.chukwuebukahlove.workers.dev/health) and follow the [operations guide](../staging-operations.md) if it is degraded. Staging sends signed failure and recovery alerts to the verified owner inbox. Encrypted application copies also live in a separate Cloudflare KV namespace. Keep the snapshot recovery key in an independent password manager.
+
+## Paid opportunities and sponsorship
+
+[Payments to applicants](https://grantbase-staging.pages.dev/discover?paid=1), [application fees](https://grantbase-staging.pages.dev/discover?fee=1) and [sponsored placements](https://grantbase-staging.pages.dev/discover?placements=1) are separate filters. Use an official payment quote to record a stipend, grant or prize. A free account or fee waiver cannot qualify by itself. Paid placements require a separate approved campaign. [Sponsorship enquiries](https://grantbase-staging.pages.dev/advertise) do not collect payments or guarantee publication.
 
 ## Before a public launch
 

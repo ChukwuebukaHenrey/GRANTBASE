@@ -6,4 +6,5 @@ cd "$(dirname "$0")/.."
 dest=supabase/functions/dispatcher/lib
 rm -rf "$dest"; mkdir -p "$dest"
 for p in distribution catalogue platform; do mkdir -p "$dest/$p"; cp -r "packages/$p/src" "$dest/$p/src"; done
+cp ops/watchdog/alert-email.mjs "$dest/alert-email.mjs"
 echo "bundled into $dest — now run: supabase functions deploy dispatcher --no-verify-jwt"

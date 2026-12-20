@@ -1,9 +1,10 @@
 // Builds apps/site against the TEST fixture into tests/e2e/.site-dist* (isolated), then restores
 // apps/site/src/data/catalogue.json exactly as it was. If there was no catalogue.json it is left as `[]` (never the
-// fixture), so the fixture never stays in apps/site/src/data. Three variants are built, each into its own folder:
+// fixture), so the fixture never stays in apps/site/src/data. Four variants are built, each into its own folder:
 //   default   fixture rows, no placements                  -> .site-dist
 //   empty     empty catalogue `[]` (honest empty states)    -> .site-dist-empty
 //   sponsored fixture rows + two active paid placements (home_featured, browse_inline) -> .site-dist-sponsored
+//   staging   empty catalogue with staging digest signups enabled -> .site-dist/staging
 // Usage: node tests/e2e/scripts/build-site.mjs
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -29,12 +30,12 @@ function restore() {
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { restore(); process.exit(130); });
 
-function build(name, outDir, rows, placements, builtAt) {
+function build(name, outDir, rows, placements, builtAt, overrides = {}) {
   writeFileSync(target, JSON.stringify(rows));
   if (placements) writeFileSync(placeTarget, JSON.stringify(placements)); else rmSync(placeTarget, { force: true });
   const out = path.join(root, outDir);
   rmSync(out, { recursive: true, force: true });
-  const run = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: site, env, stdio: 'inherit' }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.status})`); };
+  const run = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: site, env: { ...env, ...overrides }, stdio: 'inherit' }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.status})`); };
   run('npx', ['astro', 'build', '--outDir', out]);
   run('npx', ['pagefind', '--site', out]);
   writeFileSync(path.join(out, 'e2e-build-info.json'), JSON.stringify({ builtAt: builtAt.toISOString(), variant: name }));
@@ -65,6 +66,9 @@ try {
       programme_slug: 'fixture-page-' + i, programme_name: 'Fixture training page ' + i },
   }));
   build('sponsored', 'tests/e2e/.site-dist-sponsored', [...rows, ...extra], placements, builtAt);
+  build('staging', 'tests/e2e/.site-dist/staging', [], null, builtAt, {
+    SITE_ORIGIN: 'https://grantbase-staging.pages.dev', PUBLIC_STAGING_FORMS_ENABLED: 'true', PUBLIC_STAGING_DIGEST_ENABLED: 'true',
+  });
 } finally {
   restore();
   if (existsSync(backup)) rmSync(backup, { force: true });

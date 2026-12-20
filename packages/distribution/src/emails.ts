@@ -1,14 +1,15 @@
 // Turns an outbox row into a ready-to-send email. Pure except for the injected loaders, so it is tested in Node
 // and reused unchanged by the Deno dispatcher. Spec: docs/07-notifications.md.
 import { emailSiteOrigin, EMAIL_TOKEN, escapeHtml, render } from './index.ts';
-import { TEMPLATES, EMAIL_TOKENS } from './templates.ts';
-import { formatDeadline, daysLeft } from '../../catalogue/src/index.ts';
-import { isOpen } from '../../catalogue/src/display.ts';
+import { TEMPLATES, digestItem, digestSection, feeHtml, link, metricsHtml, sponsorHtml } from './templates.ts';
+import { formatDeadline, daysLeft, freeToApply } from '../../catalogue/src/index.ts';
+import { isOpen, shortDate } from '../../catalogue/src/display.ts';
 import { safeTarget, unsubscribeToken } from '../../platform/src/index.ts';
 import type { OutboxRow, Rendered } from './dispatch.ts';
 
 export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_on?: string | null; deadline_tz?: string;
-  open_when_checked?: boolean; last_checked_at?: string | null; rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string }
+  open_when_checked?: boolean; last_checked_at?: string | null; rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string | null;
+  fee_required?: boolean | null; fee_note?: string | null }
 export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
 
 /** Reminder headline from the REAL time left at send time (Lagos calendar days), never from the planned offset:
@@ -33,22 +34,47 @@ function httpsHref(value: unknown): string | undefined {
   } catch { /* A malformed URL is unavailable. */ }
 }
 
-type DigestItem = { cycle: CycleCtx; href: string };
-
-function itemHtml({ cycle: c, href }: DigestItem): string {
-  return `<p style="margin:0 0 12px"><a href="${escapeHtml(href)}" style="color:${EMAIL_TOKENS.brand};font-weight:600">${escapeHtml(c.programme_name)}</a><br>` +
-    `<span style="font-size:14px;color:${EMAIL_TOKENS.muted}">${escapeHtml(c.label)} · ${escapeHtml(deadlineText(c))}</span></p>`;
+function feeText(c: CycleCtx): string {
+  if (c.fee_required) return 'Application fee required' + (c.fee_note ? ' · ' + c.fee_note : '');
+  if (c.fee_note) return 'Fee information · ' + c.fee_note;
+  return freeToApply(c) === true ? 'Free to apply' : '';
 }
-const itemText = ({ cycle: c, href }: DigestItem) => `- ${c.programme_name} (${c.label}) · ${deadlineText(c)}\n  ${href}`;
+
+function item(c: CycleCtx) {
+  const page = httpsHref(c.page_url);
+  const official = httpsHref(c.go_url);
+  if (!page && !official) return;
+  const label = [c.organisation_name, c.label].filter(Boolean).join(' · ');
+  const deadline = (c.deadline_at || c.deadline_on ? 'Deadline · ' : '') + deadlineText(c);
+  const fee = feeText(c);
+  return {
+    title: c.programme_name,
+    html: digestItem({ title: c.programme_name, label, deadline, fee, required: !!c.fee_required, page, official }),
+    text: [c.programme_name, label, deadline, fee, page && 'View details: ' + page, official && 'Official page: ' + official].filter(Boolean).join('\n'),
+  };
+}
+
+function edition(payload: OutboxRow['payload'], daily: boolean): string {
+  if (daily) {
+    const day = String(payload.day ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+        new Date(day).toISOString().slice(0, 10) !== day) throw new Error('invalid daily digest date');
+    return shortDate(day);
+  }
+  return String(payload.week || 'Weekly edition').replace(/^(\d{4})-W(\d\d)$/, 'Week $2 · $1');
+}
 
 export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered> {
   const tpl = TEMPLATES[row.template];
   if (!tpl) throw new Error(`unknown template ${row.template}`);
+  if (tpl.priority !== row.priority) throw new Error('incorrect email priority');
   const origin = emailSiteOrigin(d.origin);
   const vars: Record<string, string> = { site_origin: origin, manage_url: `${origin}/account#reminders` };
   vars.service_reason = d.reminderCheck && row.template === 'deadline_reminder'
     ? 'You requested a one-time staging check. Your reminder preferences have not changed.'
-    : 'You are getting this because you saved this opportunity on Grantbase and turned on reminders.';
+    : row.template === 'deadline_reminder'
+      ? 'You saved this opportunity on Grantbase and turned on deadline reminders.'
+      : 'You received this notice because you saved this opportunity on Grantbase.';
   const headers: Record<string, string> = {};
   const marketing = row.priority === 'P3' || row.priority === 'P4';
   if (marketing) {
@@ -64,6 +90,7 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
     case 'subscribe_confirm': {
       const t = String(row.payload.token ?? '');
       if (!EMAIL_TOKEN.test(t)) throw new Error('confirmation token missing or already purged');
+      vars.frequency = row.payload.frequency === 'daily' ? 'daily' : 'weekly';
       vars.confirm_url = `${origin}/confirm?token=${t}`;
       break;
     }
@@ -87,38 +114,52 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
       }
       const page = httpsHref(c.page_url);
       if (!page) throw new Error('skip: listing has no safe page link');
-      Object.assign(vars, { title: c.programme_name, label: c.label, deadline: deadlineText(c), page_url: page, go_url: httpsHref(c.go_url) ?? page,
-        days_phrase: daysPhrase });
+      const official = httpsHref(c.go_url);
+      const fee = feeText(c);
+      Object.assign(vars, {
+        title: c.programme_name, label: c.label, deadline: deadlineText(c), days_phrase: daysPhrase,
+        fee_html: feeHtml(fee, !!c.fee_required), fee_text: fee ? '\n' + fee : '',
+        page_url: page, go_url: official ?? page, action: official ? 'Open the official page' : 'View the listing',
+        listing_html: official ? link(escapeHtml(page), 'View listing') + '&nbsp; &nbsp; ' : '',
+        listing_text: official ? 'Grantbase listing: ' + page + '\n' : '',
+      });
       break;
     }
-    case 'weekly_digest': {
-      // Status can lag the clock between runs of the expiry job. Use the
-      // same WAT date and seven-day review cutoffs as the live catalogue.
+    case 'daily_digest': case 'weekly_digest': {
+      const daily = row.template === 'daily_digest';
+      // Recheck the approved snapshot against the live catalogue's WAT cutoffs.
+      // A delayed expiry job must never make a closed listing look available.
       const now = (d.now ?? new Date()).toISOString();
-      const load = async (ids: unknown): Promise<DigestItem[]> => {
+      const load = async (ids: unknown) => {
         const batch = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string').slice(0, 10) : [];
         const cycles = await Promise.all(batch.map(id => d.loadCycle(id)));
         return cycles.flatMap(c => {
           if (!c || c.status !== 'published' || !isOpen({ ...c, status: c.status, deadline_at: c.deadline_at ?? null }, now)) return [];
-          const href = httpsHref(c.go_url) ?? httpsHref(c.page_url);
-          return href ? [{ cycle: c, href }] : [];
+          const entry = item(c);
+          return entry ? [entry] : [];
         });
       };
-      const fresh = await load(row.payload.new), closing = await load(row.payload.closing);
-      if (fresh.length + closing.length === 0) throw new Error('skip: digest has no live items');
-      const none = `<p style="margin:0 0 12px;color:${EMAIL_TOKENS.muted}">Nothing this week.</p>`;
+      const [fresh, closing] = await Promise.all([load(row.payload.new), load(row.payload.closing)]);
+      const first = closing[0] ?? fresh[0];
+      if (!first) throw new Error('skip: digest has no live items');
+      const closingTitle = 'Closing soon';
+      const freshTitle = daily ? 'Just added' : 'New this week';
+      const sectionText = (title: string, items: typeof fresh) =>
+        items.length ? '\n' + title.toUpperCase() + '\n\n' + items.map(i => i.text).join('\n\n') + '\n' : '';
       Object.assign(vars, {
-        week_label: String(row.payload.week ?? ''), new_count: String(fresh.length), closing_count: String(closing.length),
-        new_html: fresh.map(itemHtml).join('') || none, closing_html: closing.map(itemHtml).join('') || none,
-        new_text: fresh.map(itemText).join('\n') || 'Nothing this week.', closing_text: closing.map(itemText).join('\n') || 'Nothing this week.',
+        edition: edition(row.payload, daily), first_item: (closing.length ? closingTitle : freshTitle) + ' · ' + first.title,
+        summary: daily ? `Daily digest: ${fresh.length} new, ${closing.length} closing soon`
+          : `${fresh.length} new ${fresh.length === 1 ? 'opportunity' : 'opportunities'}, ${closing.length} closing this week`,
+        new_html: digestSection(freshTitle, fresh.map(i => i.html), false),
+        closing_html: digestSection(closingTitle, closing.map(i => i.html), true),
+        new_text: sectionText(freshTitle, fresh), closing_text: sectionText(closingTitle, closing),
         sponsor_html: '', sponsor_text: '',
       });
       const sp = row.payload.sponsor as { name?: unknown; url?: unknown; line?: unknown } | undefined;
       const sponsorUrl = httpsHref(sp?.url);
       if (sponsorUrl && typeof sp?.name === 'string' && typeof sp.line === 'string') {
         // Digest slot placements are labelled and kept in a separate block (ADR-15).
-        vars.sponsor_html = `<div style="border:1px solid #e5e5e5;border-radius:6px;padding:12px;margin-top:16px"><p style="margin:0;font-size:12px;text-transform:uppercase;color:${EMAIL_TOKENS.muted}">Sponsored</p>` +
-          `<p style="margin:4px 0 0"><a href="${escapeHtml(sponsorUrl)}" style="color:${EMAIL_TOKENS.brand}">${escapeHtml(sp.name)}</a>: ${escapeHtml(sp.line)}</p></div>`;
+        vars.sponsor_html = sponsorHtml(sp.name, sp.line, sponsorUrl);
         vars.sponsor_text = `\nSPONSORED: ${sp.name}: ${sp.line} ${sponsorUrl}\n`;
       }
       break;
@@ -126,14 +167,17 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
     case 'sponsor_report': {
       const m = row.payload as Record<string, unknown>;
       const rows = (m.rows as Array<[string, string]>) ?? [];
-      const report = httpsHref(m.report_url ?? origin);
+      const report = httpsHref(m.report_url);
       if (!report || new URL(report).origin !== origin) throw new Error('Unavailable campaign report link');
       Object.assign(vars, { campaign_name: String(m.campaign_name ?? ''), period: String(m.period ?? ''), report_url: report,
-        metrics_html: '<table role="presentation" style="border-collapse:collapse;margin:12px 0">' +
-          rows.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0">${escapeHtml(k)}</td><td style="padding:4px 0;font-weight:600">${escapeHtml(v)}</td></tr>`).join('') + '</table>',
+        metrics_html: metricsHtml(rows),
         metrics_text: rows.map(([k, v]) => `${k}: ${v}`).join('\n') });
       break;
     }
   }
-  return { subject: render(tpl.subject, vars, false), html: render(tpl.html, vars, true), text: render(tpl.text, vars, false), headers };
+  // Keep the full title in the body. Avoid a long or multiline inbox subject.
+  const subject = render(tpl.subject, vars, false).replace(/\s+/g, ' ').trim();
+  const chars = Array.from(subject);
+  const short = chars.length <= 64 ? subject : chars.slice(0, 63).join('').trimEnd() + '…';
+  return { subject: short, html: render(tpl.html, vars, true), text: render(tpl.text, vars, false), headers };
 }

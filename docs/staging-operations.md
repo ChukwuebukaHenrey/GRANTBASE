@@ -14,6 +14,7 @@ Sign in as a GrantBase administrator. Resolve urgent service and link alerts, ch
 | 06:05 and 06:25 | Check approved official links, retry interrupted claims | Inspect link flags and manual application links |
 | 06:15 | Fetch the approved Hack Club feed | Compare the last successful import and lead count |
 | 06:35 | Capture today's review counts | Open Daily approvals for current items |
+| 07:00 | Daily digest for confirmed daily subscribers, skipped if empty | Inspect planner history and outbox counts |
 | Every 15 minutes | Expire passed deadlines and stale seven-day registrations, probe the live catalogue | Review expiry history and the external status page |
 | Every 5 minutes | Dispatch and check operations | Confirm both the queue run and its HTTP response |
 
@@ -21,9 +22,9 @@ The feed is deduplicated against existing listings. Other feeds remain subject t
 
 ## Deployment order
 
-Use only the designated staging project. Apply the regular schema and the existing staging dispatch, cron, Hack Club and health scripts first. Apply `db/staging-link-checks.sql`, `db/staging-snapshots.sql`, then `db/staging-operations.sql` and `db/staging-daily-review.sql` in that order. Apply the last pair together. Deploy the bundled dispatcher with its existing internal ticket authentication, then the staging site and [standalone watchdog](../ops/watchdog/README.md). The production site hides the staging queue.
+Use only the designated staging project. Apply the regular schema and the existing staging dispatch, cron, Hack Club and health scripts first. Apply `db/staging-link-checks.sql`, `db/staging-snapshots.sql`, `db/staging-offsite.sql`, then `db/staging-operations.sql` and `db/staging-daily-review.sql` in that order. Apply the last pair together. Deploy the bundled dispatcher with its existing internal ticket authentication, then the staging site and [standalone watchdog](../ops/watchdog/README.md). The production site hides the staging queue.
 
-The watchdog checks the public routes from Cloudflare. A stale or missing snapshot fails closed. Its public endpoint reads the cached result and cannot start any work. Supabase records incidents in the private admin queue. For push notifications, configure a dedicated HTTPS receiver as the Worker's encrypted `ALERT_WEBHOOK_URL` secret. A log entry alone does not notify anyone outside the dashboard.
+The watchdog checks the public routes from Cloudflare. A stale or missing snapshot fails closed. Its public health endpoint reads the cached result and cannot start any work. Supabase records incidents in the private admin queue. The watchdog can send degradation and recovery messages to the approved owner inbox through the signed staging relay and Brevo. If the relay was unavailable during the incident, the recovery email includes the earlier failing check. The [watchdog setup](../ops/watchdog/README.md) covers the bindings and one-time delivery test.
 
 ## Operator checks
 
@@ -33,7 +34,7 @@ Run in the staging SQL editor as the project owner. These checks return only cou
 select app.staging_health(), app.link_check_health(), public.ops_heartbeat();
 select generated_at, counts from app.daily_review_summary;
 select code, opened_at, resolved_at from app.operation_incident order by opened_at desc limit 10;
-select created_at, verified_at, relations, records, bytes from app.recovery_point order by created_at desc limit 3;
+select created_at, verified_at, offsite_verified_at, relations, records, bytes from app.recovery_point order by created_at desc limit 3;
 ```
 
 For a failed job, inspect Edge logs and the latest cron execution. Correct the underlying error first. Retry one operation at a time and check the result after the transaction commits.
@@ -53,4 +54,12 @@ The snapshot covers application and editorial records, including saved opportuni
 
 To recover from an accidental edit, first stop affected writers. Have the project owner download the selected private object and verify its SHA-256 against the manifest. In a protected, isolated recovery environment, decrypt it with GnuPG using the matching `grantbase_snapshot_v1` Vault passphrase through the interactive prompt. Never paste the key into chat, logs or a command. The JSON data object maps qualified relation names to rows. Load into a clean schema matching the snapshot, reconcile managed identity IDs, deletions, opt-outs and newer changes, then review the diff before applying any repair. Never replay email deliveries.
 
-Storage and Vault share the project's failure boundary. Use the [independent PostgreSQL archive](backup-recovery.md) for a separate recovery location. This requires a dedicated host, encryption recipient, database access and an isolated restore test against a hosted archive. Protect a separate copy of all recovery material. No production changes are part of this procedure.
+Storage and Vault share the project's failure boundary. Configure and verify the [offsite Cloudflare copy and independent key escrow](staging-offsite.md) before relying on project-loss recovery. Use the [independent PostgreSQL archive](backup-recovery.md) for a separate recovery location. This requires a dedicated host, encryption recipient, database access and an isolated restore test against a hosted archive. Protect a separate copy of all recovery material. No production changes are part of this procedure.
+
+## Email rollout
+
+Install `db/staging-daily-digest.sql` after the existing digest delivery scripts and `db/staging-watchdog-alerts.sql` before the watchdog. The signing credential is distinct from the backup key and from the Brevo callback token. Keep matching values in Vault as `grantbase_staging_watchdog_token` and in the watchdog as `ALERT_WEBHOOK_TOKEN`. The signed relay is the staging dispatcher with the query `?alert=watchdog`. It sends only to the verified sender with an active admin account. Delivery depends on Supabase and Brevo availability.
+
+Use the current dispatcher bundle, then deploy the staging edge Worker and Pages build. Run `app.enqueue_staging_digest_check()` for four Brevo sandbox checks. Confirm the staging queue, then set `app.staging_mail_controls.digest_enabled` and `PUBLIC_STAGING_DIGEST_ENABLED` to true on staging. To pause, disable the database switch first, then turn off the staging Pages flag and rebuild. Reminders have an independent switch. Existing weekly consent never grants daily access.
+
+Run `npm run emails:preview` for eight local HTML and text samples. Every production template needs its public images on the same approved origin before launch.

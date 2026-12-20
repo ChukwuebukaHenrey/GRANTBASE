@@ -32,7 +32,9 @@ add({ slug: 'fixture-open-scholarship', name: 'Fixture Undergraduate Scholarship
   elig: { rule: { all: [] }, verified: false, source_conflict: false, version: 1 } });
 add({ slug: 'fixture-closing-today', name: 'Fixture Closing Today Award (TEST)', type: 'award', days: 0, funding: 'partial', benefit: 'US$5,000 prize (fictional).', levels: ['any'] });
 add({ slug: 'fixture-closing-tomorrow', name: 'Fixture Closing Tomorrow Internship (TEST)', type: 'internship', disciplines: ['business'], days: 1, funding: 'none', levels: ['300L', '400L'] });
-add({ slug: 'fixture-closing-in-three-days', name: 'Fixture Three Day Fellowship (TEST)', type: 'fellowship', disciplines: ['health'], days: 3, funding: 'full', benefit: '₦25,000 monthly stipend (fictional).', levels: ['graduate'] });
+add({ slug: 'fixture-closing-in-three-days', name: 'Fixture Three Day Fellowship (TEST)', type: 'fellowship', disciplines: ['health'], days: 3, funding: 'full', benefit: '₦25,000 monthly stipend (fictional).', levels: ['graduate'],
+  evidence: [{ field: 'benefit.recipient_payment', url: 'https://fixture-closing-in-three-days.example.org/programme',
+    quote: 'Selected fellows receive a monthly stipend of ₦25,000 (fictional).', retrieved_at: '2026-11-28T10:00:00Z' }] });
 add({ slug: 'fixture-rolling-training', name: 'Fixture Rolling Training (TEST)', type: 'training', rolling: true, disciplines: ['computing'], levels: ['any'], benefit: 'Free online course.' });
 add({ slug: 'fixture-closed-grant', name: 'Fixture Closed Research Grant (TEST)', type: 'grant', status: 'closed', days: -10, disciplines: ['sciences'], funding: 'full', benefit: 'US$5,000 research grant (fictional).', levels: ['masters', 'phd'] });
 add({ slug: 'fixture-fee-competition', name: 'Fixture Fee Charging Competition (TEST)', type: 'competition', days: 10, fee: true, feeNote: '₦5,000 entry fee, stated on the organiser page (TEST)', disciplines: ['arts'], levels: ['any'] });

@@ -389,9 +389,9 @@ globalThis.fetch = async (input, init) => {
   throw Error("unexpected digest RPC");
 };
 assert.equal((await sandboxCall("live")).status,404);
-assert.deepEqual(await (await sandboxCall("sandbox")).json(),{check:"sandbox",accepted:true,messages:2});
+assert.deepEqual(await (await sandboxCall("sandbox")).json(),{check:"sandbox",accepted:true,messages:4});
 assert.equal((await sandboxCall("sandbox")).status,403);
-assert.deepEqual(digestRequests,["confirm","digest"]);
+assert.deepEqual(digestRequests,["confirm","digest","confirm","digest"]);
 digestLive = true;
 digestRequests.length = 0;
 const unmatched = await (await call()).json();
@@ -419,6 +419,9 @@ const opPaths: string[] = [];
 let allowedOp = 'links', healthy = true, privateBucket = true, verified = true;
 const fileId = 'f3f92469-8428-41a3-b4c3-0d96509a85d1';
 const filePath = 'v1/2026-12-20/' + fileId + '.pgp';
+const offsiteHash = 'af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf';
+let localSkipped = false, offsiteComplete = false, offsiteGood = false;
+let recoveryReads = 0, recoveryWrites = 0, recoveryPosts = 0;
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
   const path = new URL(r.url).pathname;
@@ -433,13 +436,39 @@ globalThis.fetch = async (input, init) => {
   }
   if (path.endsWith('/claim_link_checks')) return Response.json([]);
   if (path.endsWith('/bucket/grantbase-staging-recovery')) return Response.json({ public: !privateBucket });
-  if (path.endsWith('/prepare_staging_snapshot')) return Response.json({ id:fileId, path:filePath, cipher:btoa('sample') });
+  if (path.endsWith('/prepare_staging_snapshot')) return Response.json(localSkipped
+    ? {skipped:true} : { id:fileId, path:filePath, cipher:btoa('sample') });
+  if (path.endsWith('/prepare_staging_offsite')) {
+    assert.deepEqual(await r.json(), {p_id:localSkipped ? null : fileId});
+    return Response.json(offsiteComplete ? {skipped:true} : {
+      id:fileId, path:filePath, bytes:6, sha256:offsiteHash, created:1797724800, issued:1797724810,
+      signature:'f'.repeat(64),
+    });
+  }
+  if (path === '/recovery') {
+    assert.equal(r.url,'https://grantbase-staging-watchdog.chukwuebukahlove.workers.dev/recovery');
+    assert.equal(r.method,'POST');
+    assert.equal(r.redirect,'error');
+    assert.equal(r.headers.get('Authorization'),'Bearer ' + 'f'.repeat(64));
+    assert.equal(r.headers.get('X-Recovery-Path'),filePath);
+    assert.equal(r.headers.get('X-Recovery-SHA256'),offsiteHash);
+    assert.equal(r.headers.has('apikey'),false);
+    assert.equal(await r.text(),'sample');
+    recoveryPosts++;
+    return Response.json({ok:true,bytes:6,sha256:offsiteGood ? offsiteHash : '0'.repeat(64),receipt:'e'.repeat(64)});
+  }
+  if (path.endsWith('/confirm_staging_offsite')) {
+    assert.deepEqual(await r.json(), {p_id:fileId,p_issued:1797724810,p_receipt:'e'.repeat(64)});
+    return Response.json(true);
+  }
   if (path.endsWith('/' + filePath)) {
     if (r.method === 'POST') {
       assert.equal(await r.text(),'sample');
       assert.equal(r.headers.get('x-upsert'),'false');
+      recoveryWrites++;
       return Response.json({Key:filePath});
     }
+    recoveryReads++;
     return new Response('sample');
   }
   if (path.endsWith('/verify_staging_snapshot')) {
@@ -471,10 +500,29 @@ privateBucket=true;
 verified=false;
 assert.equal((await operationCall('operations=backup')).status,503);
 assert.ok(!opPaths.some(p => p.endsWith('/expired_staging_snapshots')));
+assert.equal(recoveryPosts,0);
 allowedOp='backup';
 verified=true;
+assert.deepEqual(await (await operationCall('operations=backup')).json(),{ok:false,stage:'Offsite readback failed'});
+assert.ok(!opPaths.some(p => p.endsWith('/confirm_staging_offsite')));
+assert.ok(opPaths.some(p => p.endsWith('/expired_staging_snapshots')));
+allowedOp='backup';
+localSkipped=offsiteGood=true;
+assert.deepEqual(await (await operationCall('operations=backup')).json(),{ok:true,skipped:true});
+assert.equal(recoveryPosts,2);
+assert.equal(recoveryReads,3);
+assert.equal(recoveryWrites,2);
+allowedOp='backup';
+offsiteComplete=true;
+assert.deepEqual(await (await operationCall('operations=backup')).json(),{ok:true,skipped:true});
+assert.equal(recoveryPosts,2);
+assert.equal(recoveryReads,3);
+allowedOp='backup';
+localSkipped=offsiteComplete=false;
 assert.deepEqual(await (await operationCall('operations=backup')).json(),
   {ok:true,skipped:false,verified:true,relations:2,records:5,bytes:6});
+assert.equal(recoveryReads,4);
+assert.equal(recoveryPosts,3);
 Deno.env.set('SUPABASE_URL','https://example.invalid');
 assert.equal((await operationCall('operations=links')).status,404);
 assert.equal((await operationCall('uptime=1','GET')).status,404);
