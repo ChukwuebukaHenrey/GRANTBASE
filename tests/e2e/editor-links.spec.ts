@@ -19,6 +19,14 @@ for (const queue of ['draft','in_review']) {
       const req=r.request();
       const url=new URL(req.url());
       const table=url.pathname.split('/').pop()!;
+      // Only the read-only staff incident count may use HEAD on this view.
+      if (table==='cycle' && req.method()==='HEAD') {
+        expect(url.searchParams.get('select')).toBe('id');
+        expect(url.searchParams.get('status')).toBe('eq.quarantined');
+        expect(req.headers()['prefer']).toContain('count=exact');
+        expect(req.postData()).toBeNull();
+        return r.fulfill({status:200,headers:{'content-range':'*/0','access-control-expose-headers':'content-range'}});
+      }
       if (table==='load_editor_draft') opened.push(req.postDataJSON().p_cycle_id);
       else if (table!=='editor_eligibility_coverage' && req.method()!=='GET') writes.push(table);
       const rows:Record<string,unknown>={
