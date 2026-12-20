@@ -1,17 +1,55 @@
-<!-- Paste into Supabase Dashboard → Authentication → Email Templates → "Magic Link" (and "Confirm signup").
-     Subject: Your Grantbase sign-in link
-     Includes a code to enter on /account and an optional one-tap link.
-     Visual values are SLOTs (docs/11-visual-handoff.md); keep the structure. -->
-<!doctype html><html lang="en"><body style="margin:0;background:#F4F5F7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1A1A1A">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:8px">
-<tr><td style="padding:24px;font-size:16px;line-height:1.5">
-<h1 style="font-size:20px;margin:0 0 12px">Sign in to Grantbase</h1>
-<p>Enter this code on Grantbase to finish signing in.</p>
-<p style="font-family:monospace;font-size:26px;font-weight:700;letter-spacing:0.15em">{{ .Token }}</p>
-<p>You can also use the button below. Each email works once.</p>
-<p style="margin:24px 0"><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=email&amp;next=/saved"
-  style="display:inline-block;background:#1F4E79;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">Sign in</a></p>
-<p style="color:#5C5C5C;font-size:14px">If you didn't ask to sign in, ignore this email. Your account is safe; nobody can sign in without this link.</p>
-<p style="color:#5C5C5C;font-size:13px;margin-top:24px"><strong>Grantbase never charges you</strong> to find or apply for an opportunity, and we never ask for your BVN or bank details.</p>
-</td></tr></table></td></tr></table></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<meta name="x-apple-disable-message-reformatting"><title>Grantbase · Sign in</title>
+<style>
+:root{color-scheme:light dark;supported-color-schemes:light dark}
+table,td{mso-table-lspace:0pt;mso-table-rspace:0pt}
+a:focus{outline:3px solid currentColor;outline-offset:3px}
+a.cta:focus{outline-color:#142C25}
+a.link:hover,a.link:focus{color:#316943!important;text-decoration-thickness:2px!important}
+a.cta:hover,a.cta:focus{color:#142C25!important;background-color:#C9F36B!important}
+@media only screen and (max-width:600px){
+  .outer{padding:0!important}.sheet,.mast,.foot{border-radius:0!important}
+  .gutter{padding-left:20px!important;padding-right:20px!important}
+  .content{padding-top:26px!important;padding-bottom:26px!important}
+  .title{font-size:33px!important;line-height:36px!important;letter-spacing:-1px!important}
+  .brand{font-size:20px!important}.mark{width:38px!important;height:38px!important}
+}
+@media (prefers-color-scheme:dark){
+  .canvas{background-color:#0b1916!important}
+  .sheet{background-color:#172e28!important;color:#f4f7ee!important}
+  .foot,.panel{background-color:#223e36!important}
+  .muted,.foot{color:#bfd2c5!important}
+  .link{color:#C9F36B!important}.fee{color:#ffc0ac!important}
+  .rule{border-color:#39594d!important}.sponsor{background-color:#382e28!important}
+  .cta{background-color:#C9F36B!important;color:#142C25!important}
+  a.cta:focus{outline-color:#C9F36B}
+  a.link:hover,a.link:focus{color:#fff!important}
+  a.cta:hover,a.cta:focus{background-color:#fff!important}
+}
+</style></head>
+<body class="canvas" style="margin:0;padding:0;background-color:#F5F3E9;-webkit-text-size-adjust:100%">
+<div aria-hidden="true" style="display:none;max-height:0;opacity:0;overflow:hidden;mso-hide:all">Use your one-time code or the link inside to sign in to Grantbase.</div>
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="canvas" bgcolor="#F5F3E9"><tr>
+<td align="center" class="outer" style="padding:28px 12px">
+<!--[if mso]><table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600"><tr><td><![endif]-->
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" bgcolor="#FFFFFF" class="sheet" style="table-layout:fixed;max-width:600px;border-radius:24px;color:#171B18;font-family:Helvetica Neue,Helvetica,Arial,sans-serif;overflow-wrap:anywhere;word-wrap:break-word">
+<tr><td class="mast gutter" bgcolor="#142C25" style="padding:14px 36px;border-radius:24px 24px 0 0">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%"><tr>
+<td style="white-space:nowrap"><a href="{{ .SiteURL }}/" class="brand" style="display:inline-block;color:#FFFFFF;font-weight:bold;font-size:23px;letter-spacing:-1px;line-height:44px;text-decoration:none"><img src="{{ .SiteURL }}/email/grantbase.png" alt="" class="mark" width="44" height="44" style="border:0;vertical-align:middle;margin-right:3px">Grantbase</a></td>
+<td align="right" style="padding-left:12px;color:#C9F36B;font-size:14px;line-height:18px;font-weight:bold">Sign in</td>
+</tr></table></td></tr>
+<tr><td bgcolor="#F5F3E9"><img src="{{ .SiteURL }}/email/confirm.jpg" width="600" alt="" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>
+<tr><td class="gutter content" style="padding:34px 36px;font-size:17px;line-height:26px"><h1 class="title" style="font-size:42px;line-height:46px;letter-spacing:-1.7px;margin:0 0 16px">Sign in to Grantbase</h1><p style="margin:12px 0 0">Enter this one-time code on the screen where you asked to sign in.</p>
+<p dir="ltr" style="margin:18px 0;padding:16px 6px;text-align:center;font:bold 30px/40px Menlo,Consolas,monospace;background-color:#C9F36B;color:#142C25;letter-spacing:2px;border-radius:14px;white-space:nowrap">{{ .Token }}</p>
+<p style="margin:0">Or use this link to open your saved opportunities.</p><table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:24px 0 6px"><tr><td class="cta" bgcolor="#142C25" style="border-radius:30px;mso-padding-alt:14px 24px">
+  <a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&amp;type=email&amp;next=/saved" class="cta" style="display:inline-block;padding:14px 24px;background-color:#142C25;color:#FFFFFF;font-size:16px;line-height:24px;font-weight:bold;text-decoration:none;border-radius:30px">Sign in &nbsp;→</a>
+  </td></tr></table><p style="margin:12px 0 0">Use either the link or the code once. Never share either one, even with someone claiming to work at Grantbase.</p></td></tr>
+<tr><td class="gutter foot rule" bgcolor="#F5F8F1" style="padding:24px 36px;border-top:1px solid #DCD8C8;border-radius:0 0 24px 24px;font-size:14px;line-height:21px;color:#53635A">
+<p style="margin:0">If you didn’t request this email, you can ignore it.</p>
+<p style="margin:12px 0 0"><strong>Grantbase never charges you</strong> to find or apply for an opportunity. We never ask for your BVN or bank details.</p>
+<p style="margin:12px 0 0">Grantbase · Owerri, Imo State, Nigeria</p>
+</td></tr></table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table></body></html>
