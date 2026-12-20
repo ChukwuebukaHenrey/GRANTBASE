@@ -35,6 +35,7 @@ const confirmations = [
       </div>
       <nav aria-label="Queues" class="queues">
       <label class="mobile-queues"><span class="visually-hidden">Choose queue</span><select id="queue-picker"></select></label>
+      <button class="btn secondary" data-q="catalogue">Catalogue review</button>
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
       <button class="btn secondary" data-q="quarantined">Quarantined</button>
@@ -57,6 +58,7 @@ const confirmations = [
       </div>
       <Stamp kind="file" />
     </header>
+    <nav id="queue-shortcuts" aria-label="Catalogue queues" hidden></nav>
     <p class="coverage"><span id="eligibility-coverage" role="status">Checking eligibility coverage…</span>
       <button type="button" id="coverage-retry" class="btn secondary small" hidden>Try again</button></p>
     <section id="queue" aria-labelledby="queue-title"></section>
@@ -256,20 +258,34 @@ const confirmations = [
       button.onclick = retry;
       box.replaceChildren(warning, button);
     }
-    // A staff link pins one cycle and its queue. A transition since the link was
-    // copied must not open another workflow or preselect any publication checks.
+    // Only these queues are linkable. A cycle link also pins its expected status.
     type LinkedQueue = 'draft' | 'in_review' | 'published';
+    type QueueView = LinkedQueue | 'catalogue';
+    type StaffLink = {queue: QueueView; cycle?: undefined} | {queue: LinkedQueue; cycle: string};
     function canLink(q: string): q is LinkedQueue {
       return q === 'draft' || q === 'in_review' || q === 'published';
+    }
+    function canBrowse(q: string): q is QueueView {
+      return q === 'catalogue' || canLink(q);
     }
     function reviewLink(id: string, q: LinkedQueue) {
       return '/admin?cycle=' + encodeURIComponent(id) + (q === 'published' ? '' : '&queue=' + q);
     }
+    function queueLink(q: QueueView) {
+      return '/admin?queue=' + q;
+    }
+    function readStaffLink(params: URLSearchParams): StaffLink | null {
+      const queue = params.get('queue') ?? 'published';
+      if (!canBrowse(queue) || params.getAll('queue').length > 1) return null;
+      // Never treat a malformed or duplicate cycle as a standalone queue link.
+      if (!params.has('cycle')) return params.has('queue') ? { queue } : null;
+      if (!canLink(queue)) return null;
+      const ids = params.getAll('cycle');
+      if (ids.length !== 1 || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(ids[0])) return null;
+      return { queue, cycle: ids[0].toLowerCase() };
+    }
     const params = new URLSearchParams(location.search);
-    const linkedQueue = params.get('queue') ?? 'published';
-    const candidate = canLink(linkedQueue) && params.getAll('cycle').length === 1 && params.getAll('queue').length <= 1
-      ? params.get('cycle') : null;
-    const linked = candidate && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(candidate) ? candidate.toLowerCase() : null;
+    const linked = readStaffLink(params);
     const { data: u, error: authError } = await supabase.auth.getUser();
     const activeViewer = u.user ? protectView(u.user.id) : () => false;
     const { data: me, error: roleError } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null, error: null };
@@ -286,7 +302,7 @@ const confirmations = [
         action.textContent = 'Go to account';
       } else {
         notice.textContent = 'This page is for Grantbase editors. Sign in with your staff email.';
-        const next = linked && canLink(linkedQueue) ? reviewLink(linked, linkedQueue) : '/admin';
+        const next = !linked ? '/admin' : linked.cycle ? reviewLink(linked.cycle, linked.queue) : queueLink(linked.queue);
         action.href = '/account?next=' + encodeURIComponent(next);
         action.textContent = 'Sign in';
       }
@@ -918,6 +934,7 @@ const confirmations = [
     let selection = 0;
     const picker = $<HTMLSelectElement>('#queue-picker');
     const queues = [...document.querySelectorAll<HTMLButtonElement>('[data-q]')];
+    const shortcuts = $('#queue-shortcuts');
     let active = 'in_review';
     let lastQueue = { key: active, page: 0, accepted: false };
     // Search terms and results stay in this staff session, including on Back to queue.
@@ -930,7 +947,12 @@ const confirmations = [
       const entry = document.createElement('a');
       entry.dataset.open = c.id;
       entry.textContent = c.programme.name + ' (' + c.label + ')';
-      entry.href = canLink(q) ? reviewLink(c.id,q) : '#';
+      // A combined queue never substitutes for a cycle's specific status.
+      const expected = q === 'catalogue' ? c.status : q;
+      if (canLink(expected)) {
+        entry.dataset.expected = expected;
+        entry.href = reviewLink(c.id, expected);
+      } else entry.href = '#';
       const info = document.createElement('span');
       info.className = 'muted';
       info.textContent = c.status.replaceAll('_',' ') + ' · ' + when.detail;
@@ -1002,7 +1024,7 @@ const confirmations = [
     async function show(q: string, fromNav = false, page = 0, accepted = false): Promise<void> {
       if ((q === 'published' || q === 'registrations') && !isAdmin) return;
       if (!canLeave()) { picker.value = active; return; }
-      if (fromNav && location.search.includes('cycle=')) history.replaceState(history.state, '', location.pathname);
+      if (fromNav) history.replaceState(history.state, '', canBrowse(q) ? queueLink(q) : '/admin');
       schedule(Infinity);
       refreshTiming = undefined;
       if (q !== lastQueue.key && q !== 'new') search = timing = '';
@@ -1010,6 +1032,8 @@ const confirmations = [
       active = q;
       if (q !== 'new') lastQueue = { key:q, page, accepted };
       picker.value = q;
+      shortcuts.hidden = !canBrowse(q);
+      for (const link of shortcuts.querySelectorAll('a')) link.hidden = link.dataset.shortcut === q;
       rules.fresh();
       markDirty(false);
       const refreshPage = (next: number) => show(q, true, next, accepted);
@@ -1028,9 +1052,11 @@ const confirmations = [
       box.addEventListener('click', e => {
         const link = (e.target as Element).closest<HTMLAnchorElement>('[data-open]');
         if (link) {
-          if (canLink(q) && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+          const expected = link.dataset.expected ?? '';
+          if (canLink(expected) && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
           e.preventDefault();
-          void open(link.dataset.open!, false, canLink(q) ? q : undefined);
+          if (canBrowse(q) && !canLink(expected)) return;
+          void open(link.dataset.open!, false, canLink(expected) ? expected : undefined);
         }
       });
       $<HTMLDetailsElement>('#summary-card').open = false;
@@ -1085,7 +1111,7 @@ const confirmations = [
         return;
       }
       const columns = 'id, label, status, deadline_at, deadline_on, rolling, open_when_checked, risk_score, last_checked_at, programme:programme_id(name, slug)';
-      if (q === 'draft' || q === 'in_review' || q === 'registrations') {
+      if (q === 'catalogue' || q === 'draft' || q === 'in_review' || q === 'registrations') {
         // Combine timed and date-only deadlines before paging. Only fetch summaries,
         // never evidence. A failed later batch must not look like a complete queue.
         const all: QueueRow[] = [];
@@ -1095,12 +1121,15 @@ const confirmations = [
           // Offset paging can skip an entry when another editor moves an earlier row.
           const batch = supabase.from('cycle').select(columns, {count:'exact'}).order('id').limit(batchSize);
           if (all.length) batch.gt('id', all[all.length - 1].id);
-          const { data, count, error } = await (q === 'registrations' ?
-            batch.eq('open_when_checked',true).in('status',['published','quarantined']) : batch.eq('status',q));
+          if (q === 'registrations') batch.eq('open_when_checked', true).in('status', ['published','quarantined']);
+          else if (q === 'catalogue') batch.in('status', ['draft','in_review']);
+          else batch.eq('status', q);
+          const { data, count, error } = await batch;
           if (!box.isConnected || !activeViewer()) return;
           // PostgREST's exact count is for the remaining rows after the cursor.
           if (error || !data || (!data.length && count) ||
               (total !== null && (count === null || count !== total - all.length))) return queueError();
+          if (q === 'catalogue' && data.some(row => row.status !== 'draft' && row.status !== 'in_review')) return queueError();
           total ??= count;
           all.push(...data as unknown as QueueRow[]);
           if (count === null && data.length >= batchSize) return queueError();
@@ -1139,7 +1168,7 @@ const confirmations = [
       const c = data?.cycle;
       const ev = data?.evidence;
       if (error || !c?.programme || !data?.revision || !Array.isArray(ev)) {
-        if (afterChange) { $('#editor').hidden = true; $('#review-load').scrollIntoView({block:'center'}); }
+        if (afterChange) { $('#editor').hidden = true; shortcuts.hidden = !canBrowse(active); $('#review-load').scrollIntoView({block:'center'}); }
         return failed($('#review-load'), 'Could not load the listing and its evidence.', () => open(id, false, expected));
       }
       if (c.id !== id || (expected && c.status !== expected)) {
@@ -1154,6 +1183,7 @@ const confirmations = [
       }
       $('#review-load').textContent = '';
       $('#ed-msg').textContent = '';
+      shortcuts.hidden = true;
       if (expected) history.replaceState(history.state, '', reviewLink(c.id, expected));
       $('#publish').textContent = c.status === 'published' ? 'Publish changes' : 'Publish';
       $('#slug-preview').textContent = c.programme.slug;
@@ -1209,6 +1239,19 @@ const confirmations = [
       if (b.hidden) continue;
       const key = b.dataset.q!;
       if (key !== 'new') picker.add(new Option(b.textContent!, key));
+      if (canBrowse(key)) {
+        const link = document.createElement('a');
+        link.className = 'btn secondary small';
+        link.dataset.shortcut = key;
+        link.href = queueLink(key);
+        link.textContent = b.textContent;
+        link.onclick = event => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          void show(key, true);
+        };
+        shortcuts.append(link);
+      }
       b.onclick = () => show(key, true);
     }
     picker.add(new Option('Choose queue', 'new'));
@@ -1216,11 +1259,15 @@ const confirmations = [
     picker.onchange = () => show(picker.value, true);
     void refreshQuarantineIncident();
     // A copied queue link is read-only on arrival, even for an authenticated administrator.
-    if (linked && canLink(linkedQueue) && (linkedQueue !== 'published' || isAdmin)) {
+    if (linked && (linked.queue !== 'published' || isAdmin)) {
       const request = selection + 1;
-      await show(linkedQueue);
-      if (activeViewer() && request === selection) await open(linked, false, linkedQueue);
-    } else void show('in_review');
+      if (!linked.cycle) history.replaceState(history.state, '', queueLink(linked.queue));
+      await show(linked.queue);
+      if (linked.cycle && activeViewer() && request === selection) await open(linked.cycle, false, linked.queue);
+    } else {
+      if (params.has('queue') || params.has('cycle')) history.replaceState(history.state, '', '/admin');
+      void show('in_review');
+    }
     }
     void start();
   </script>
@@ -1232,7 +1279,7 @@ const confirmations = [
   .staff-mode {display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;padding:0 10px 12px;margin-bottom:12px;border-bottom:1px solid #ffffff47}
   .staff-mode a {color:white;text-underline-offset:.25em;font-size:.9rem;display:inline-flex;gap:6px;align-items:center;min-height:44px}
   .kicker {color:var(--citron);font-size:1rem;font-weight:600}
-  .mobile-queues {display:none}
+  .mobile-queues, #queue-shortcuts {display:none}
   .draft-actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px}
   #draft-status {display:inline-block;color:var(--forest);background:var(--butter);padding:6px 14px;border-radius:20px}
   #queue :global(.page-controls) {display:flex;gap:10px;flex-wrap:wrap;align-items:center;width:100%;margin-top:8px}
@@ -1355,6 +1402,8 @@ const confirmations = [
     .staff-mode {padding:0 6px;margin:0 0 6px;border:none}
     .queues {grid-template-columns:minmax(0,1fr) auto;gap:8px}
     .mobile-queues {display:block;min-width:0}
+    #queue-shortcuts {display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 16px}
+    #queue-shortcuts :global(a) {flex:1 0 auto;max-width:100%;min-height:44px;padding:8px 12px;font-size:.94rem}
     #queue-picker {width:100%;min-width:0;height:48px;background:var(--citron);color:var(--forest);margin:0;border:0;border-radius:14px;font:inherit;font-size:1rem;font-weight:600;padding:0 10px;white-space:nowrap;text-overflow:ellipsis}
     .queues .btn.secondary {display:none}
     .queues .btn:last-child {margin:0;padding:10px 12px}

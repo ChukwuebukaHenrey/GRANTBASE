@@ -43,7 +43,11 @@ for (const queue of ['draft','in_review']) {
     await expect(page.locator('#publish')).toBeDisabled();
     expect(opened).toEqual([id]);
     await page.locator('#close-editor').click();
-    await expect(page).toHaveURL('/admin');
+    await expect(page).toHaveURL('/admin?queue='+queue);
+    await page.reload();
+    await expect(page.locator('#queue [data-open]')).toHaveAttribute('href',link);
+    await expect(page.locator('#editor')).toBeHidden();
+    expect(opened).toEqual([id]);
     cycle.status='published';
     await page.goto(link);
     await expect(page.locator('#review-load')).toContainText('listing has moved');
@@ -53,8 +57,9 @@ for (const queue of ['draft','in_review']) {
 }
 
 test('unsupported and ambiguous queue links cannot become sign-in return paths',async({page})=>{
-  for(const suffix of ['&queue=reports','&queue=draft&queue=in_review','&cycle='+id]) {
-    await page.goto(cycleUrl+suffix);
+  for(const path of [cycleUrl+'&queue=catalogue', cycleUrl+'&queue=reports', cycleUrl+'&queue=draft&queue=in_review', cycleUrl+'&cycle='+id,
+      '/admin?queue=reports', '/admin?queue=draft&queue=published', '/admin?queue=draft&cycle=']) {
+    await page.goto(path);
     await expect(page.locator('#gate a')).toHaveAttribute('href','/account?next=%2Fadmin');
   }
 });
