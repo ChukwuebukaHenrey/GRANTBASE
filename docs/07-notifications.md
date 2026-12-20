@@ -37,6 +37,14 @@ Rendered previews of every template: `npm run emails:preview` → `emails/previe
 - **Consent** is recorded at confirmation (`granted = true`, source `double_opt_in`, with the wording version and network hash of the request), never at request time (SEC-19).
 - **Unsubscribe** records the withdrawal, cancels queued subscriber mail, deletes the subscriber row and keeps only `sha256(address)` (docs/legal/privacy.md).
 
+### Brevo opt-outs
+
+The digest link only stops the digest. A Brevo transactional `unsubscribed` event identifies an address without a reliable list identifier. It stops all optional email for that address, including deadline reminders. It leaves saves, sign-in codes, correction notices and withdrawal warnings alone. The handler never records an unsubscribe as a hard bounce.
+
+The service-only `record_email_unsubscribe` function checks each choice independently. It cancels queued and claimed optional mail before provider handoff. It keeps previously handed-off messages available for delivery reconciliation. Repeated callbacks do not add duplicate withdrawal records. Fresh double opt-in or a new reminder grant can restore that choice. Brevo's own delivery restrictions may still apply.
+
+Use Brevo's UTC event time in seconds (`ts_event`, or `ts` when absent). The message timestamp `ts_epoch` cannot establish when someone opted out. An older event cannot undo a later choice. Within the same second, withdrawal wins. Only the service role may invoke the webhook RPC. The response counts accepted events, including repeats, so it does not disclose which addresses have accounts.
+
 ## Rules the dispatcher enforces
 
 1. **Quota with reserve.** Daily cap = provider plan (`EMAIL_DAILY_CAP`, 300 on Brevo free). P0/P1 may use all of it; P2–P4 stop when only the reserve is left. Reserve = max(40, 15 % of cap) (`reserveFor`). Day boundary = midnight Lagos. Within P0/P1, other P0 mail is claimed first, then P1 safety mail (reminders, withdrawal warnings), then subscribe confirmations, so a confirmation flood can't starve P1.

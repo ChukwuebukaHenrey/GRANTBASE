@@ -31,7 +31,7 @@ The machine-readable contract is [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1). `
 | `POST /u/{token}` | Unsubscribe (one-click) | `unsubscribe` |
 | `GET /cal/{token}.ics` | Calendar feed | `calendar_feed` |
 | `POST /webhooks/paystack` | Payment confirmed (NGN `charge.success` only) | `record_payment` |
-| `POST /webhooks/email` | Hard bounce / complaint; secret in `X-Webhook-Key` or `Authorization: Bearer` (legacy `?key=` still accepted but is logged by providers and proxies) | `record_bounce` |
+| `POST /webhooks/email` | Bounces, complaints and optional email withdrawals. Use `Authorization: Bearer` or `X-Webhook-Key`. Staging rejects URL keys. | `record_bounce`, `record_email_unsubscribe` |
 
 Member and staff RPCs (`publish_cycle`, `withdraw_cycle`, `reinstate_cycle`, `resolve_report`, `set_reminder_consent`, `my_settings`, `create_calendar_token`, `delete_me`) and table access (`save`, `v_public_cycle`) are in the same OpenAPI file under the Data server.
 

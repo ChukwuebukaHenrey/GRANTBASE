@@ -109,6 +109,72 @@ test('W-12 email webhook: wrong key rejected; hard bounces and complaints suppre
     { event: 'hard_bounce', email: 'a@b.co' }, { event: 'soft_bounce', email: 'c@d.co' }, { event: 'spam', email: 'e@f.co' }] }) }), env, { db });
   assert.deepEqual(await r.json(), { suppressed: 2 }); assert.deepEqual(calls.map((c) => c[1].p_email), ['a@b.co', 'e@f.co']);
 });
+test('W-12a email webhook records single Brevo unsubscribes without exposing database outcomes', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const event = { event: 'unsubscribed', email: '  Person+Digest@Example.org  ', ts_event: 1_700_000_000,
+    ts: 1_600_000_000, ts_epoch: 1_500_000_000_000 };
+  for (const recorded of [true, false]) {
+    const db = fakeDb({ record_email_unsubscribe: recorded }, calls);
+    const r = await handle(post('/webhooks/email', event, { 'X-Webhook-Key': 'whk' }), env, { db });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { suppressed: 0, unsubscribed: 1 });
+  }
+  const expected = ['record_email_unsubscribe', { p_email: 'person+digest@example.org', p_event_at: '2023-11-14T22:13:20.000Z' }];
+  assert.deepEqual(calls, [expected, expected]);
+});
+test('W-12b email webhook handles mixed Brevo batches and suppression aliases', async () => {
+  const legacy = ['hard_bounce', 'invalid_email', 'spam', 'blocked', 'complaint'];
+  const events = [null, 5, 'hard_bounce', { event: ['hard_bounce'], email: 'x@y.co' },
+    { event: 'hard_bounce', email: ['x@y.co'] }, { event: 'soft_bounce', email: 'x@y.co' },
+    ...legacy.map((event) => ({ event, email: 'Suppressed@example.org' })),
+    { event: 'hardBounce', email: 'Suppressed@example.org' }, { event: 'invalidEmail', email: 'Suppressed@example.org' },
+    { event: 'unsubscribed', email: 'example@grantbase.ng', ts: '1700000001', ts_epoch: 1_500_000_000_000 }];
+
+  for (const body of [events, { events }]) {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const db = fakeDb({ record_bounce: null, record_email_unsubscribe: true }, calls);
+    const r = await handle(post('/webhooks/email?key=whk', body), env, { db });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { suppressed: 7, unsubscribed: 1 });
+    assert.deepEqual(calls, [
+      ...[...legacy, 'hard_bounce', 'invalid_email'].map((reason) => ['record_bounce', { p_email: 'Suppressed@example.org', p_reason: reason }]),
+      ['record_email_unsubscribe', { p_email: 'example@grantbase.ng', p_event_at: '2023-11-14T22:13:21.000Z' }],
+    ]);
+  }
+});
+test('W-12d a successful empty PostgREST bounce response does not drop a later unsubscribe', async () => {
+  const requests: string[] = [];
+  const fetcher: typeof fetch = async (input) => {
+    const path = new URL(String(input)).pathname;
+    requests.push(path);
+    return path.endsWith('/record_bounce') ? new Response(null, { status: 204 }) : Response.json(true);
+  };
+  const r = await handle(post('/webhooks/email', [
+    { event: 'hard_bounce', email: 'bounce@example.invalid' },
+    { event: 'unsubscribed', email: 'leave@example.invalid', ts_event: 1_700_000_000 },
+  ], { Authorization: 'Bearer whk' }), env, { fetcher });
+  assert.equal(r.status, 200);
+  assert.deepEqual(requests, ['/rest/v1/rpc/record_bounce', '/rest/v1/rpc/record_email_unsubscribe']);
+  assert.deepEqual(await r.json(), { suppressed: 1, unsubscribed: 1 });
+});
+test('W-12c email webhook rejects malformed unsubscribes before writing the batch', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ record_email_unsubscribe: true, record_bounce: null }, calls);
+  const validEvent = { event: 'unsubscribed', email: 'example@grantbase.ng', ts_event: 1_700_000_000 };
+  const badEvents = [
+    { ...validEvent, email: null }, { ...validEvent, email: ['x@y.co'] }, { ...validEvent, email: 'invalid' },
+    { ...validEvent, ts_event: undefined, ts_epoch: 1_700_000_000_000 },
+    { ...validEvent, ts_event: null, ts: 1_700_000_000 }, { ...validEvent, ts_event: '', ts: 1_700_000_000 },
+    ...[true, 0, -1, 1.5, '1e9', '1700000000 ', 1_700_000_000_000, Math.floor(Date.now() / 1_000) + 360]
+      .map((ts_event) => ({ ...validEvent, ts_event })),
+  ];
+
+  for (const event of badEvents) {
+    const r = await handle(post('/webhooks/email?key=whk', [validEvent, event]), env, { db, log: () => {} });
+    assert.equal(r.status, 400, JSON.stringify(event));
+  }
+  assert.deepEqual(calls, []);
+});
 
 // ---------------------------------------------------------------------------------------------- GB-F-011 Worker re-check
 const goReq = (u = '') => req(`/go/${CY}${u}`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } });
@@ -213,6 +279,26 @@ test('W-18 email webhook accepts the secret in a header, bearer or (legacy) quer
   assert.equal(noSecret.status, 401);
   const dbDown = await handle(req('/webhooks/email?key=whk', { method: 'POST', body: evt }), env, { db: fakeDb({ record_bounce: new Error('down') }) });
   assert.equal(dbDown.status, 503);
+});
+test('W-18a Brevo unsubscribe requires a configured secret and returns 503 on a database error without logging details', async () => {
+  const lines: Array<Record<string, unknown>> = [];
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const event = { event: 'unsubscribed', email: 'private@example.org', ts_event: 1_700_000_000 };
+  const db = fakeDb({ record_email_unsubscribe: new Error(`failure for ${event.email}`) }, calls);
+  const log = (line: Record<string, unknown>) => { lines.push(line); };
+  const { EMAIL_WEBHOOK_SECRET: _, ...unset } = env;
+
+  for (const [taskEnv, path] of [[unset, '?key=whk'], [{ ...env, EMAIL_WEBHOOK_SECRET: ' ' }, '?key=%20'], [env, '?key=wrong']] as const) {
+    const r = await handle(post(`/webhooks/email${path}`, event), taskEnv as Env, { db, log });
+    assert.equal(r.status, 401);
+  }
+  assert.deepEqual(calls, []);
+
+  const r = await handle(post('/webhooks/email?key=whk', event), env, { db, log });
+  assert.equal(r.status, 503);
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(await r.text(), /private@example\.org|failure for/);
+  assert.deepEqual(lines.at(-1), { event: 'request', method: 'POST', route: '/webhooks/email', status: 503 });
 });
 async function signed(body: string): Promise<Record<string, string>> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PAYSTACK_SECRET), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);

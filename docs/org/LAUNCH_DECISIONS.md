@@ -10,7 +10,7 @@
 | Secret | Where the same value belongs |
 |---|---|
 | `UNSUBSCRIBE_SECRET` | [Supabase Edge Function secrets](https://supabase.com/dashboard/project/gucafmihsysrqftdeico/functions/secrets) and [Cloudflare staging Worker settings](https://dash.cloudflare.com/?to=/:account/workers/services/view/grantbase-edge-staging/production/settings) under Variables and Secrets |
-| `EMAIL_WEBHOOK_SECRET` | The same staging Worker and the Bearer authentication token in [Brevo transactional webhooks](https://app.brevo.com/smtp/webhooks) for `https://grantbase-staging.pages.dev/webhooks/email` |
+| `EMAIL_WEBHOOK_SECRET` | The same staging Worker and the Bearer authentication token in [Brevo transactional webhooks](https://app.brevo.com/app-store/webhooks) for `https://grantbase-staging.pages.dev/webhooks/email` |
 
 The staging Worker is named **grantbase-edge-staging**. Leave regular mail off until reminders, consent changes, one-click unsubscribe, bounce suppression and pending recipients have all been checked. The previous approved inbox test was one message.
 

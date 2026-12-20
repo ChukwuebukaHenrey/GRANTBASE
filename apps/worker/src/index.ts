@@ -12,7 +12,7 @@ export interface Env extends SourceCollectorEnv {
   IP_HASH_SECRET: string;
   UNSUBSCRIBE_SECRET: string;       // shared with the dispatcher
   PAYSTACK_SECRET: string;
-  EMAIL_WEBHOOK_SECRET: string;     // shared secret in the provider's webhook URL (?key=)
+  EMAIL_WEBHOOK_SECRET: string;     // provider token supplied in Authorization or X-Webhook-Key
   SITE_ORIGIN: string;              // e.g. https://grantbase.ng
   CONSENT_TEXT_VERSION: string;     // e.g. 2026-12-v1
   RATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };   // Workers rate-limit binding (approximate)
@@ -37,6 +37,8 @@ export function supabaseDb(env: Env, fetcher: typeof fetch = fetch): Db {
         signal: AbortSignal.timeout(2500),
       });
       if (!res.ok) throw new DbError(`rpc ${fn} failed: ${res.status}`);
+      // PostgREST answers void RPCs such as record_bounce with no JSON body.
+      if (res.status === 204) return null as R;
       return (await res.json()) as R;
     },
   };
@@ -57,6 +59,11 @@ const err = (status: number, code: string, message: string) => json(status, { er
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$/;
 const PAYSTACK_REF = /^[A-Za-z0-9._=-]{1,100}$/;
+const EMAIL_SUPPRESSION_REASONS = new Map([
+  ['hard_bounce', 'hard_bounce'], ['hardBounce', 'hard_bounce'],
+  ['invalid_email', 'invalid_email'], ['invalidEmail', 'invalid_email'],
+  ['spam', 'spam'], ['blocked', 'blocked'], ['complaint', 'complaint'],
+]);
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** The Turnstile `action` each public form must be minted with (set as data-action on the widget). */
@@ -101,7 +108,10 @@ export function redactRoute(pathname: string): string {
     .replace(/[A-Za-z0-9_-]{20,}/g, '[redacted]');
 }
 
-async function readJson(req: Request, maxBytes = 8_192): Promise<Record<string, unknown> | null> {
+const isJsonObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+async function readJson(req: Request, maxBytes = 8_192): Promise<unknown> {
   if (!req.body || Number(req.headers.get('Content-Length')) > maxBytes) return null;
   const reader = req.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal:true });
@@ -117,8 +127,7 @@ async function readJson(req: Request, maxBytes = 8_192): Promise<Record<string, 
       }
       text += decoder.decode(value, {stream:true});
     }
-    const v = JSON.parse(text + decoder.decode());
-    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
+    return JSON.parse(text + decoder.decode());
   } catch { return null; }
   finally { reader.releaseLock(); }
 }
@@ -133,6 +142,14 @@ function listingUrl(value: string) {
 }
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : null);
 const optStr = (v: unknown, max: number) => (v == null || v === '' ? '' : typeof v === 'string' && v.length <= max ? v.trim() : null);
+
+function emailEventTime(event: Record<string, unknown>, now: number): string | null {
+  // Brevo sends the event time in seconds. ts_epoch describes the message time.
+  const value = Object.hasOwn(event, 'ts_event') ? event.ts_event : event.ts;
+  const seconds = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0 || seconds * 1_000 > now + 300_000) return null;
+  return new Date(seconds * 1_000).toISOString();
+}
 
 export type Logger = (line: Record<string, unknown>) => void;
 const defaultLog: Logger = (line) => console.log(JSON.stringify(line));
@@ -214,7 +231,7 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
       return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');
     }
     const body = await readJson(req);
-    if (!body) return err(400, 'invalid_body', 'Please shorten your answers and try again.');
+    if (!isJsonObject(body)) return err(400, 'invalid_body', 'Please shorten your answers and try again.');
     const ts = await verifyTurnstile(env, body.turnstile, ip, fetcher, TURNSTILE_ACTIONS[path]);
     if (ts === 'unavailable') return err(503, 'unavailable', 'The verification check is unavailable right now. Please try again shortly.');
     if (ts !== 'ok') return err(403, 'challenge_failed', 'Please complete the verification check.');
@@ -313,24 +330,50 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
     return json(200, { ok: true, campaign: campaign !== null });
   }
 
-  // ------------------------------------------------------------------ email provider events (bounces, complaints)
+  // ------------------------------------------------------------------ email provider events (bounces, complaints, unsubscribes)
   if (req.method === 'POST' && path === '/webhooks/email') {
     // preferred: secret in a header (never logged with the URL); the legacy ?key= form still works but sits in request URLs (SEC-13)
     const bearer = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
     const presented = req.headers.get('X-Webhook-Key') ?? bearer ?? url.searchParams.get('key') ?? '';
-    if (!timingSafeEqual(presented, env.EMAIL_WEBHOOK_SECRET ?? '')) return err(401, 'bad_key', 'Unknown caller.');
+    const secret = env.EMAIL_WEBHOOK_SECRET ?? '';
+    if (!secret.trim() || !timingSafeEqual(presented, secret)) return err(401, 'bad_key', 'Unknown caller.');
     const body = await readJson(req, 64_000);
-    if (!body) return err(400, 'invalid_body', 'Not JSON.');
-    const events = Array.isArray((body as { events?: unknown }).events) ? (body as { events: unknown[] }).events : [body];
-    let n = 0;
-    for (const e of events as Array<{ event?: string; email?: string }>) {
-      // hard bounces, spam complaints and invalid addresses suppress the address for everything except P0 confirmations
-      if (e.email && EMAIL.test(e.email) && ['hard_bounce', 'spam', 'invalid_email', 'blocked', 'complaint'].includes(String(e.event))) {
-        try { await db.rpc('record_bounce', { p_email: e.email, p_reason: String(e.event) }); n++; }
-        catch { return err(503, 'unavailable', 'Could not record the event right now.'); }   // provider retries the whole batch; record_bounce is idempotent
+    if (!isJsonObject(body) && !Array.isArray(body)) return err(400, 'invalid_body', 'Expected an event object or array.');
+    const events: unknown[] = Array.isArray(body) ? body : Array.isArray(body.events) ? body.events : [body];
+    const records: Array<{ email: string; eventAt: string } | { email: string; reason: string }> = [];
+    const now = Date.now();
+
+    for (const event of events) {
+      if (!isJsonObject(event) || typeof event.event !== 'string') continue;
+      if (event.event === 'unsubscribed') {
+        const email = str(event.email, 254)?.toLowerCase();
+        const eventAt = emailEventTime(event, now);
+        if (!email || !EMAIL.test(email) || !eventAt) return err(400, 'invalid_event', 'Expected a valid unsubscribe email and event timestamp.');
+        records.push({ email, eventAt });
+        continue;
       }
+
+      // Hard bounces, spam complaints and invalid addresses suppress all but P0 confirmations.
+      const reason = EMAIL_SUPPRESSION_REASONS.get(event.event);
+      if (reason && typeof event.email === 'string' && EMAIL.test(event.email)) records.push({ email: event.email, reason });
     }
-    return json(200, { suppressed: n });
+
+    let suppressed = 0, unsubscribed = 0;
+    try {
+      for (const record of records) {
+        if ('eventAt' in record) {
+          await db.rpc<boolean>('record_email_unsubscribe', { p_email: record.email, p_event_at: record.eventAt });
+          unsubscribed++;
+        } else {
+          await db.rpc('record_bounce', { p_email: record.email, p_reason: record.reason });
+          suppressed++;
+        }
+      }
+    } catch {
+      // Both operations are idempotent when Brevo retries the batch.
+      return err(503, 'unavailable', 'Could not record the event right now.');
+    }
+    return json(200, unsubscribed ? { suppressed, unsubscribed } : { suppressed });
   }
 
   return html(404, pages.notFound());

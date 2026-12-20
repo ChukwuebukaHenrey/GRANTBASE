@@ -37,7 +37,7 @@ See docs/01-runtime.md §Environments. Promotion path: PR → CI green → merge
 | `IP_HASH_SECRET` | Worker | click/report dedupe | yearly | same-day dedupe resets |
 | `UNSUBSCRIBE_SECRET` | Worker **and** dispatcher (must match) | unsubscribe links | only if leaked | every existing unsubscribe link stops working; `/u` page then offers manual unsubscribe by email (add before rotating) |
 | `PAYSTACK_SECRET` | Worker | webhook signature | per Paystack guidance | none if updated together |
-| `EMAIL_WEBHOOK_SECRET` | Worker + provider webhook URL | bounce webhook | yearly | update the provider URL at the same time |
+| `EMAIL_WEBHOOK_SECRET` | Worker + Brevo Token authentication | bounces, complaints and opt-outs | yearly | update the provider token at the same time and keep it out of URLs |
 | `BREVO_API_KEY` | Edge Function secret | dispatcher | yearly | none |
 | `DISPATCH_SECRET` | Edge Function secret + Vault (**at least 32 characters**; the dispatcher answers 500 and does nothing if unset or shorter, and compares in constant time; deploy with `--no-verify-jwt`, this secret is the only gate) | cron → dispatcher | yearly | update both, then `select cron.schedule(...)` is unchanged (it reads Vault) |
 | `GITHUB_DISPATCH_TOKEN` | Edge Function secret | trigger builds | 90 days (fine-grained PAT expiry) | builds stop silently if it expires: calendar reminder |

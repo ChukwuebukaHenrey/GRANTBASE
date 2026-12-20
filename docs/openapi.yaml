@@ -216,7 +216,7 @@ paths:
   /webhooks/email:
     post:
       tags: [webhooks]
-      summary: Email provider events (hard bounces, spam complaints)
+      summary: Email provider events for delivery suppression and optional email withdrawals
       parameters:
         - { name: key, in: query, required: false, description: "Legacy: EMAIL_WEBHOOK_SECRET in the URL (ends up in request logs; prefer a header). Compared in constant time.", schema: { type: string } }
         - { name: X-Webhook-Key, in: header, required: false, description: "Preferred: EMAIL_WEBHOOK_SECRET (or send it as `Authorization: Bearer <secret>`).", schema: { type: string } }
@@ -227,9 +227,20 @@ paths:
             schema:
               oneOf:
                 - $ref: '#/components/schemas/EmailEvent'
-                - { type: object, properties: { events: { type: array, items: { $ref: '#/components/schemas/EmailEvent' } } } }
+                - { type: object, required: [events], properties: { events: { type: array, items: { $ref: '#/components/schemas/EmailEvent' } } } }
+                - { type: array, items: { $ref: '#/components/schemas/EmailEvent' } }
       responses:
-        '200': { description: Count of suppressed addresses, content: { application/json: { schema: { type: object, properties: { suppressed: { type: integer } } } } } }
+        '200':
+          description: Acknowledged events, including retries. The unsubscribe count is omitted when zero.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [suppressed]
+                properties:
+                  suppressed: { type: integer, minimum: 0 }
+                  unsubscribed: { type: integer, minimum: 1 }
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   # ---------------------------------------------------------------- Data server (PostgREST). Paths are relative to /rest/v1.
@@ -361,13 +372,25 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, enum: [rate_limited, invalid_body, challenge_failed, validation, unavailable, bad_signature, bad_key] }
+            code: { type: string, enum: [rate_limited, invalid_body, invalid_event, challenge_failed, validation, unavailable, bad_signature, bad_key] }
             message: { type: string }
     EmailEvent:
       type: object
+      required: [event]
       properties:
-        event: { type: string, description: 'Suppresses on: hard_bounce, spam, invalid_email, blocked, complaint' }
+        event: { type: string, description: 'hard_bounce, invalid_email, blocked, spam and complaint suppress delivery. unsubscribed withdraws optional email consent.' }
         email: { type: string, format: email }
+        ts_event: { $ref: '#/components/schemas/EmailEventTime' }
+        ts: { $ref: '#/components/schemas/EmailEventTime' }
+      if: { properties: { event: { const: unsubscribed } } }
+      then:
+        required: [email]
+        anyOf: [{ required: [ts_event] }, { required: [ts] }]
+    EmailEventTime:
+      description: UTC event time in seconds. ts_event takes precedence over ts.
+      oneOf:
+        - { type: integer, minimum: 1 }
+        - { type: string, pattern: '^[0-9]+$' }
     Save:
       type: object
       required: [member_id, cycle_id]
