@@ -6,7 +6,12 @@ begin;
 select t.as_owner();
 select t.ok(has_function_privilege('anon','public.staging_destination(uuid)','execute')
     and not has_function_privilege('authenticated','public.staging_destination(uuid)','execute')
-    and not has_table_privilege('anon','public.publication_version','select'), 'SG01 anonymous lookup exposes no raw publication access');
+    and not has_table_privilege('anon','public.publication_version','select')
+    and not has_table_privilege('anon','app.staging_approved_link','select')
+    and not has_table_privilege('authenticated','app.staging_approved_link','select,insert,update,delete')
+    and not has_table_privilege('service_role','app.staging_approved_link','select,insert,update,delete')
+    and not has_function_privilege('anon','app.staging_link_projection(public.publication_version)','execute'),
+  'SG01 anonymous lookup exposes neither publications nor private link data');
 
 insert into public.organisation(name,official_domain,verified_at)
   values ('Staging link test','staging-go.example.org',now()) returning id as org \gset
@@ -59,14 +64,31 @@ select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is nul
 reset role;
 update public.organisation set verified_at=now() where id=:'org';
 
+update public.organisation set official_domain='different-staging-go.example.org' where id=:'org';
+set local role anon;
+select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is null, 'SG10 the verified current domain must match the approval');
+reset role;
+update public.organisation set official_domain='staging-go.example.org' where id=:'org';
+
 update public.cycle set risk_score=20 where id=(:'ids'::jsonb->>'current')::uuid;
 set local role anon;
 select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is null, 'SG07 elevated live risk applies before republish');
 reset role;
-update public.cycle set risk_score=0, deadline_at=now()+interval '2 days' where id=(:'ids'::jsonb->>'current')::uuid;
+update public.cycle set risk_score=0, deadline_at=now()+interval '2 days', official_url='https://staging-go.example.org/next'
+where id=(:'ids'::jsonb->>'current')::uuid;
 select t.as_user('authenticated','00000000-0000-0000-0000-0000000000a1');
 select public.publish_cycle((:'ids'::jsonb->>'current')::uuid)->>'version_id' as latest \gset
 reset role;
+set local role anon;
+select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid)->>'url' = 'https://staging-go.example.org/next',
+  'SG11 publishing refreshes the resolver in the same transaction');
+reset role;
+update app.staging_approved_link set snapshot_hash='stale-fixture-hash' where version_id=:'latest';
+set local role anon;
+select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is null, 'SG12 stale link data cannot resolve or fall back');
+reset role;
+update app.staging_approved_link link set snapshot_hash=v.snapshot_hash from public.publication_version v
+where link.version_id=:'latest' and v.id=link.version_id;
 -- Age published test snapshots without sleeping or allowing a past deadline at publish time.
 alter table public.publication_version disable trigger publication_version_guard;
 with aged as (
@@ -79,9 +101,32 @@ with aged as (
 update public.publication_version v set snapshot=aged.snapshot, snapshot_hash=app.sha256_hex(aged.snapshot::text)
 from aged where v.id=aged.id;
 alter table public.publication_version enable trigger publication_version_guard;
+select t.ok((select count(*)=2 and bool_and(link.snapshot_hash=v.snapshot_hash
+    and link.deadline_at is not distinct from (v.snapshot->>'deadline_at')::timestamptz
+    and link.registration_checked_at is not distinct from case when (v.snapshot->>'open_when_checked')::boolean
+      then (v.snapshot->>'last_checked_at')::timestamptz end)
+  from app.staging_approved_link link join public.publication_version v on v.id=link.version_id
+  where v.id=:'latest' or v.cycle_id=(:'ids'::jsonb->>'fresh')::uuid),
+  'SG15 snapshot changes refresh projected deadlines and the matching hash');
 update public.cycle set deadline_at=now()+interval '7 days' where id=(:'ids'::jsonb->>'current')::uuid;
 set local role anon;
 select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is null, 'SG08 expired latest approval cannot fall back or use an unpublished extension');
 select t.ok(public.staging_destination((:'ids'::jsonb->>'fresh')::uuid) is null, 'SG09 an undated registration expires at 168 hours');
+reset role;
+
+-- Change only the stored score of this test approval, leaving its projection intact.
+alter table public.publication_version disable trigger publication_version_guard;
+update public.publication_version set risk_score=20 where cycle_id=(:'ids'::jsonb->>'rolling')::uuid;
+set local role anon;
+select t.ok(public.staging_destination((:'ids'::jsonb->>'rolling')::uuid) is null, 'SG13 the current approved score is checked outside the projection');
+reset role;
+update public.publication_version set risk_score=0 where cycle_id=(:'ids'::jsonb->>'rolling')::uuid;
+alter table public.publication_version enable trigger publication_version_guard;
+
+-- Model a newly blocked host after backfill. Rollback restores the shared-host function.
+create or replace function app.is_shared_host(h text) returns boolean
+language sql immutable set search_path = pg_catalog, pg_temp as $$ select h = 'staging-go.example.org' $$;
+set local role anon;
+select t.ok(public.staging_destination((:'ids'::jsonb->>'rolling')::uuid) is null, 'SG14 live host policy rejects an existing projection');
 reset role;
 rollback;

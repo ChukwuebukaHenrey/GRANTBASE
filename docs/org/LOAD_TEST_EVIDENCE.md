@@ -35,8 +35,23 @@ The catalogue view and the resolver each joined the cycle and publication data. 
 | PostgreSQL, target 50 transactions/s for 12 s per version | Mean 13.50 ms, p95 21.32 ms, p99 41.18 ms | Mean 4.63 ms, p95 8.41 ms, p99 22.42 ms |
 | Pages loopback, 50 requests/s for 5 s per version | p95 424.30 ms, p99 541.54 ms | p95 351.81 ms, p99 426.81 ms |
 
-Both runs had zero errors in each configuration. The loopback comparison ran during other local database tests and includes client scheduling delay. A separate smoke run of the updated resolver verified all 250 responses with p95 36.35 ms and p99 58.37 ms. The short comparisons measure local behavior. The effect on hosted timeouts remains unverified.
+Both runs had zero errors in each configuration. The loopback comparison ran during other local database tests and includes client scheduling delay. A separate smoke run of the updated resolver verified all 250 responses with p95 36.35 ms and p99 58.37 ms. The short comparisons measure local behavior.
 
-## Hosted launch checks
+The next change moved checks that only depend on an approved publication to a private table keyed by version and hash. Live checks still include verification, organisation domain, host policy, blocks, publication state, risk and deadlines. Reapplying the installer recalculates historical checks. All 92 local cycles and all 76 staging cycles, including drafts, returned the same decisions as before.
 
-The local runs cover application and database behavior with fixtures. Hosted Supabase authentication, PostgREST, mail delivery, Cloudflare routing and Nigerian network latency still require a hosted test window. Follow the five-minute `/go` check in the [testing plan](../10-testing.md), record p95 and response errors, and verify hosted authentication and application-link capacity per the [launch decisions](LAUNCH_DECISIONS.md). The [operations guide](../09-operations.md) uses an alert threshold of p95 above 400 ms from Nigeria over one day.
+On a fresh matched anonymous RPC benchmark the warm database mean fell from 2.62 to 0.76 ms. At a target of 50 requests per second, client p95 fell from 6.99 to 4.36 ms with zero errors. The local Pages smoke run passed all 250 checks.
+
+## Hosted application links on 20 December 2026
+
+The staging exercise used five verified public cycles. Each request went from a hosted Supabase function to Cloudflare Pages, through the anonymous PostgREST resolver and back. The test required an exact 302 destination and never followed it to the organiser. No email, synthetic signup, student data or production traffic was involved. Each scheduled window stopped at 44 outstanding requests, on a wrong destination, on HTTP 429 or after three errors. A client timeout was 3.5 seconds. Already scheduled windows could still finish. Only aggregate measurements were retained.
+
+| Staging run | Requests recorded | Errors | p95 | Result |
+|---|---:|---:|---:|---|
+| Initial timer | 14,400 | 0 | 98 ms | 48/s over five minutes. The timer skipped 600 slots. |
+| Corrected timer | 3,931 | 59 | 169 ms | Stopped under load. |
+| Reused the latest snapshot | 4,980 | 26 | 140 ms | Stopped under load. One scheduled window has no result. |
+| Prechecked immutable fields | 14,985 | 0 | 92 ms | Completed 300 seconds at 49.95/s. 15 slots skipped. |
+
+The final observed p50 was 62 ms and p99 was 167 ms. The run covered all 20 consecutive windows. The scheduler missed part of the exact 15,000-request target. A failed network request does not identify which upstream component caused the delay. The temporary test route was removed after the exercise.
+
+This measures the staging redirect route from a hosted runner. It cannot establish throughput for concurrent signups, provider mail, the production click ledger or clients in Nigeria. Measure these separately before launch. The [operations guide](../09-operations.md) uses an alert threshold of p95 above 400 ms from Nigeria over one day.

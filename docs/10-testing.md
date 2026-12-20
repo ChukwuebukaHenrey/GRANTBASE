@@ -60,7 +60,7 @@ CI (`.github/workflows/ci.yml`) runs all of them on every PR against a Postgres 
 
 ## Manual QA before launch (staging)
 
-1. Sign up with a new email on a phone; open the link in the Gmail app; confirm one tap signs in.
+1. On a phone, sign up with a new email, confirm adulthood, copy the code from Gmail and verify that it opens the correct account. Test any compatibility link separately and check that the callback asks before continuing.
 2. Try signing up without ticking 18+: the form refuses; via API the trigger refuses (GB001).
 3. Save a listing; confirm the reminder arrives when the deadline is moved to 2 days out and `plan_reminders` runs.
 4. Publish a correction to a saved listing; confirm the "Updated" email.
@@ -68,8 +68,8 @@ CI (`.github/workflows/ci.yml`) runs all of them on every PR against a Postgres 
 6. Report a listing from two different networks; confirm quarantine.
 7. Subscribe, confirm, receive a digest, unsubscribe from the Gmail "Unsubscribe" header link.
 8. Pay a test Paystack charge; confirm the campaign activates once even if the webhook is replayed.
-9. Run Lighthouse on `/`, `/browse`, one `/p/*` on a throttled "Slow 4G" profile: performance ≥ 90, accessibility = 100.
-10. Delete the account; confirm saves and calendar link are gone and the calendar URL returns an empty feed.
+9. Run Lighthouse on `/`, `/discover` and one `/p/*` with Slow 4G throttling. Require performance ≥ 90 and accessibility = 100.
+10. Use a disposable account. Save a dated listing, rotate its calendar link and verify the latest URL returns the event. Delete the account. Confirm the saves are gone and that the same URL returns no events.
 
 ## Regenerating generated docs
 

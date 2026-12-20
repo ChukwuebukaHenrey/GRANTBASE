@@ -358,6 +358,10 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   .acct-form .auth-options p {display:flex;align-items:center;gap:10px;margin-top:18px}
   .auth-options p::after,.auth-options p::before {content:"";height:1px;background:#d3ddd7;flex:1}
   .service-head p {overflow-wrap:anywhere;margin:12px auto}
+  @media (prefers-reduced-motion:no-preference) {
+    #me .service-head {animation-name:account-heading-in}
+    @keyframes account-heading-in {from {translate:0 12px}}
+  }
   #me .service-head .btn {margin:4px}
   .acct-grid {display:grid;gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);max-width:1000px;margin:auto;align-items:start}
   .acct-grid h2 {margin:0 0 14px}

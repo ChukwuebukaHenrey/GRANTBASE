@@ -63,8 +63,17 @@ select t.ok((select doc ? 'risk_score' from public.v_public_cycle) = false, 'T04
 reset role;
 
 -- ------------------------------------------------------------------ T05-T06 members, saves, 18+
-do $$ begin insert into auth.users(email, raw_user_meta_data) values ('minor@example.test', '{}'); raise exception 'FAIL: under-18 signup';
-exception when raise_exception then raise notice 'ok - T06a signup without the 18+ declaration is refused'; end $$;
+do $$
+begin
+  begin
+    insert into auth.users(email, raw_user_meta_data) values ('minor@example.test', '{}');
+  exception when raise_exception then
+    if sqlerrm not like 'GB001 %' then raise; end if;
+    raise notice 'ok - T06a signup without the 18+ declaration is refused with GB001';
+    return;
+  end;
+  raise exception 'FAIL: T06a signup without the 18+ declaration was accepted';
+end $$;
 select t.ok(exists (select 1 from public.member where id = '00000000-0000-0000-0000-0000000000b1'), 'T06b member row created at signup');
 
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000b1');
@@ -246,6 +255,7 @@ select t.ok(not exists (select 1 from public.save where member_id = '00000000-00
 select t.ok((select member_id from public.click where token = 'tok1') is null, 'T15g clicks are de-linked from the deleted member');
 select t.ok(exists (select 1 from public.consent where subject_id = '00000000-0000-0000-0000-0000000000b1'), 'T15h consent evidence is retained');
 select t.as_user('service_role', null);
+select t.ok((select count(*) from public.calendar_feed('cal-2')) = 0, 'T15f2 deleting the account empties its previously active calendar feed');
 select t.ok((public.expire_cycles(now() + interval '30 days') ->> 'closed')::int = 1, 'T15i expiry closes past-deadline cycles');
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c1', null, 'ip99', 'browser', false, 'web') ->> 'status') = 'closed', 'T15j /go sees closed status');
 reset role;

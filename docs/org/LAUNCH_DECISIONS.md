@@ -36,6 +36,8 @@ Start at [Daily approvals](https://grantbase-staging.pages.dev/admin?queue=daily
 
 ## Before a public launch
 
+The [staging QA record](P0_STAGING_QA.md) separates the hosted checks from the local rehearsals and lists the remaining evidence for each launch gate.
+
 - Choose the domain, legal operator and working support and privacy inboxes. Connect a separate production project only after approving hosting and email costs. Have Nigerian counsel review the [four policy drafts](../legal/README.md).
 - Reserve a test window and an isolated recovery environment. Verify hosted authentication and application-link capacity, restore a hosted backup, test a phone alert and complete [manual launch checks](../10-testing.md). Use a Paystack sandbox for the replay check. Live payments are a later release.
 - Review the [release protocol](STAGING_RELEASE.md) and [staging runbook](../14-staging-handoff.md) before switching production traffic. Review the [local and hosted load results](LOAD_TEST_EVIDENCE.md) separately from the provider limits for login and email.
