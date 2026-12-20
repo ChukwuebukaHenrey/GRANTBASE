@@ -54,6 +54,47 @@ test('W-05 forms require Turnstile and validate input', async () => {
   assert.equal((await handle(post('/api/report', { cycle_id: CY, field: 'scam', turnstile: 'x' }), env, { db, fetcher: turnstileOk })).status, 202);
   assert.equal((await handle(req('/api/report', { method: 'POST', body: 'x'.repeat(9000) }), env, { db, fetcher: turnstileOk })).status, 400);
 });
+test('W-05a IPv6 reports share a rate limit and reporter hash within a /64', async () => {
+  const cases = [
+    ['2001:db8:9:10::1', 202], ['2001:0db8:0009:0010:abcd::2', 202],
+    ['2001:db8:9:11::1', 202], ['2001:db8:9:10::3', 429],
+  ] as const;
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const counts = new Map<string, number>();
+  const seen = new Set<unknown>();
+  const remoteIps: FormDataEntryValue[] = [];
+  const db = fakeDb({ submit_report: ({ p_reporter_hash }: Record<string, unknown>) => {
+    if (seen.has(p_reporter_hash)) return { status: 'duplicate' };
+    seen.add(p_reporter_hash);
+    return { status: 'received' };
+  } }, calls);
+  const fetcher: typeof fetch = async (_url, init) => {
+    const ip = (init?.body as FormData).get('remoteip');
+    assert.ok(ip);
+    remoteIps.push(ip);
+    return Response.json({ success: true, hostname: 'grantbase.ng', action: 'report' });
+  };
+  const rateLimiter: Env['RATE_LIMITER'] = { limit: async ({ key }) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return { success: count <= 2 };
+  } };
+  const report = { cycle_id: CY, field: 'scam', turnstile: 'x' };
+
+  for (const [ip, status] of cases) {
+    const r = await handle(post('/api/report', report, { 'CF-Connecting-IP': ip }),
+      { ...env, TURNSTILE_REQUIRE_ACTION: '1', RATE_LIMITER: rateLimiter }, { db, fetcher, log: () => {} });
+    assert.equal(r.status, status);
+    if (status === 202) assert.deepEqual(await r.json(), { status: 'received' });
+  }
+  assert.deepEqual(remoteIps, cases.slice(0, 3).map(([ip]) => ip));
+  assert.deepEqual([...counts.values()], [3, 1]);
+  assert.equal(calls.length, 3);
+  const hashes = calls.map(([, args]) => args.p_reporter_hash);
+  assert.equal(hashes[0], hashes[1]);
+  assert.notEqual(hashes[1], hashes[2]);
+  assert.ok(hashes.every((hash) => typeof hash === 'string' && /^[A-Za-z0-9_-]{16}$/.test(hash)));
+});
 test('W-06 subscribe never reveals whether an address exists or is suppressed', async () => {
   for (const status of ['pending_confirmation', 'already_active', 'suppressed']) {
     const r = await handle(post('/api/subscribe', { email: 'a@b.co', consent: true, turnstile: 'x' }), env,

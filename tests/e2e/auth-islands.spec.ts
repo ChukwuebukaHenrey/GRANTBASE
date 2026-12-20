@@ -71,7 +71,7 @@ test.describe('S7 /account signed out', () => {
     await expect(page.locator('#signin')).toContainText("Sign in to save opportunities and manage deadline reminders.");
     await expect(f.getByLabel('Email address')).toBeVisible();
     await expect(f.getByLabel('I am 18 or older')).toHaveAttribute('required', '');
-    await expect(f).toContainText('Accounts are for people aged 18 and over. You can still browse and get the weekly digest without one.');
+    await expect(f).toContainText('You can browse without an account. You must be 18 or older to create an account or subscribe to the weekly digest.')
     const rem = f.getByLabel('Turn on email reminders for saved opportunities with confirmed deadline times');
     await expect(rem).not.toBeChecked();
     await expect(f).toContainText('By continuing you agree to the terms and confirm you have read the privacy notice.');

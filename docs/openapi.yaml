@@ -66,7 +66,7 @@ paths:
     post:
       tags: [forms]
       summary: Report a problem with a listing
-      description: Two reports from different people quarantine the listing and block /go until an admin reviews it (T10, T20b).
+      description: Two open scam reports from different network identifiers on the same UTC day quarantine the listing and block /go until an admin reviews it (T10, T20b).
       requestBody:
         required: true
         content:

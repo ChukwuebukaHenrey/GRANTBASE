@@ -37,6 +37,7 @@ const confirmations = [
       <label class="mobile-queues"><span class="visually-hidden">Choose queue</span><select id="queue-picker"></select></label>
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
+      <button class="btn secondary" data-q="quarantined">Quarantined</button>
       <button class="btn secondary" data-q="published" data-admin-only hidden>Published</button>
       <button class="btn secondary" data-q="rules">Eligibility reviews</button>
       <button class="btn secondary" data-q="registrations" data-admin-only hidden>Weekly registration checks</button>
@@ -51,7 +52,9 @@ const confirmations = [
     </aside>
     <div class="workspace-main">
     <header class="workspace-heading">
-      <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p></div>
+      <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p>
+        <p id="quarantine-incident" class="quarantine-incident" role="status" hidden><span id="quarantine-incident-copy"></span> <a id="quarantine-incident-link" href="#quarantined" hidden>Review quarantined listings</a> <button type="button" id="quarantine-incident-retry" class="btn secondary small" hidden>Try again</button></p>
+      </div>
       <Stamp kind="file" />
     </header>
     <p class="coverage"><span id="eligibility-coverage" role="status">Checking eligibility coverage…</span>
@@ -1121,6 +1124,7 @@ const confirmations = [
       pager(box, page, data.length, count, refreshPage);
     }
     async function open(id: string, afterChange = false, expected?: LinkedQueue) {
+      if (afterChange) void refreshQuarantineIncident();
       if (expected === 'published' && !isAdmin) return;
       if (!afterChange && !canLeave()) return;
       const snapshot = changes;
@@ -1168,6 +1172,38 @@ const confirmations = [
       const problems = await reading;
       if (request === selection) showProblems(problems);
     }
+    const incident = $<HTMLParagraphElement>('#quarantine-incident');
+    const incidentCopy = $('#quarantine-incident-copy');
+    const incidentLink = $<HTMLAnchorElement>('#quarantine-incident-link');
+    const incidentRetry = $<HTMLButtonElement>('#quarantine-incident-retry');
+    let incidentRequest = 0;
+    async function refreshQuarantineIncident() {
+      if (!activeViewer()) return;
+      const request = ++incidentRequest;
+      incident.hidden = false;
+      incidentCopy.textContent = 'Checking for quarantined listings…';
+      incidentLink.hidden = true;
+      incidentRetry.hidden = true;
+      const { count, error } = await supabase.from('cycle').select('id', { count:'exact', head:true }).eq('status','quarantined');
+      if (!activeViewer() || request !== incidentRequest) return;
+      if (error || count === null) {
+        incidentCopy.textContent = 'Could not check quarantined listings.';
+        incidentRetry.hidden = false;
+        return;
+      }
+      incidentRetry.hidden = true;
+      if (count) {
+        incidentCopy.textContent = `${count} listing${count === 1 ? '' : 's'} quarantined and awaiting review.`;
+        incidentLink.hidden = false;
+      } else {
+        incidentCopy.textContent = 'No listings are quarantined and awaiting review.';
+      }
+    }
+    incidentRetry.onclick = () => { void refreshQuarantineIncident(); };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void refreshQuarantineIncident();
+    });
+    incidentLink.onclick = event => { event.preventDefault(); void show('quarantined', true); };
     document.querySelectorAll<HTMLElement>('[data-admin-only]').forEach(el => { el.hidden = !isAdmin; });
     for (const b of queues) {
       if (b.hidden) continue;
@@ -1178,6 +1214,7 @@ const confirmations = [
     picker.add(new Option('Choose queue', 'new'));
     picker.querySelector<HTMLOptionElement>('[value="new"]')!.disabled = true;
     picker.onchange = () => show(picker.value, true);
+    void refreshQuarantineIncident();
     // A copied queue link is read-only on arrival, even for an authenticated administrator.
     if (linked && canLink(linkedQueue) && (linkedQueue !== 'published' || isAdmin)) {
       const request = selection + 1;
@@ -1213,6 +1250,9 @@ const confirmations = [
   .queues .btn:last-child {background:white;color:var(--forest);justify-content:center;margin-top:16px}
   .workspace-side :focus-visible {outline-color:var(--citron)}
   .workspace-heading {background:var(--sky);border-radius:28px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px clamp(20px,3vw,38px);margin-bottom:20px}
+  .quarantine-incident {font-size:.95rem;margin:10px 0 0;line-height:1.5}
+  .quarantine-incident a {font-weight:700;text-underline-offset:3px;margin-inline-start:6px}
+  .quarantine-incident .btn {margin-inline-start:6px}
   .workspace-heading :global(.stamp) {width:clamp(76px,11vw,160px)}
   .ws-title {font-size:1rem;margin:0 0 6px;font-weight:500;letter-spacing:0}
   #queue-title {scroll-margin-block:6rem 2rem;font-size:clamp(1.75rem,3.45vw,3.2rem);line-height:1.07;letter-spacing:-.05em;font-weight:600;margin:0;text-wrap:balance}

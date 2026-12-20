@@ -1,5 +1,9 @@
 # Handoff — continuation state
 
+**20 December 2026** · The current staging branch is `feat/automated-source-collection`. Use [the staging handoff](../14-staging-handoff.md), [owner decisions](LAUNCH_DECISIONS.md) and [release checks](STAGING_RELEASE.md) for current work. Earlier build notes below are historical.
+
+## Earlier integration notes
+
 > **Latest (2 Dec 2026, later):** wave 3 merged — migrations 0008 (lifecycle/notifications/privacy) and 0009 (pre-launch security) verified by independent audit G3 (MERGE WITH FOLLOW-UPS). Before-launch queue: GB-F-056..059 (SEC-65, 66, 60+LOG-41, 61) and privacy GB-F-065 (needs counsel). Then R3 round 2 (eligibility).
 >
 > **Earlier (2 Dec 2026):** founder priorities 1 and 2 are DONE and merged: (1) browser suite re-pointed at the approved design — strict run 823 passed / 0 failed (TEST_EVIDENCE §4); (2) migration 0007 publishing integrity merged after independent cycle-2 audit G1d ("MERGE WITH FOLLOW-UPS") — 300 DB assertions, /go contract restored (TEST_EVIDENCE §5). Next queue (founder to choose): pre-launch follow-ups GB-F-045..049 and 053 (Medium); R2 lifecycle/notifications/privacy (draft on fix/R2-lifecycle); R3 round 2 eligibility (GB-F-014 LOG-08, 039, 040, 041 checkCatalogue part). Run at most 2 agents at once.

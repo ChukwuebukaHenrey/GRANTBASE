@@ -229,12 +229,12 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
 
   // ------------------------------------------------------------------ public forms (Turnstile + rate limit)
   if (req.method === 'POST' && ['/api/report', '/api/submit', '/api/subscribe', '/api/enquiry'].includes(path)) {
-    // A subscriber's IPv6 addresses share one /64 quota. Turnstile still sees the client address.
-    const formSource = path === '/api/subscribe' ? ipKeys(ip).src : ip;
+    const needsHash = path === '/api/report' || path === '/api/subscribe';
+    // Reports and subscriptions group IPv6 addresses within each /64. Turnstile still sees the client address.
+    const formSource = needsHash ? ipKeys(ip).src : ip;
     const rate = await rateCheck(env, `${path}:${formSource}`);
     if (rate === 'limited') return json(429,
       {error:{code:'rate_limited', message:'Too many requests. Try again in a minute.'}}, {'Retry-After':'60'});
-    const needsHash = path === '/api/report' || path === '/api/subscribe';
     if (rate === 'unavailable' || !env.TURNSTILE_SECRET?.trim() || (needsHash && !env.IP_HASH_SECRET?.trim()) ||
         (path === '/api/subscribe' && (!env.UNSUBSCRIBE_SECRET?.trim() || !env.CONSENT_TEXT_VERSION?.trim()))) {
       return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');
@@ -254,7 +254,7 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
         if (!cycle || !UUID.test(cycle) || !field || !['deadline', 'link', 'eligibility', 'scam', 'other'].includes(field) || note === null)
           return err(422, 'validation', 'Select a problem and limit the details to 1,000 characters.');
         const r = await db.rpc<{ status: string }>('submit_report', { p_cycle: cycle, p_field: field, p_note: note,
-          p_reporter_hash: await ipHash(ip, env.IP_HASH_SECRET, today()) });
+          p_reporter_hash: await ipHash(formSource, env.IP_HASH_SECRET, today()) });
         if (r?.status === 'unknown_cycle') return json(404, {status:'not_found'});
         if (r?.status !== 'received' && r?.status !== 'duplicate') throw new DbError('Invalid report receipt');
         return json(202, {status:'received'});

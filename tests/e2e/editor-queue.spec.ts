@@ -16,19 +16,30 @@ const weekly = [
   {id:'past',last_checked_at:'2030-12-25T23:00:00Z'},
   {id:'missing',last_checked_at:null},
 ].map(row => ({...row,programme,label:row.id,status:row.id === 'past' ? 'quarantined' : 'published',open_when_checked:true}));
+const quarantined = {...today,id:'quarantined',label:'Quarantined cohort',status:'quarantined'};
 
-async function mount(page: Page, mode: 'review'|'weekly'|'failure'|'focus'|'duplicate') {
+async function mount(page: Page, mode: 'review'|'weekly'|'failure'|'focus'|'duplicate'|'quarantine'|'quarantine-empty'|'quarantine-failure') {
   await isolate(page,true);
   await page.clock.install({time:new Date('2031-01-01T23:00:00Z')});
   await seedSession(page);
   const writes: string[] = [];
   let fail = mode === 'failure';
+  let incidentFail = mode === 'quarantine-failure';
   await page.route(/fixture-test\.supabase\.co\/rest\/v1\//, route => {
     const req = route.request();
     const url = new URL(req.url());
     const key = url.pathname.split('/').pop()!;
     if (key === 'cycle') {
       const params = url.searchParams;
+      if (params.get('status') === 'eq.quarantined') {
+        if (req.method() === 'HEAD') {
+          if (incidentFail) { incidentFail = false; return route.fulfill({status:403,body:''}); }
+          const count = mode === 'quarantine' ? 1 : 0;
+          return route.fulfill({status:200,body:'',headers:{'access-control-expose-headers':'content-range','content-range':`*/${count}`}});
+        }
+        const data = mode === 'quarantine' ? [quarantined] : [];
+        return route.fulfill({json:data,headers:{'access-control-expose-headers':'content-range','content-range':data.length ? '0-0/1' : '*/0'}});
+      }
       const rows = params.get('open_when_checked') === 'eq.true' ? weekly : mode === 'weekly' ? [] :
         mode === 'focus' ? [...review, ...[1,2,3].map(minute => ({
           ...today,id:'timed-'+minute,deadline_on:null,deadline_at:'2031-01-01T23:0'+minute+':00Z',
@@ -133,6 +144,31 @@ test('a duplicate cycle across batches fails even when the total is unchanged', 
   await expect(queue.getByRole('alert')).toContainText('Could not load this queue');
   await expect(queue.locator('.card')).toHaveCount(0);
   await expect(queue.getByRole('button',{name:'Try again'})).toBeVisible();
+});
+
+test('staff incident count links directly to quarantined listings', async ({page}) => {
+  await mount(page,'quarantine');
+  const indicator = page.getByRole('status').filter({hasText:'quarantined and awaiting review'});
+  await expect(indicator).toContainText('1 listing quarantined and awaiting review.');
+  const link = indicator.getByRole('link',{name:'Review quarantined listings'});
+  await link.click();
+  await expect(page.locator('[data-q=quarantined]')).toHaveAttribute('aria-current','page');
+  await expect(page.locator('#queue')).toContainText('Quarantined cohort');
+});
+
+test('staff incident count handles zero and a failed check with retry', async ({page}) => {
+  await mount(page,'quarantine-empty');
+  const indicator = page.locator('#quarantine-incident');
+  await expect(indicator).toContainText('No listings are quarantined and awaiting review.');
+  await expect(indicator.getByRole('link')).toBeHidden();
+});
+
+test('staff incident count reports errors and can retry', async ({page}) => {
+  await mount(page,'quarantine-failure');
+  const indicator = page.locator('#quarantine-incident');
+  await expect(indicator).toContainText('Could not check quarantined listings.');
+  await indicator.getByRole('button',{name:'Try again'}).click();
+  await expect(indicator).toContainText('No listings are quarantined and awaiting review.');
 });
 
 test('timed updates keep keyboard focus on a listing or pager, falling back to the filter', async ({page}) => {

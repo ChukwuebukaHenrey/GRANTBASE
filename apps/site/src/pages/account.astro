@@ -24,7 +24,7 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
     <p id="save-pending" hidden>We’ll save this opportunity when you finish signing in on this browser.</p>
     <form id="magic" class="acct-form" novalidate>
       <label class="check"><input name="adult" type="checkbox" required /> <span>I am 18 or older</span></label>
-      <p class="muted">Accounts are for people aged 18 and over. You can still browse{!digestPaused && ' and get the weekly digest'} without one.</p>
+      <p class="muted">You can browse without an account. You must be 18 or older to create an account{!digestPaused && ' or subscribe to the weekly digest'}.</p>
       {paused && <p class="muted">Staging saves your preference. Reminder emails are paused.</p>}
       <label class="check"><input name="reminders" type="checkbox" /> <span>Turn on email reminders for saved opportunities with confirmed deadline times</span></label>
       <p class="muted">Leave unchecked to keep your current preference.</p>

@@ -1,7 +1,7 @@
 // User-facing copy for every database error code (GBnnn). The admin editor and the site show these instead of
 // raw Postgres messages. Test P-ERR scans the migrations so a new code cannot ship without copy.
 export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; message: string }> = {
-  GB001: { who: 'member', message: 'Accounts are for people aged 18 or over. You can still browse and get the weekly digest.' },
+  GB001: { who: 'member', message: 'Accounts and the weekly digest are for people aged 18 or over. You can still browse opportunities.' },
   GB010: { who: 'staff', message: 'Use the Publish or Withdraw buttons to change status; it can\'t be edited directly.' },
   GB020: { who: 'staff', message: 'Your role can\'t do this. Ask an admin.' },
   GB021: { who: 'staff', message: 'This cycle no longer exists. Refresh the page.' },
@@ -15,7 +15,8 @@ export const DB_ERRORS: Record<string, { who: 'member' | 'staff' | 'system'; mes
   GB029: { who: 'staff', message: 'Only withdrawn or quarantined cycles can be reinstated.' },
   GB030: { who: 'member', message: 'Please sign in again.' },
   GB031: { who: 'staff', message: 'The apply link isn\'t on the organisation\'s own website. An admin must approve off-domain links.' },
-  GB032: { who: 'staff', message: 'Two people reported this listing, so it is quarantined. An admin must review it before it goes back up.' },
+  GB032: { who: 'staff', message: 'Scam reports from two networks put this listing on hold. An admin must review it before it goes back up.' },
+  GB088: { who: 'staff', message: 'Remove test labels and replace example links with official sources before publishing.' },
   GB034: { who: 'staff', message: 'This listing has some risk signals, so a different editor must review and publish it. Ask a colleague.' },
   GB033: { who: 'staff', message: 'Only an admin can lower a risk score.' },
   GB035: { who: 'staff', message: 'This source can\'t be checked yet. Record its permission (allowed or restricted, with the robots.txt or terms basis) first. Forbidden or inactive sources can\'t be checked.' },

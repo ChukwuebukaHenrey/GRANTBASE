@@ -68,6 +68,14 @@ Apply [staging-reminder-delivery.sql](../db/staging-reminder-delivery.sql) on th
 
 To pause new claims, run `update app.staging_mail_controls set reminders_enabled = false where singleton` with the broader switch still off. Check for `emailMode="off"`, remove the Pages flag and rebuild. Previously claimed messages can still finish. Check their status before resuming.
 
+### Protect published listings
+
+Apply migrations 0022 through 0025 in order. Run [production-catalogue-guard.sql](../db/production-catalogue-guard.sql) on hosted databases after the migrations. This step keeps test markers and reserved links out of approved snapshots. Local fixtures intentionally use reserved domains. Test 110 checks the hosted guard separately with a rollback.
+
+- A publication now keeps its original programme and organisation references. Older approvals remain on their original listings. An editor reusing text on another intake may need a fresh independent review.
+- Check exact destinations on shared services and payment pages. If a verified organiser uses a hosted form, use the existing admin approval flow for the exact link. A domain alone does not establish ownership of every form.
+- For two open scam reports from separate networks on a single UTC day, check **Admin → Quarantined**. The incident count refreshes when a staff member returns to the tab or changes a listing. Network identifiers are approximate. Review reports and evidence before reinstating a listing. IPv6 sources now share a /64 limit. Previous hashes expire on the existing schedule.
+
 ### Test weekly digests separately
 
 Apply migrations 0022 through 0024 and the staging reminder scripts. Apply [staging-digest-delivery.sql](../db/staging-digest-delivery.sql) and [staging-digest-check.sql](../db/staging-digest-check.sql) to staging only. Deploy the matching Worker, dispatcher and Pages build. Newly created switches start disabled. Existing switches keep their value.

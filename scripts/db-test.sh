@@ -58,3 +58,6 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/107_editorial_integrity.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/108_unsubscribe_handoff.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/109_subscription_quota.sql
 DB="$DB" bash db/test/109_subscription_quota.sh
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/110_fixture_guard.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/111_shared_hosts.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/112_rpc_boundaries.sql
