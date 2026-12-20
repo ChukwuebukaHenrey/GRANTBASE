@@ -1,18 +1,21 @@
 # Grantbase owner decisions
 
-**Staging review, 20 December 2026.** Users can submit opportunities, sync calendars, report listings and send enquiries. Reminders and digest emails remain paused. Keep production separate.
+**Staging review, 20 December 2026.** Users can submit opportunities, sync calendars, report listings, send enquiries and opt in to deadline reminders. Weekly digests and other queued email types remain paused. Keep production separate.
 
 ## What can be approved now
 
 1. **Review two corrections** in a signed-in administrator account. Open [Femi Bewaji](https://grantbase-staging.pages.dev/admin?cycle=f7c7e79c-65f9-443e-8db5-3607fd6b8d21) and compare with the [foundation’s deadline](https://femibewajifoundation.org/programs/undergraduate). The proposed date is 8 January 2027, with no time or reminder. Open [Hansen](https://grantbase-staging.pages.dev/admin?cycle=b44a1dae-e64e-4c09-a1da-f9da4dd882ea) and compare with the [FAQ](https://hansenleadershipinstitute.org/faq/). Costs after selection leave the application charge unconfirmed. Check the six review items and choose **Publish changes** only when satisfied. Both previous versions stay public until then.
-2. **Connect email controls** with two different random values generated in a password manager. Store each pair as secrets. Keep the values out of chat and source control.
+
+## Email controls
+
+The [staging runbook](../14-staging-handoff.md#enable-only-deadline-reminders) covers the reminder switch and rollback. Keep these two values distinct and private when rotating them.
 
 | Secret | Where the same value belongs |
 |---|---|
 | `UNSUBSCRIBE_SECRET` | [Supabase Edge Function secrets](https://supabase.com/dashboard/project/gucafmihsysrqftdeico/functions/secrets) and [Cloudflare staging Worker settings](https://dash.cloudflare.com/?to=/:account/workers/services/view/grantbase-edge-staging/production/settings) under Variables and Secrets |
-| `EMAIL_WEBHOOK_SECRET` | The same staging Worker and the Bearer authentication token in [Brevo transactional webhooks](https://app.brevo.com/app-store/webhooks) for `https://grantbase-staging.pages.dev/webhooks/email` |
+| `EMAIL_WEBHOOK_SECRET` | The same staging Worker and the authenticated header in [Brevo transactional webhooks](https://app.brevo.com/app-store/webhooks) for `https://grantbase-staging.pages.dev/webhooks/email` |
 
-The staging Worker is named **grantbase-edge-staging**. Leave regular mail off until reminders, consent changes, one-click unsubscribe, bounce suppression and pending recipients have all been checked. The previous approved inbox test was one message.
+The staging Worker is named **grantbase-edge-staging**. The one-time sender check reached the connected inbox. The scheduled queue was empty at activation. Before enabling other email types, verify digest confirmation and one-click unsubscribe, then review pending recipients again.
 
 ## Editorial queue
 

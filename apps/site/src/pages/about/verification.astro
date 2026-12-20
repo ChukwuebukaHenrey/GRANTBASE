@@ -12,7 +12,7 @@ const examples = DOCS.filter(d => isOpen(d, now)).map(d => ({
 }));
 const example = examples.find(item => item.quote);
 const icons = ['eye','shield','clock','flag','bin'] as const;
-const {formsPaused, remindersPaused} = availability(Astro.site);
+const {formsPaused} = availability(Astro.site);
 const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
 const steps = [
   ['Official source only.', "Every listing links to the organiser's own website. We record the organiser’s wording on eligibility and deadlines. If there’s no deadline, we check for rolling admission or evidence that registration is open."],
@@ -20,7 +20,7 @@ const steps = [
   ['Re-checks.', 'Each listing shows when we last checked it. Saved opportunities are re-checked before reminders go out.'],
   ['Reports.', formsPaused ? 'Reports are paused on staging. Check the organiser’s own website before applying.'
     : 'Anyone can report a problem. Independent scam reports can pause an application link until an editor reviews the listing.'],
-  ['Removal.', remindersPaused ? 'Email alerts are paused on staging. If a saved listing disappears, check with the organiser before applying.'
+  ['Removal.', staging ? 'Removal alerts are paused on staging. If a saved listing disappears, check with the organiser before applying.'
     : 'If we remove something you saved, we email you straight away and tell you not to pay anyone about it.'],
 ];
 ---

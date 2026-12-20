@@ -28,7 +28,7 @@ Project `gucafmihsysrqftdeico` has the application tracker migration 0015. It us
 2. Run `bash scripts/bundle-dispatcher.sh`, then `deno run --allow-env --node-modules-dir=manual tests/dispatcher-smoke.ts` after installing dependencies. Deploy with `supabase functions deploy dispatcher --project-ref gucafmihsysrqftdeico --no-verify-jwt`. The function authenticates each request itself. Staging consumes a SHA-256 digest through a service-only RPC. The random bearer is usable once for 60 seconds. This avoids a persistent secret in the pg_net queue.
 3. Apply [db/cron.sql](../db/cron.sql). Check that the dispatch command is `select app.enqueue_staging_dispatch()`. To pause it, run `select cron.alter_job(jobid, active := false) from cron.job where jobname='dispatch';`. Use true to resume.
 4. In Cloudflare Pages → grantbase-staging → Settings → Builds → Deploy hooks, create a hook for `feat/automated-source-collection`. Save the full URL in Supabase Edge Function secrets as `STAGING_PAGES_HOOK`. Treat the URL as a credential. After a test publish, check the build row, Cloudflare deployment status and /catalogue-meta.json. An accepted hook alone does not prove deployment.
-5. For email, configure a verified Brevo sender, `BREVO_API_KEY`, `MAIL_FROM` and a shared `UNSUBSCRIBE_SECRET` matching the staging Worker. Review pending recipients before setting `STAGING_ENABLE_EMAIL=true`. Unconfigured channels leave their work pending.
+5. For email, configure a verified Brevo sender, `BREVO_API_KEY`, `MAIL_FROM` and a shared `UNSUBSCRIBE_SECRET` matching the staging Worker. Leave `STAGING_ENABLE_EMAIL` unset for reminders only. Setting it to `true` allows all email templates, including queued retries.
 
 ### Verify in the SQL editor
 
@@ -56,6 +56,17 @@ The authenticated staging dispatcher reports `readiness` booleans for the provid
 2. In the staging SQL editor run `select app.enqueue_staging_reminder_check('<approved-admin-id>'::uuid, false)`. This creates a single-use ticket valid for 60 seconds. Only the sandbox receives the request. The regular queue and account preferences are untouched.
 3. Look up the returned number with `select status_code, content::jsonb ->> 'check' as mode, content::jsonb ->> 'accepted' as accepted from net._http_response where id = <request-id>`. Expect 200, sandbox and true. A 403 can indicate that the sender does not match the administrator.
 4. With that administrator's permission, use `true` once for one labelled test to the sender's own inbox. Verify receipt and the listing and settings links. Provider acceptance alone does not confirm delivery. Check the inbox and provider logs before repeating a request with an uncertain result.
+
+### Enable only deadline reminders
+
+Apply [staging-reminder-delivery.sql](../db/staging-reminder-delivery.sql) on the staging project after 0021 and staging dispatch. The switch starts off. Reapplying the script preserves its value. Deploy the bundled dispatcher and verify that `emailMode` is `off`. Check sender delivery, consent, opt-out and bounce handling before enabling.
+
+1. Review pending, sending and uncertain email deliveries. Check for existing saved opportunities with reminder preferences. Resolve anything unexpected first.
+2. As the database owner, run `update app.staging_mail_controls set reminders_enabled = true where singleton`. The planner runs hourly at minute 07. Every five minutes the dispatcher checks the switch and claims only eligible deadline reminders. The final handoff checks consent, the saved opportunity, the current deadline and address suppression.
+3. Run `select app.enqueue_staging_dispatch()` and check the corresponding response. Expect HTTP 200, `emailMode="reminders"`, `emailEnabled=true`, `readiness.delivery=false` and zero failures. The delivery field reports the broader email switch. An empty queue yields zero sends.
+4. Set `PUBLIC_STAGING_REMINDERS_ENABLED=true` on the staging Pages project and rebuild its staging branch. Check both /account and /notifications for `data-paused="false"` on their reminder controls. Keep the digest disabled.
+
+To pause new claims, run `update app.staging_mail_controls set reminders_enabled = false where singleton` with the broader switch still off. Check for `emailMode="off"`, remove the Pages flag and rebuild. Previously claimed messages can still finish. Check their status before resuming.
 
 ### Staging email prerequisites
 
@@ -139,6 +150,6 @@ Apply [staging-health.sql](../db/staging-health.sql) after the source setup. A s
 
 ### Controlled form checks
 
-On 20 December 2026, one test enquiry and one test report matched the expected markers in staging. Both samples were removed. The staging build retired the selector and enabled the ordinary forms. All eight published listings showed the report control. Reminders and the digest stayed paused.
+On 20 December 2026, one test enquiry and one test report matched the expected markers in staging. Both samples were removed. The staging build retired the selector and enabled the ordinary forms. All eight published listings showed the report control. The later reminder release used the separate switch above. Digests remain paused.
 
 Use the same one-time public selector procedure described above for submissions. Keep the general forms flag off. With the digest configured in `PUBLIC_STAGING_SUBMISSION_CHECK`, use `/advertise#check=<uuid>` and `/p/<published-slug>#check=<uuid>`. The selector loads a sample. The normal Turnstile, action and hostname checks still run. Verify the exact QA marker and reference in the enquiry queue and the matching **other** report. Clear only the matching test records after review. Remove the selector, enable the general forms flag only after both checks and confirm the digest and reminders remain separately gated.

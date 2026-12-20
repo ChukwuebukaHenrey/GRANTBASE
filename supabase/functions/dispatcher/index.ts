@@ -70,8 +70,19 @@ Deno.serve(async (req) => {
     unsubscribe: !!Deno.env.get('UNSUBSCRIBE_SECRET')?.trim(),
     delivery: !staging || Deno.env.get('STAGING_ENABLE_EMAIL') === 'true',
   };
-  const emailEnabled = Object.values(readiness).every(Boolean);
-  const channels = { buildsEnabled, emailEnabled, ...(staging ? { readiness } : {}) };
+  // The owner can release deadline reminders separately from all other mail.
+  // A missing migration, timeout or malformed response leaves mail paused.
+  let remindersOnly = false;
+  if (staging && !readiness.delivery && readiness.provider && readiness.sender && readiness.unsubscribe) {
+    try {
+      const { data, error } = await db.rpc('staging_reminders_enabled');
+      remindersOnly = !error && data === true;
+      if (error) console.warn('staging reminder switch unavailable');
+    } catch { console.warn('staging reminder switch unavailable'); }
+  }
+  const emailEnabled = Object.values(readiness).every(Boolean) || remindersOnly;
+  const emailMode = remindersOnly ? 'reminders' : emailEnabled ? 'all' : 'off';
+  const channels = { buildsEnabled, emailEnabled, ...(staging ? { readiness, emailMode } : {}) };
   // Leave rows pending until their channel is configured. Never spend retries on missing credentials.
   if (!buildsEnabled && !emailEnabled) return Response.json({ ...channels, paused: true });
   const dailyCap = Number(Deno.env.get('EMAIL_DAILY_CAP') ?? '300');
@@ -97,9 +108,17 @@ Deno.serve(async (req) => {
       if (error || count === null) throw new Error('email quota unavailable');
       return count;
     },
-    claim: async (channel, remaining, reserve, limit) =>
-      (channel === 'build' ? !buildsEnabled : !emailEnabled) ? [] :
-      ((await rpc('outbox_claim', { p_channel: channel, p_remaining: remaining, p_reserve: reserve, p_limit: limit })) ?? []) as OutboxRow[],
+    claim: async (channel, remaining, reserve, limit) => {
+      if (channel === 'build' ? !buildsEnabled : !emailEnabled) return [];
+      if (channel === 'email' && remindersOnly) {
+        const rows = (await rpc('claim_staging_reminders', { p_remaining: remaining, p_limit: limit }) ?? []) as OutboxRow[];
+        if (rows.some(row => row.channel !== 'email' || row.priority !== 'P1' || row.template !== 'deadline_reminder')) {
+          throw new Error('unexpected staging reminder batch');
+        }
+        return rows;
+      }
+      return (await rpc('outbox_claim', { p_channel: channel, p_remaining: remaining, p_reserve: reserve, p_limit: limit }) ?? []) as OutboxRow[];
+    },
     complete: async (id, ok, err) => (await rpc('outbox_complete', { p_id: id, p_ok: ok, p_error: err ?? null })) as string,
     skip: async (id, reason) => { await rpc('outbox_skip', { p_id: id, p_reason: reason }); },
     handoff: async (id) => (await rpc('outbox_handoff', { p_id: id })) === true,

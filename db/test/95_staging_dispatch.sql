@@ -74,6 +74,112 @@ rollback;
 
 begin;
 \ir ../staging-dispatch.sql
+\ir ../staging-reminder-delivery.sql
+select t.ok(not has_function_privilege('anon','public.staging_reminders_enabled()','execute')
+  and not has_function_privilege('authenticated','public.staging_reminders_enabled()','execute')
+  and has_function_privilege('service_role','public.staging_reminders_enabled()','execute')
+  and not has_function_privilege('anon','public.claim_staging_reminders(integer,integer)','execute')
+  and not has_function_privilege('authenticated','public.claim_staging_reminders(integer,integer)','execute')
+  and has_function_privilege('service_role','public.claim_staging_reminders(integer,integer)','execute')
+  and not has_function_privilege('anon','app.staging_reminders_enabled()','execute')
+  and not has_function_privilege('authenticated','app.staging_reminders_enabled()','execute')
+  and not has_function_privilege('anon','app.claim_staging_reminders(integer,integer)','execute')
+  and not has_function_privilege('authenticated','app.claim_staging_reminders(integer,integer)','execute')
+  and not has_table_privilege('service_role','app.staging_mail_controls','insert,update,delete'),
+  'D09 only the service role among API roles can use reminder RPCs and only the owner can enable deliveries');
+
+select t.mk8(2095, now() + interval '36 hours');
+select t.publish8(2095);
+update public.outbox set next_attempt_at = now() + interval '1 day' where status = 'pending';
+update public.outbox set status = 'skipped'
+where channel = 'email' and (status = 'sending' or (status = 'dead' and last_error like 'delivery unknown%'));
+
+create temp table staging_reminder_fixture as
+select ('00000000-0000-0095-0000-' || lpad(n::text, 12, '0'))::uuid as member_id,
+       ('staging-reminder-' || name || '@example.invalid') as email, name, eligible
+from (values (1,'ready-one',true), (2,'ready-two',true), (3,'ready-three',true),
+             (4,'unconfirmed',false), (5,'deleted',false), (6,'suppressed',false), (7,'former',false)) as f(n,name,eligible);
+insert into auth.users(id,email,raw_user_meta_data,email_confirmed_at)
+select member_id, email, '{"is_adult":true}', case when name <> 'unconfirmed' then now() end
+from staging_reminder_fixture;
+update public.member set deleted_at = now()
+where id = (select member_id from staging_reminder_fixture where name = 'deleted');
+insert into public.suppression(email,reason)
+select email,'hard_bounce' from staging_reminder_fixture where name = 'suppressed';
+insert into public.consent(subject_type,subject_id,purpose,granted,text_version,source)
+select 'member', member_id, 'reminder_email', true, 'v1', 'account_settings' from staging_reminder_fixture;
+insert into public.save(member_id,cycle_id,remind_days)
+select member_id,t.c8(2095),'{2}' from staging_reminder_fixture;
+
+insert into public.outbox(channel,priority,recipient,member_id,template,payload,dedupe_key)
+select 'email','P1',case when f.name = 'former' then 'former-staging-reminder@example.invalid' else f.email end,
+       f.member_id,'deadline_reminder',jsonb_build_object('cycle_id',v.cycle_id,'days',2,
+       'deadline_at',v.doc->'deadline_at','version_id',v.version_id),'test:staging-reminder:' || f.name
+from staging_reminder_fixture f join public.v_public_cycle v on v.cycle_id = t.c8(2095);
+insert into public.outbox(channel,priority,recipient,member_id,template,dedupe_key)
+select q.channel,q.priority,f.email,f.member_id,q.template,'test:staging-reminder:other-' || q.key
+from staging_reminder_fixture f cross join (values
+  ('email','P1','cycle_corrected','safety'), ('email','P0','subscribe_confirm','confirmation'),
+  ('email','P3','weekly_digest','marketing'), ('email','P0','deadline_reminder','priority'),
+  ('telegram','P1','deadline_reminder','channel'), ('build','P1','site_build','build')
+) as q(channel,priority,template,key) where f.name = 'ready-one';
+
+set local role service_role;
+select public.staging_reminders_enabled() as enabled,
+       (select count(*) from public.claim_staging_reminders(20,20)) as claimed \gset staging_paused_
+reset role;
+select t.ok(not :'staging_paused_enabled'::boolean and :staging_paused_claimed = 0
+  and (select count(*) = 13 and bool_and(status = 'pending' and attempts = 0 and claimed_at is null)
+       from public.outbox where dedupe_key like 'test:staging-reminder:%'),
+  'D10 reminders start paused and a paused claim leaves the queue untouched');
+
+update app.staging_mail_controls set reminders_enabled = true where singleton;
+set local role service_role;
+select public.staging_reminders_enabled() as enabled \gset staging_live_
+select count(*) as no_remaining from public.claim_staging_reminders(0,20) \gset staging_live_
+select count(*) as no_batch from public.claim_staging_reminders(20,0) \gset staging_live_
+create temp table staging_reminder_first_claim as select * from public.claim_staging_reminders(1,20);
+select count(*) as reserved from public.claim_staging_reminders(1,20) \gset staging_live_
+create temp table staging_reminder_second_claim as select * from public.claim_staging_reminders(20,1);
+create temp table staging_reminder_final_claim as select * from public.claim_staging_reminders(20,20);
+select count(*) as repeated from public.claim_staging_reminders(20,20) \gset staging_live_
+reset role;
+
+select t.ok(:'staging_live_enabled'::boolean and :staging_live_no_remaining = 0 and :staging_live_no_batch = 0
+  and :staging_live_reserved = 0
+  and (select count(*) = 1 from staging_reminder_first_claim)
+  and (select count(*) = 1 from staging_reminder_second_claim)
+  and (select count(*) = 1 from staging_reminder_final_claim) and :staging_live_repeated = 0,
+  'D11 enabling reminders honors quota and batch limits and each row is claimed once');
+with claimed as (
+  select * from staging_reminder_first_claim union all
+  select * from staging_reminder_second_claim union all
+  select * from staging_reminder_final_claim
+)
+select t.ok((select count(distinct q.id) = 3 and bool_and(coalesce(f.eligible,false)
+    and q.recipient = f.email and q.channel = 'email' and q.priority = 'P1' and q.template = 'deadline_reminder'
+    and q.status = 'sending' and q.attempts = 1 and q.handed_at is null)
+  from claimed q left join staging_reminder_fixture f on q.dedupe_key = 'test:staging-reminder:' || f.name)
+  and (select count(*) = 6 and bool_and(status = 'pending' and attempts = 0 and claimed_at is null)
+       from public.outbox where dedupe_key like 'test:staging-reminder:other-%'),
+  'D12 claims contain only eligible reminders and leave unrelated queue rows pending');
+
+-- Append a later decision after claim to exercise the handoff guard itself.
+insert into public.consent(subject_type,subject_id,purpose,granted,text_version,source)
+select 'member',member_id,'reminder_email',false,'v2','account_settings' from staging_reminder_second_claim;
+set local role service_role;
+select public.outbox_handoff((select id from staging_reminder_first_claim)) as allowed,
+       public.outbox_handoff((select id from staging_reminder_second_claim)) as blocked \gset staging_handoff_
+reset role;
+select t.ok(:'staging_handoff_allowed'::boolean and not :'staging_handoff_blocked'::boolean,
+  'D13 a valid staged reminder can hand off and a later consent withdrawal blocks another');
+select t.ok((select o.status = 'skipped' and o.handed_at is null
+  from public.outbox o join staging_reminder_second_claim q using (id)),
+  'D14 the reminder with withdrawn consent stays out of delivery');
+rollback;
+
+begin;
+\ir ../staging-dispatch.sql
 \ir ../staging-hack-club.sql
 \ir ../staging-hack-club.sql
 select t.ok((select count(*) = 1 from cron.jobs where name='hack-club-review'), 'HC1 one daily schedule');

@@ -89,6 +89,8 @@ const cycle = "b47f4109-da22-4a20-bac4-07690412fce1";
 const deadline = new Date(Date.now() + 2 * 86400000).toISOString();
 const recipient = "member@example.invalid";
 let handoff = true, sent = 0, complete = 0;
+let reminderSwitch: unknown = false, scopedClaims = 0, generalClaims = 0;
+let scopedTemplate = 'deadline_reminder';
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
   if (r.url.startsWith(root + "/rest/v1/outbox?")) {
@@ -111,14 +113,25 @@ globalThis.fetch = async (input, init) => {
   }
   assert.ok(r.url.startsWith(root + "/rest/v1/rpc/"));
   if (r.url.endsWith("/consume_dispatch_ticket")) return Response.json(true);
-  if (r.url.endsWith("/outbox_claim")) {
-    assert.equal(body.p_channel, "email");
+  if (r.url.endsWith("/staging_reminders_enabled")) {
+    if (reminderSwitch === null) return new Response("unavailable", { status: 503 });
+    return Response.json(reminderSwitch);
+  }
+  const scoped = r.url.endsWith("/claim_staging_reminders");
+  if (scoped || r.url.endsWith("/outbox_claim")) {
+    if (scoped) {
+      scopedClaims++;
+      assert.deepEqual(body, {p_remaining: 300, p_limit: 100});
+    } else {
+      generalClaims++;
+      assert.equal(body.p_channel, "email");
+    }
     return Response.json([{
       id: 12,
       channel: "email",
       priority: "P1",
       recipient,
-      template: "deadline_reminder",
+      template: scoped ? scopedTemplate : "deadline_reminder",
       payload: { cycle_id: cycle, deadline_at: deadline },
     }]);
   }
@@ -149,15 +162,44 @@ assert.deepEqual(preflight.readiness, {
   delivery: false,
 });
 assert.doesNotMatch(JSON.stringify(preflight), /test-only|example.invalid/);
+assert.equal(preflight.emailMode, "off");
+for (reminderSwitch of [null, "true", false]) {
+  const body = await (await call()).json();
+  assert.equal(body.paused, true);
+  assert.equal(body.emailEnabled, false);
+}
+assert.equal(scopedClaims + generalClaims, 0);
+reminderSwitch = true;
+for (const permitted of [false, true]) {
+  handoff = permitted;
+  const body = await (await call()).json();
+  assert.equal(body.emailMode, "reminders");
+  assert.equal(body.emailEnabled, true);
+  assert.equal(body.readiness.delivery, false);
+  assert.equal(body.sent, permitted ? 1 : 0);
+  assert.equal(sent, body.sent);
+  assert.equal(complete, body.sent);
+}
+assert.equal(scopedClaims, 2);
+assert.equal(generalClaims, 0);
+scopedTemplate = "weekly_digest";
+await assert.rejects(call(), /unexpected staging reminder batch/);
+assert.equal(sent, 1);
+reminderSwitch = false;
+assert.equal((await (await call()).json()).emailMode, "off");
+console.log("PASS: scoped claims, fail closed, consent handoff, unrelated mail blocked, switch off");
+sent = complete = 0;
 Deno.env.set("STAGING_ENABLE_EMAIL", "true");
 for (const permitted of [false, true]) {
   handoff = permitted;
   const out = await (await call()).json();
+  assert.equal(out.emailMode, "all");
   assert.equal(out.failed, 0);
   assert.equal(out.sent, permitted ? 1 : 0);
   assert.equal(sent, out.sent);
   assert.equal(complete, out.sent);
 }
+assert.equal(generalClaims, 2);
 console.log(
   "PASS: off by default, cancellation before delivery, reminder links and one simulated send",
 );
