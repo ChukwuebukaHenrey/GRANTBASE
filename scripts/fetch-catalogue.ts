@@ -3,6 +3,7 @@
 // Overrides (explicit, per run): ALLOW_EMPTY_CATALOGUE=1, ALLOW_SHRINK=1.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { postgrest, screenCatalogue, type CatalogueRow } from './lib.ts';
+import { eligibilityRuleProblems } from '../packages/catalogue/src/check.ts';
 
 const origin = process.env.SITE_ORIGIN ?? 'https://grantbase.ng';
 const db = postgrest(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
@@ -11,7 +12,15 @@ const rows = await db.selectAll<CatalogueRow>('v_public_cycle?select=doc,snapsho
 // previous size comes from the LIVE site, so a fresh CI checkout still detects a catalogue that collapsed
 let prev: number | null = null;
 try { const r = await fetch(`${origin}/catalogue-meta.json`); if (r.ok) prev = ((await r.json()) as { count: number }).count; } catch { /* first deploy */ }
-const screen = screenCatalogue(rows, prev, { allowEmpty: process.env.ALLOW_EMPTY_CATALOGUE === '1', allowShrink: process.env.ALLOW_SHRINK === '1' });
+const invalidRules: { slug: string; reasons: string[] }[] = [];
+const validRuleRows = rows.filter((row) => {
+  const problems = eligibilityRuleProblems(row.doc);
+  if (!problems.length) return true;
+  invalidRules.push({ slug: row.doc.programme_slug, reasons: problems.map((p) => `invalid eligibility rule: ${p}`) });
+  return false;
+});
+const screened = screenCatalogue(validRuleRows, prev, { allowEmpty: process.env.ALLOW_EMPTY_CATALOGUE === '1', allowShrink: process.env.ALLOW_SHRINK === '1' });
+const screen = { ...screened, excluded: [...invalidRules, ...screened.excluded] };
 // a bad row is left out and reported; it never blocks the other listings (only fixture rows, an empty or a collapsed catalogue fail the build)
 for (const e of screen.excluded) console.warn(`::warning::catalogue row excluded from this build: ${e.slug}: ${e.reasons.join('; ')}`);
 if (screen.errors.length) { console.error('catalogue check failed; the live site is left unchanged:\n- ' + screen.errors.join('\n- ')); process.exit(1); }

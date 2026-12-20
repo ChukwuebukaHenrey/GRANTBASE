@@ -9,6 +9,8 @@ import { consumeTicket, pagesHook, stagingCycleLinks, STAGING_ORIGIN, STAGING_UR
 import { authorise } from './auth.ts';
 import { fetchHackClub } from './lib/platform/src/hack-club.ts';
 import { checkReminder } from './reminder-check.ts';
+import { checkDigest } from './digest-check.ts';
+import { sha256Hex } from './lib/platform/src/index.ts';
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
@@ -16,6 +18,24 @@ Deno.serve(async (req) => {
   const staging = url.replace(/\/$/, '') === STAGING_URL;
   const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const params = new URL(req.url).searchParams;
+  if (params.has('digest')) {
+    if (!staging || params.get('digest') !== 'sandbox' || params.has('source') || params.has('reminder')) {
+      return new Response('not found', { status: 404 });
+    }
+    return checkDigest(req, {
+      sender: Deno.env.get('MAIL_FROM')?.trim(),
+      key: Deno.env.get('BREVO_API_KEY'),
+      secret: Deno.env.get('UNSUBSCRIBE_SECRET'),
+      consume: async p_digest => {
+        const { data, error } = await db.rpc('consume_dispatch_ticket', { p_digest });
+        return !error && data === true;
+      },
+      loadCycle: async p_cycle => {
+        const { data, error } = await db.rpc('email_context', { p_cycle });
+        return !error && data ? stagingCycleLinks(data as CycleCtx) : null;
+      },
+    });
+  }
   // The editorial source check has its own purpose-bound ticket. Never drain
   // the outbox or forward staff or database credentials to the public API.
   if (params.has('source')) {
@@ -59,7 +79,7 @@ Deno.serve(async (req) => {
     const auth = authorise(req.headers.get('Authorization'), Deno.env.get('DISPATCH_SECRET'));
     if (!auth.ok) return new Response(auth.message, { status: auth.status });
   }
-  const origin = staging ? STAGING_ORIGIN : Deno.env.get('SITE_ORIGIN') ?? 'https://grantbase.ng';
+  const origin = staging ? STAGING_ORIGIN : Deno.env.get('SITE_ORIGIN')?.trim();
   const hook = pagesHook(Deno.env.get('STAGING_PAGES_HOOK'));
   const buildsEnabled = staging ? !!hook : !!(Deno.env.get('GITHUB_REPO') && Deno.env.get('GITHUB_DISPATCH_TOKEN'));
   // Only the authenticated staging scheduler sees these booleans. Never log
@@ -68,20 +88,23 @@ Deno.serve(async (req) => {
     provider: !!Deno.env.get('BREVO_API_KEY')?.trim(),
     sender: !!Deno.env.get('MAIL_FROM')?.trim(),
     unsubscribe: !!Deno.env.get('UNSUBSCRIBE_SECRET')?.trim(),
-    delivery: !staging || Deno.env.get('STAGING_ENABLE_EMAIL') === 'true',
+    delivery: staging ? Deno.env.get('STAGING_ENABLE_EMAIL') === 'true' : !!origin,
   };
-  // The owner can release deadline reminders separately from all other mail.
-  // A missing migration, timeout or malformed response leaves mail paused.
-  let remindersOnly = false;
-  if (staging && !readiness.delivery && readiness.provider && readiness.sender && readiness.unsubscribe) {
+  // Scope staging delivery independently. A missing switch must only pause its own channel.
+  const scopeEnabled = async (name: string) => {
     try {
-      const { data, error } = await db.rpc('staging_reminders_enabled');
-      remindersOnly = !error && data === true;
-      if (error) console.warn('staging reminder switch unavailable');
-    } catch { console.warn('staging reminder switch unavailable'); }
-  }
-  const emailEnabled = Object.values(readiness).every(Boolean) || remindersOnly;
-  const emailMode = remindersOnly ? 'reminders' : emailEnabled ? 'all' : 'off';
+      const { data, error } = await db.rpc(name);
+      if (!error) return data === true;
+    } catch { /* fail closed without logging connection details */ }
+    console.warn(name + ' unavailable');
+    return false;
+  };
+  const scoped = staging && !readiness.delivery && readiness.provider && readiness.sender && readiness.unsubscribe;
+  const [reminders, digest] = scoped
+    ? await Promise.all([scopeEnabled('staging_reminders_enabled'), scopeEnabled('staging_digest_enabled')])
+    : [false, false];
+  const emailEnabled = Object.values(readiness).every(Boolean) || reminders || digest;
+  const emailMode = reminders && digest ? 'reminders+digest' : reminders ? 'reminders' : digest ? 'digest' : emailEnabled ? 'all' : 'off';
   const channels = { buildsEnabled, emailEnabled, ...(staging ? { readiness, emailMode } : {}) };
   // Leave rows pending until their channel is configured. Never spend retries on missing credentials.
   if (!buildsEnabled && !emailEnabled) return Response.json({ ...channels, paused: true });
@@ -110,19 +133,46 @@ Deno.serve(async (req) => {
     },
     claim: async (channel, remaining, reserve, limit) => {
       if (channel === 'build' ? !buildsEnabled : !emailEnabled) return [];
-      if (channel === 'email' && remindersOnly) {
-        const rows = (await rpc('claim_staging_reminders', { p_remaining: remaining, p_limit: limit }) ?? []) as OutboxRow[];
+      if (channel === 'email' && scoped) {
+        const rows = (reminders ? await rpc('claim_staging_reminders', { p_remaining: remaining, p_limit: limit }) ?? [] : []) as OutboxRow[];
         if (rows.some(row => row.channel !== 'email' || row.priority !== 'P1' || row.template !== 'deadline_reminder')) {
           throw new Error('unexpected staging reminder batch');
         }
-        return rows;
+        if (!digest || rows.length >= limit || rows.length >= remaining) return rows;
+        // The database subtracts in-flight reservations, including the reminder batch above.
+        try {
+          const mail = (await rpc('claim_staging_digest', {
+            p_remaining: remaining, p_reserve: reserve, p_limit: limit - rows.length,
+          }) ?? []) as OutboxRow[];
+          if (mail.length + rows.length > Math.min(limit, remaining) || mail.some(row => row.channel !== 'email' ||
+              !(row.priority === 'P0' && row.template === 'subscribe_confirm' || row.priority === 'P3' && row.template === 'weekly_digest'))) {
+            throw new Error('unexpected staging digest batch');
+          }
+          return rows.concat(mail);
+        } catch {
+          if (!rows.length) throw new Error('staging digest claim failed');
+          console.warn('staging digest claim unavailable, processing reminders only');
+          return rows;
+        }
       }
       return (await rpc('outbox_claim', { p_channel: channel, p_remaining: remaining, p_reserve: reserve, p_limit: limit }) ?? []) as OutboxRow[];
     },
     complete: async (id, ok, err) => (await rpc('outbox_complete', { p_id: id, p_ok: ok, p_error: err ?? null })) as string,
     skip: async (id, reason) => { await rpc('outbox_skip', { p_id: id, p_reason: reason }); },
     handoff: async (id) => (await rpc('outbox_handoff', { p_id: id })) === true,
-    renderEmail: (row) => buildEmail(row, { origin, unsubscribeSecret: Deno.env.get('UNSUBSCRIBE_SECRET')!, loadCycle }),
+    renderEmail: async (row) => {
+      if (!origin) throw new Error('SITE_ORIGIN is required for email');
+      const msg = await buildEmail(row, { origin, unsubscribeSecret: Deno.env.get('UNSUBSCRIBE_SECRET')!, loadCycle });
+      if (staging && row.template === 'weekly_digest') {
+        const header = msg.headers['List-Unsubscribe'];
+        const token = header?.slice(('<' + origin + '/u/').length, -1);
+        if (!token || !/^[A-Za-z0-9_-]{22}$/.test(token) || header !== '<' + origin + '/u/' + token + '>' ||
+            await rpc('staging_digest_link_matches', { p_id: row.id, p_hash: await sha256Hex(token) }) !== true) {
+          throw new Error('unsubscribe link does not match active subscription');
+        }
+      }
+      return msg;
+    },
     sendEmail: brevoSender(Deno.env.get('BREVO_API_KEY')!, { email: Deno.env.get('MAIL_FROM') ?? 'hello@mail.grantbase.ng', name: 'Grantbase' }),
     triggerBuild: async (reason) => {
       if (staging) {

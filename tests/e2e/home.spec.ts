@@ -12,7 +12,7 @@ test.describe('S1 home', () => {
 
   test('H1, hero actions and trust line copy', async ({ page }) => {
     await expect(page.locator('h1')).toHaveText('Find your next opportunity.');
-    await expect(page.locator('main').getByRole('link', { name: 'Browse all opportunities' }).first()).toHaveAttribute('href', '/discover');
+    await expect(page.locator('main').getByRole('link', { name: 'View all opportunities' }).first()).toHaveAttribute('href', '/discover');
     await expect(page.locator('main').getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/about/verification');
     await expect(page.locator('footer')).toContainText('Grantbase never charges you to find or apply for an opportunity.');
   });
@@ -34,17 +34,23 @@ test.describe('S1 home', () => {
   test('category browser: four tiles link to /discover?type=<type>; "Browse all" to /discover', async ({ page }) => {
     const cat = page.locator('section[aria-labelledby=cat-h]');
     await expect(cat.locator('h2')).toHaveText('Browse by category');
-    for (const [title, type] of CATEGORIES) await expect(cat.getByRole('link', { name: new RegExp(`^${title}`) })).toHaveAttribute('href', `/discover?type=${type}`);
+    for (const [title, type] of CATEGORIES) await expect(cat.getByRole('link', { name: new RegExp(`\\d+ open ${title}`) })).toHaveAttribute('href', `/discover?type=${type}`);
     for (const [, type] of CATEGORIES) {
       const count = OPEN.filter((d) => d.type === type).length;
       await expect(cat.locator(`a[data-type="${type}"] .total`)).toHaveText(`${count} open`);
     }
     await expect(cat.locator('a[href^="/discover?type="]')).toHaveCount(4);
-    await expect(cat.getByRole('link', { name: 'Browse all opportunities' })).toHaveAttribute('href', '/discover');
+    await expect(cat.getByRole('link', { name: 'View all opportunities' })).toHaveAttribute('href', '/discover');
+    const links = await cat.locator('a').evaluateAll((els) => els.map((el) => ({
+      name: el.getAttribute('aria-label') || el.textContent?.replace(/\s+/g, ' ').trim() || '',
+      visible: el.textContent?.replace(/\s+/g, ' ').trim() || '',
+    })));
+    expect(new Set(links.map((link) => link.name)).size).toBe(links.length);
+    for (const link of links) expect(link.name).toContain(link.visible);
   });
 
   test('clicking a category selects that type on /discover; opening a card and going Back restores it', async ({ page }) => {
-    await page.locator('section[aria-labelledby=cat-h]').getByRole('link', { name: /^Fellowships/ }).click();
+    await page.locator('section[aria-labelledby=cat-h]').getByRole('link', { name: /^\d+ open Fellowships$/ }).click();
     await page.waitForURL(/\/discover\?type=fellowship/);
     await expect(page.locator('input[name=type][value=fellowship]')).toBeChecked();
     const expected = OPEN.filter((d) => d.type === 'fellowship').map((d) => d.programme_name).sort();

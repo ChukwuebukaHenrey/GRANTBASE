@@ -168,12 +168,28 @@ paths:
   /confirm:
     get:
       tags: [email-links]
-      summary: Confirm a digest subscription
+      summary: Display the subscription confirmation button without granting consent
       parameters:
         - { name: token, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{22}$' } }
       responses:
         '200': { $ref: '#/components/responses/HtmlPage' }
         '400': { $ref: '#/components/responses/HtmlPage' }
+    post:
+      tags: [email-links]
+      summary: Confirm a weekly digest subscription after a deliberate click
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, pattern: '^[A-Za-z0-9_-]{22}$' }
+      responses:
+        '200': { $ref: '#/components/responses/HtmlPage' }
+        '400': { $ref: '#/components/responses/HtmlPage' }
+        '503': { $ref: '#/components/responses/HtmlPage' }
         '410': { description: Already used or expired, content: { text/html: { schema: { type: string } } } }
   /u/{token}:
     parameters:
@@ -218,7 +234,6 @@ paths:
       tags: [webhooks]
       summary: Email provider events for delivery suppression and optional email withdrawals
       parameters:
-        - { name: key, in: query, required: false, description: "Legacy: EMAIL_WEBHOOK_SECRET in the URL (ends up in request logs; prefer a header). Compared in constant time.", schema: { type: string } }
         - { name: X-Webhook-Key, in: header, required: false, description: "Preferred: EMAIL_WEBHOOK_SECRET (or send it as `Authorization: Bearer <secret>`).", schema: { type: string } }
       requestBody:
         required: true

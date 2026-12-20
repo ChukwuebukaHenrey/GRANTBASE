@@ -12,7 +12,8 @@ const suggestion = { org_name:'Student club', title:'Scholarship', contact_email
 // In-process Pages -> Worker -> mocked siteverify and database. No external requests.
 function rehearsal() {
   const calls: {fn:string; args:Record<string,unknown>}[] = [];
-  const replies: Record<string, unknown> = { submit_report:{status:'received'}, submit_listing:42, submit_enquiry:7 };
+  const replies: Record<string, unknown> = { submit_report:{status:'received'}, submit_listing:42, submit_enquiry:7,
+    staging_digest_enabled:true, subscribe_request:{status:'pending_confirmation'} };
   const checks: string[] = [];
   const counts = new Map<string, number>();
   const env: Env = {
@@ -25,17 +26,24 @@ function rehearsal() {
     SUPABASE_URL:'https://fixture.invalid', SUPABASE_SERVICE_KEY:'fixture', UNSUBSCRIBE_SECRET:'fixture',
     PAYSTACK_SECRET:'fixture', EMAIL_WEBHOOK_SECRET:'fixture', CONSENT_TEXT_VERSION:'fixture',
   };
-  const db: Db = {async rpc(fn,args) { calls.push({fn,args}); return replies[fn] as never; }};
+  const db: Db = {async rpc(fn,args) {
+    calls.push({fn,args});
+    const reply = replies[fn];
+    if (reply instanceof Error) throw reply;
+    return reply as never;
+  }};
   const fetcher: typeof fetch = async (_, init)=>{
     const action = String((init!.body as FormData).get('response'));
     checks.push(action);
     return Response.json(action === 'bad-response' ? null : {success:true, hostname:new URL(origin).hostname, action});
   };
-  const send = (route: string, data: Record<string,unknown>, token = route, ip = '192.0.2.4') => onRequest({
-    request:new Request(origin+'/api/'+route, { method:'POST', headers:{'CF-Connecting-IP':ip,'Content-Type':'application/json'}, body:JSON.stringify({...data,turnstile:token}) }),
+  const relay = (request: Request) => onRequest({ request,
     env:{STAGING_EDGE:{fetch:async req=>handle(req,env,{db,fetcher,log:()=>{}})}},
   });
-  return {send,calls,checks,replies,env};
+  const send = (route: string, data: Record<string,unknown>, token = route, ip = '192.0.2.4') => relay(
+    new Request(origin+'/api/'+route, { method:'POST', headers:{'CF-Connecting-IP':ip,'Content-Type':'application/json'}, body:JSON.stringify({...data,turnstile:token}) }),
+  );
+  return {send,relay,calls,checks,replies,env};
 }
 
 test('staging relays valid reports, duplicate acknowledgements, unknown cycles and enquiry receipts', async ()=>{
@@ -110,4 +118,50 @@ test('each form requires its own service settings before consuming a verificatio
   env.TURNSTILE_SECRET = '';
   assert.equal((await send('enquiry',enquiry)).status,503);
   assert.deepEqual(checks,['submit','enquiry']);
+});
+
+test('staging digest signup requires a true server switch before verifying Turnstile or requesting consent', async () => {
+  const {send,checks,calls,replies} = rehearsal();
+  const subscription = { email: 'reader@example.invalid', consent: true };
+  for (const off of [false, null, 'true', new Error('unavailable')]) {
+    replies.staging_digest_enabled = off;
+    assert.equal((await send('subscribe', subscription)).status, 503);
+  }
+  assert.deepEqual(checks, []);
+  assert.deepEqual(calls, Array.from({ length: 4 }, () => ({ fn: 'staging_digest_enabled', args: {} })));
+
+  replies.staging_digest_enabled = true;
+  const response = await send('subscribe', subscription);
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { status: 'check_your_email' });
+  assert.deepEqual(checks, ['subscribe']);
+  assert.deepEqual(calls.slice(-2).map(({fn}) => fn), ['staging_digest_enabled', 'subscribe_request']);
+});
+
+test('staging relays confirmation and one-click unsubscribe while signup is paused', async () => {
+  const {relay,calls,replies} = rehearsal();
+  const token = 'ABCDEFGHIJKLMNOPQRSTUV';
+  replies.staging_digest_enabled = false;
+  replies.subscribe_confirm = 'active';
+  replies.unsubscribe = 'unsubscribed';
+
+  const page = await relay(new Request(`${origin}/confirm?token=${token}`));
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.match(await page.text(), /<form method="post" action="\/confirm">/);
+  assert.deepEqual(calls, []);
+
+  const confirm = (body: URLSearchParams) => relay(new Request(`${origin}/confirm`, { method: 'POST', body }));
+  assert.equal((await confirm(new URLSearchParams())).status, 400);
+  const r = await confirm(new URLSearchParams({token}));
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /You are subscribed/);
+  replies.subscribe_confirm = 'invalid_or_used';
+  assert.equal((await confirm(new URLSearchParams({token}))).status, 410);
+
+  const u = await relay(new Request(`${origin}/u/${token}`, { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) }));
+  assert.equal(u.status, 200);
+  assert.equal(u.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.match(await u.text(), /Unsubscribe request received/);
+  assert.deepEqual(calls, ['subscribe_confirm', 'subscribe_confirm', 'unsubscribe'].map((fn) => ({ fn, args: { p_token: token } })));
 });

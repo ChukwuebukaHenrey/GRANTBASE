@@ -42,13 +42,14 @@ export async function onRequest({ request, env }: Context) {
     return html(404, pages.notFound());
   }
   if (unsubscribe && request.method === 'GET') return html(200, pages.unsubscribeConfirm(pathname));
-  if (request.method !== (form || webhook || unsubscribe ? 'POST' : 'GET')) return new Response(null, {status:405});
+  const methods = confirm ? ['GET', 'POST'] : [form || webhook || unsubscribe ? 'POST' : 'GET'];
+  if (!methods.includes(request.method)) return new Response(null, {status:405});
   // Do not forward secrets in query strings. The Worker checks the actual secret.
   if (webhook && (searchParams.size || !(request.headers.get('X-Webhook-Key') ||
-      /^Bearer [^ ]+$/.test(request.headers.get('Authorization') ?? '')))) {
+      /^Bearer \S+$/i.test(request.headers.get('Authorization') ?? '')))) {
     return Response.json({error: {code:'bad_key'}}, {status:401});
   }
-  if (confirm && !/^[A-Za-z0-9_-]{22}$/.test(searchParams.get('token') ?? '')) {
+  if (confirm && request.method === 'GET' && !/^[A-Za-z0-9_-]{22}$/.test(searchParams.get('token') ?? '')) {
     return html(400, pages.message('That link is not valid.', 'Request a new confirmation email from the subscribe form.'));
   }
   const unavailable = () => webhook ? Response.json({error:{code:'unavailable'}}, {status:503}) : form
@@ -69,11 +70,9 @@ export async function onRequest({ request, env }: Context) {
         'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff',
       } });
     }
-    if (confirm && response.status === 410) return html(410, pages.message('This link has already been used or has expired.', 'If you are not receiving emails, subscribe again.'));
-    if (response.status !== 200) return unavailable();
-    return confirm
-      ? html(200, pages.message('You are subscribed.', 'The weekly digest arrives on Thursdays. Grantbase never charges you.'))
-      : html(200, pages.message('You have been unsubscribed.', 'You will not receive the digest any more.'));
+    const emailStatuses = confirm ? [200, 400, 410] : [200];
+    if (!emailStatuses.includes(response.status) || !/^text\/html(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) return unavailable();
+    return html(response.status, await response.text());
   } catch {
     return unavailable();
   }

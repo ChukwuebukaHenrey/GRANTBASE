@@ -68,6 +68,17 @@ Apply [staging-reminder-delivery.sql](../db/staging-reminder-delivery.sql) on th
 
 To pause new claims, run `update app.staging_mail_controls set reminders_enabled = false where singleton` with the broader switch still off. Check for `emailMode="off"`, remove the Pages flag and rebuild. Previously claimed messages can still finish. Check their status before resuming.
 
+### Test weekly digests separately
+
+Apply migrations 0022 through 0024 and the staging reminder scripts. Apply [staging-digest-delivery.sql](../db/staging-digest-delivery.sql) and [staging-digest-check.sql](../db/staging-digest-check.sql) to staging only. Deploy the matching Worker, dispatcher and Pages build. Newly created switches start disabled. Existing switches keep their value.
+
+1. Leave `STAGING_ENABLE_EMAIL` unset. Check `select public.staging_digest_enabled(), public.staging_reminders_enabled()`. While the digest is disabled, staging refuses new subscriptions. Existing confirmation and unsubscribe links still work.
+2. Run `select app.enqueue_staging_digest_check()` as the database owner. Check the request ID using the response query above. Expect HTTP 200, sandbox acceptance and two messages. Both requests use the Brevo drop header and a reserved invalid recipient. No regular queue or subscription is touched.
+3. Before releasing subscriptions, review every pending confirmation, digest and active recipient. Use a consenting test inbox to verify the confirmation button, the email content and one-click unsubscribe. Opening a confirmation link alone must leave consent unchanged. Verify the account no longer appears in the active subscribers after opting out.
+4. For a controlled release, use `update app.staging_mail_controls set digest_enabled = true where singleton`. With reminders enabled, verify `emailMode="reminders+digest"`. Confirmations and weekly issues use the remaining capacity after reminders. Only after verification, set `PUBLIC_STAGING_DIGEST_ENABLED=true` on staging Pages, rebuild and verify /subscribe.
+
+To stop new subscriptions and claims, set `digest_enabled` back to false and remove the corresponding Pages flag, then rebuild. The deadline reminder switch stays independent. Check already handed messages before retrying. A digest with a mismatched unsubscribe token is withheld. Check the Worker and dispatcher secret pair before retrying it.
+
 ### Staging email prerequisites
 
 The scheduled dispatcher and Worker are separate. Before enabling email, configure the Worker service key, IP hash, Turnstile, unsubscribe and email webhook secrets from `.env.example`. Pages forwards form posts, confirmation, unsubscribe and calendar requests to `grantbase-edge-staging` through the `STAGING_EDGE` binding. Unconfigured routes return 503. Keep public forms and recurring private calendar links paused until verified.

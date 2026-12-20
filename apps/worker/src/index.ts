@@ -54,11 +54,13 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...SECURITY_HEADERS, ...extra } });
 const html = (status: number, body: string, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra } });
+const emailPage = (status: number, body: string) => html(status, body, { 'Referrer-Policy': 'no-referrer' });
 const err = (status: number, code: string, message: string) => json(status, { error: { code, message } });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$/;
 const PAYSTACK_REF = /^[A-Za-z0-9._=-]{1,100}$/;
+const EMAIL_LINK_TOKEN = /^[A-Za-z0-9_-]{22}$/;
 const EMAIL_SUPPRESSION_REASONS = new Map([
   ['hard_bounce', 'hard_bounce'], ['hardBounce', 'hard_bounce'],
   ['invalid_email', 'invalid_email'], ['invalidEmail', 'invalid_email'],
@@ -111,7 +113,7 @@ export function redactRoute(pathname: string): string {
 const isJsonObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-async function readJson(req: Request, maxBytes = 8_192): Promise<unknown> {
+async function readText(req: Request, maxBytes: number): Promise<string | null> {
   if (!req.body || Number(req.headers.get('Content-Length')) > maxBytes) return null;
   const reader = req.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal:true });
@@ -127,9 +129,14 @@ async function readJson(req: Request, maxBytes = 8_192): Promise<unknown> {
       }
       text += decoder.decode(value, {stream:true});
     }
-    return JSON.parse(text + decoder.decode());
+    return text + decoder.decode();
   } catch { return null; }
   finally { reader.releaseLock(); }
+}
+
+async function readJson(req: Request, maxBytes = 8_192): Promise<unknown> {
+  const text = await readText(req, maxBytes);
+  try { return text === null ? null : JSON.parse(text); } catch { return null; }
 }
 
 // A suggestion is only a lead. Verify the shape here, leave ownership checks to the editor.
@@ -222,13 +229,19 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
 
   // ------------------------------------------------------------------ public forms (Turnstile + rate limit)
   if (req.method === 'POST' && ['/api/report', '/api/submit', '/api/subscribe', '/api/enquiry'].includes(path)) {
-    const rate = await rateCheck(env, `${path}:${ip}`);
+    // A subscriber's IPv6 addresses share one /64 quota. Turnstile still sees the client address.
+    const formSource = path === '/api/subscribe' ? ipKeys(ip).src : ip;
+    const rate = await rateCheck(env, `${path}:${formSource}`);
     if (rate === 'limited') return json(429,
       {error:{code:'rate_limited', message:'Too many requests. Try again in a minute.'}}, {'Retry-After':'60'});
     const needsHash = path === '/api/report' || path === '/api/subscribe';
     if (rate === 'unavailable' || !env.TURNSTILE_SECRET?.trim() || (needsHash && !env.IP_HASH_SECRET?.trim()) ||
-        (path === '/api/subscribe' && !env.UNSUBSCRIBE_SECRET?.trim())) {
+        (path === '/api/subscribe' && (!env.UNSUBSCRIBE_SECRET?.trim() || !env.CONSENT_TEXT_VERSION?.trim()))) {
       return err(503, 'unavailable', 'This form is temporarily unavailable. Please try again shortly.');
+    }
+    if (path === '/api/subscribe' && env.SITE_ORIGIN === 'https://grantbase-staging.pages.dev') {
+      const enabled = await db.rpc<boolean>('staging_digest_enabled', {}).catch(() => false);
+      if (enabled !== true) return err(503, 'unavailable', 'Weekly digest subscriptions are paused on staging.');
     }
     const body = await readJson(req);
     if (!isJsonObject(body)) return err(400, 'invalid_body', 'Please shorten your answers and try again.');
@@ -260,7 +273,7 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
         const email = str(body.email, 254);
         if (!email || !EMAIL.test(email) || body.consent !== true) return err(422, 'validation', 'A valid email and ticked consent are required.');
         const r = await db.rpc<{ status: string }>('subscribe_request', { p_email: email, p_purposes: ['digest_email'],
-          p_text_version: env.CONSENT_TEXT_VERSION, p_ip_hash: await ipHash(ip, env.IP_HASH_SECRET, today()),
+          p_text_version: env.CONSENT_TEXT_VERSION, p_ip_hash: await ipHash(formSource, env.IP_HASH_SECRET, today()),
           p_confirm_token: randomToken(), p_unsubscribe_token: await unsubscribeToken(email, env.UNSUBSCRIBE_SECRET) });
         // identical response for every outcome: never reveal whether an address is subscribed or suppressed
         if (!['pending_confirmation', 'already_active', 'suppressed'].includes(r?.status)) throw new DbError('Invalid subscription receipt');
@@ -280,21 +293,36 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
   }
 
   // ------------------------------------------------------------------ email confirmation and unsubscribe
-  if (req.method === 'GET' && path === '/confirm') {
-    const t = url.searchParams.get('token') ?? '';
-    if (!/^[A-Za-z0-9_-]{22}$/.test(t)) return html(400, pages.message('That link is not valid.', 'Request a new confirmation email from the subscribe form.'));
+  if (path === '/confirm' && (req.method === 'GET' || req.method === 'POST')) {
+    let params = url.searchParams;
+    if (req.method === 'POST') {
+      const type = req.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+      const body = type === 'application/x-www-form-urlencoded' ? await readText(req, 256) : null;
+      params = new URLSearchParams(body ?? '');
+    }
+    const tokens = params.getAll('token');
+    if (tokens.length !== 1 || !EMAIL_LINK_TOKEN.test(tokens[0])) {
+      return emailPage(400, pages.message('That link is not valid.', 'Request a new confirmation email from the subscribe form.'));
+    }
+    const [token] = tokens;
+    // Security scanners open confirmation links. Only an explicit form submission grants consent.
+    if (req.method === 'GET') return emailPage(200, pages.subscriptionConfirm(token));
     try {
-      const r = await db.rpc<string>('subscribe_confirm', { p_token: t });
-      return r === 'active' ? html(200, pages.message('You are subscribed.', 'The weekly digest arrives on Thursdays. Grantbase never charges you.'))
-                            : html(410, pages.message('This link has already been used or has expired.', 'If you are not receiving emails, subscribe again.'));
-    } catch { return html(503, pages.message('Something went wrong.', 'Please try again shortly.')); }
+      const r = await db.rpc<string>('subscribe_confirm', { p_token: token });
+      if (r === 'active') return emailPage(200, pages.message('You are subscribed.', 'The weekly digest arrives on Thursdays. Grantbase never charges you.'));
+      if (r === 'invalid_or_used') return emailPage(410, pages.message('This link has already been used or has expired.', 'If you are not receiving emails, subscribe again.'));
+      throw new DbError('Invalid confirmation receipt');
+    } catch { return emailPage(503, pages.message('Something went wrong.', 'Please try again shortly.')); }
   }
   const unsub = /^\/u\/([A-Za-z0-9_-]{22})$/.exec(path);
   if (unsub && (req.method === 'GET' || req.method === 'POST')) {
     // GET shows a confirm button (link scanners must not unsubscribe people); POST performs it (RFC 8058 one-click).
-    if (req.method === 'GET') return html(200, pages.unsubscribeConfirm(path));
-    try { await db.rpc<string>('unsubscribe', { p_token: unsub[1] }); } catch { return html(503, pages.message('Something went wrong.', 'Please try again shortly.')); }
-    return html(200, pages.message('You have been unsubscribed.', 'You will not receive the digest any more.'));
+    if (req.method === 'GET') return emailPage(200, pages.unsubscribeConfirm(path));
+    try {
+      const r = await db.rpc<string>('unsubscribe', { p_token: unsub[1] });
+      if (r !== 'unsubscribed' && r !== 'invalid') throw new DbError('Invalid unsubscribe receipt');
+    } catch { return emailPage(503, pages.message('Something went wrong.', 'Please try again shortly.')); }
+    return emailPage(200, pages.message('Unsubscribe request received', 'The weekly digest will stop for any subscription linked to this request.'));
   }
 
   // ------------------------------------------------------------------ calendar feed
@@ -332,11 +360,11 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
 
   // ------------------------------------------------------------------ email provider events (bounces, complaints, unsubscribes)
   if (req.method === 'POST' && path === '/webhooks/email') {
-    // preferred: secret in a header (never logged with the URL); the legacy ?key= form still works but sits in request URLs (SEC-13)
-    const bearer = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
-    const presented = req.headers.get('X-Webhook-Key') ?? bearer ?? url.searchParams.get('key') ?? '';
+    // Provider secrets belong in headers so they stay out of request URLs (SEC-13).
+    const bearer = /^Bearer (\S+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1];
+    const presented = req.headers.get('X-Webhook-Key') ?? bearer ?? '';
     const secret = env.EMAIL_WEBHOOK_SECRET ?? '';
-    if (!secret.trim() || !timingSafeEqual(presented, secret)) return err(401, 'bad_key', 'Unknown caller.');
+    if (url.searchParams.has('key') || !secret.trim() || !timingSafeEqual(presented, secret)) return err(401, 'bad_key', 'Unknown caller.');
     const body = await readJson(req, 64_000);
     if (!isJsonObject(body) && !Array.isArray(body)) return err(400, 'invalid_body', 'Expected an event object or array.');
     const events: unknown[] = Array.isArray(body) ? body : Array.isArray(body.events) ? body.events : [body];

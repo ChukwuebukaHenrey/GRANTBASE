@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dispatchOnce, renderTemplate, type DispatchDeps, type OutboxRow } from '../src/dispatch.ts';
 
+const unsubscribeUrl = 'https://grantbase.ng/u/AAAAAAAAAAAAAAAAAAAAAA';
+
 function deps(rows: { build?: OutboxRow[]; email?: OutboxRow[] }, over: Partial<DispatchDeps> = {}) {
   const completed: Array<[number, boolean, string | undefined]> = []; const sentTo: string[] = []; const logs: string[] = [];
   const d: DispatchDeps = {
@@ -10,8 +12,8 @@ function deps(rows: { build?: OutboxRow[]; email?: OutboxRow[] }, over: Partial<
     claim: async (ch) => (ch === 'build' ? rows.build ?? [] : rows.email ?? []),
     complete: async (id, ok, err) => { completed.push([id, ok, err]); return ok ? 'sent' : 'retry'; },
     skip: async (id, reason) => { completed.push([id, false, 'SKIPPED ' + reason]); },
-    renderEmail: async (r) => ({ subject: 's', html: r.priority === 'P3' ? 'Unsubscribe. We never charge you.' : 'hi', text: 'hi',
-      headers: (r.priority === 'P3' ? { 'List-Unsubscribe': '<u>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {}) as Record<string, string> }),
+    renderEmail: async (r) => ({ subject: 's', html: r.priority === 'P3' ? `<a href="${unsubscribeUrl}">Unsubscribe</a>. We never charge you.` : 'hi', text: 'hi',
+      headers: (r.priority === 'P3' ? { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {}) as Record<string, string> }),
     sendEmail: async (to) => { sentTo.push(to); return { ok: true }; },
     triggerBuild: async () => ({ ok: true }),
     log: (e) => logs.push(e), ...over,

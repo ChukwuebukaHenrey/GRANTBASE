@@ -52,3 +52,9 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/102_health.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/103_eligibility_review_recovery.sql
 
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/104_email_unsubscribe.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/105_staging_digest.sql
+DB="$DB" bash db/test/106_consent_order.sh
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/107_editorial_integrity.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/108_unsubscribe_handoff.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/109_subscription_quota.sql
+DB="$DB" bash db/test/109_subscription_quota.sh

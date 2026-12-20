@@ -104,3 +104,57 @@ test('E-13 a delayed digest drops expired listings even before the database expi
 test('E-14 a delayed removal notice cannot announce a listing that has since been restored', async () => {
   await assert.rejects(buildEmail(row('cycle_withdrawn', 'P1', { cycle_id: 'a' }), deps), /skip: listing is public again/);
 });
+
+test('E-15 staging uses matching one-click and body links and keeps confirmation tokens in the staging URL', async () => {
+  const origin = 'https://grantbase-staging.pages.dev';
+  const staging = { ...deps, origin: `${origin}/`, loadCycle: async () => ({
+    ...cyc.a, page_url: `${origin}/p/example`, go_url: `${origin}/go/a`,
+  }) };
+  const digest = await buildEmail(row('weekly_digest', 'P3', { new: ['a'] }), staging);
+  const unsubscribe = `${origin}/u/${await unsubscribeToken('reader@example.com', staging.unsubscribeSecret)}`;
+  assert.equal(digest.headers['List-Unsubscribe'], `<${unsubscribe}>`);
+  assert.equal(digest.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+  assert.ok(digest.html.includes(`href="${unsubscribe}"`));
+  assert.ok(digest.text.includes(unsubscribe));
+  assert.ok(digest.html.includes(`${origin}/go/a`));
+  assert.doesNotMatch(digest.html + digest.text, /grantbase\.ng|reader@example\.com/);
+
+  const token = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const confirmation = await buildEmail(row('subscribe_confirm', 'P0', { token }), staging);
+  const confirm = `${origin}/confirm?token=${token}`;
+  assert.ok(confirmation.html.includes(`href="${confirm}"`));
+  assert.ok(confirmation.text.includes(confirm));
+  assert.ok(!(confirmation.html + confirmation.text).replaceAll(confirm, '').includes(token));
+  assert.deepEqual(confirmation.headers, {});
+});
+
+test('E-16 token-bearing mail rejects unrelated hosts, paths and insecure origins', async () => {
+  const digest = row('weekly_digest', 'P3', { new: ['a'] });
+  const confirmation = row('subscribe_confirm', 'P0', { token: 'AAAAAAAAAAAAAAAAAAAAAA' });
+  for (const origin of ['https://grantbase.ng.evil.example', 'https://grantbase.ng/redirect',
+    'https://grantbase.ng@elsewhere.example', 'http://grantbase-staging.pages.dev']) {
+    await assert.rejects(buildEmail(digest, { ...deps, origin }), /Unrecognized email site origin/);
+    await assert.rejects(buildEmail(confirmation, { ...deps, origin }), /Unrecognized email site origin/);
+  }
+  await assert.rejects(buildEmail(digest, { ...deps, unsubscribeSecret: '' }), /missing unsubscribe configuration/);
+});
+
+test('E-17 digest omits unsafe sponsor and listing links and falls back to a safe listing page', async () => {
+  const payload = { new: ['fallback', 'broken', 42], closing: 'broken payload',
+    sponsor: { name: 'Unsafe sponsor', line: 'Suspicious ad', url: 'javascript:doSomething()' } };
+  const msg = await buildEmail(row('weekly_digest', 'P3', payload), {
+    ...deps, loadCycle: async id => id === 'fallback'
+      ? { ...cyc.a, go_url: 'javascript:doSomething()' }
+      : { ...cyc.a, programme_name: 'Broken listing', go_url: 'http://example.invalid', page_url: 'data:text/html,example' },
+  });
+  assert.equal(msg.subject, '1 new opportunities, 0 closing this week');
+  assert.match(msg.html, /href="https:\/\/grantbase\.ng\/p\/example"/);
+  assert.doesNotMatch(msg.html + msg.text, /javascript:|data:|Unsafe sponsor|Broken listing/);
+});
+
+test('E-18 campaign report links remain on the email site origin', async () => {
+  const report = row('sponsor_report', 'P2', { report_url: 'https://grantbase.ng/partners/r/example' });
+  assert.match((await buildEmail(report, deps)).html, /href="https:\/\/grantbase\.ng\/partners\/r\/example"/);
+  await assert.rejects(buildEmail({ ...report, payload: { report_url: 'https://elsewhere.example/partners/r/example' } }, deps),
+    /Unavailable campaign report link/);
+});

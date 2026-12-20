@@ -113,6 +113,7 @@ globalThis.fetch = async (input, init) => {
   }
   assert.ok(r.url.startsWith(root + "/rest/v1/rpc/"));
   if (r.url.endsWith("/consume_dispatch_ticket")) return Response.json(true);
+  if (r.url.endsWith("/staging_digest_enabled")) return Response.json(false);
   if (r.url.endsWith("/staging_reminders_enabled")) {
     if (reminderSwitch === null) return new Response("unavailable", { status: 503 });
     return Response.json(reminderSwitch);
@@ -314,3 +315,100 @@ assert.deepEqual(await (await refresh()).json(),{saved:true,count:1});
 assert.equal((await refresh()).status,403);
 assert.deepEqual([providerCalls,stores],[1,1]);
 console.log('PASS daily Hack Club review and replay checks');
+
+// Digest rehearsal has its own ticket, rejects a live-mode request, and
+// cannot use a supplied address or consume normal work.
+const digestTicket = "4".repeat(64);
+const sandboxCall = (mode: string) => serveHandler(new Request(
+  root + "/functions/v1/dispatcher?digest=" + mode + "&cycle=" + cycle, {
+    method: "POST", headers: { Authorization: "Bearer " + digestTicket },
+    body: JSON.stringify({ recipient: "unrelated@example.invalid" }),
+  }));
+tickets.add("digest-sandbox:" + cycle + ":" + await hash(digestTicket));
+const digestRequests: string[] = [];
+let digestLive = false, validHash = false, digestReceipt = false, testReminder = false;
+let invalidTemplate = false, failClaim = false;
+const handed: number[] = [];
+globalThis.fetch = async (input, init) => {
+  const r = new Request(input, init);
+  if (r.url.startsWith(root + "/rest/v1/outbox?")) {
+    return new Response(null, { headers: { "content-range": "*/0" } });
+  }
+  const b = await r.json();
+  const fn = r.url.split("/").pop();
+  if (fn === "consume_dispatch_ticket") return Response.json(tickets.delete(b.p_digest) ||
+    (digestLive && b.p_digest === await hash("c".repeat(64))));
+  if (fn === "email_context") return Response.json({
+    programme_name: "Test listing", label: "2027", status: "published", deadline_at: deadline,
+    page_url: "https://grantbase.ng/p/example", go_url: "https://grantbase.ng/go/" + cycle,
+  });
+  if (r.url === "https://api.brevo.com/v3/smtp/email") {
+    assert.deepEqual(b.to, [{email: digestLive ? recipient : "digest-sandbox@example.invalid"}]);
+    assert.equal(b.headers?.["X-Sib-Sandbox"], digestLive ? undefined : "drop");
+    assert.ok(!b.textContent.includes("grantbase.ng"));
+    if (b.headers?.["List-Unsubscribe"]) {
+      assert.equal(b.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+      assert.ok(b.htmlContent.includes(b.headers["List-Unsubscribe"].slice(1, -1)));
+      digestRequests.push("digest");
+    } else if (b.textContent.includes("/confirm?token=")) {
+      digestRequests.push("confirm");
+    } else {
+      assert.ok(b.textContent.includes("/account#reminders"));
+      digestRequests.push("reminder");
+    }
+    return Response.json({messageId:"test-only"}, {status:201});
+  }
+  assert.ok(digestLive, "sandbox cannot claim any queued email");
+  if (fn === "staging_digest_enabled") return Response.json(true);
+  if (fn === "staging_reminders_enabled") return Response.json(testReminder);
+  if (fn === "claim_staging_reminders") return Response.json([{
+    id: 23, channel: "email", priority:"P1", template:"deadline_reminder", recipient,
+    payload: {cycle_id: cycle, deadline_at: deadline},
+  }]);
+  if (fn === "claim_staging_digest") {
+    assert.deepEqual(b, {p_remaining:300, p_limit:testReminder ? 99 : 100, p_reserve:45});
+    if (failClaim) return new Response("not available", {status:400});
+    return Response.json([
+      { id: 21, channel:"email", priority:"P0", template:"subscribe_confirm", recipient, payload:{token:"k".repeat(22)} },
+      { id: 22, channel:"email", priority:"P3", template:invalidTemplate ? "sponsor_report" : "weekly_digest", recipient,
+        payload: {new: [cycle], closing: [], week:"2027-W02"} },
+    ]);
+  }
+  if (fn === "staging_digest_link_matches") {
+    assert.match(b.p_hash,/^[a-f0-9]{64}$/);
+    assert.equal(b.p_id,22);
+    digestReceipt = true;
+    return Response.json(validHash);
+  }
+  if (fn === "outbox_handoff") {
+    if (b.p_id === 22) assert.ok(validHash && digestReceipt);
+    handed.push(b.p_id);
+    return Response.json(true);
+  }
+  if (fn === "outbox_complete") return Response.json(b.p_ok ? "sent" : "retry");
+  throw Error("unexpected digest RPC");
+};
+assert.equal((await sandboxCall("live")).status,404);
+assert.deepEqual(await (await sandboxCall("sandbox")).json(),{check:"sandbox",accepted:true,messages:2});
+assert.equal((await sandboxCall("sandbox")).status,403);
+assert.deepEqual(digestRequests,["confirm","digest"]);
+digestLive = true;
+digestRequests.length = 0;
+const unmatched = await (await call()).json();
+assert.equal(unmatched.emailMode,"digest");
+assert.equal(unmatched.failed,1);
+assert.deepEqual(handed,[21]);
+assert.deepEqual(digestRequests,["confirm"]);
+validHash = testReminder = true;
+digestReceipt = false;
+const matched = await (await call()).json();
+assert.equal(matched.emailMode,"reminders+digest");
+assert.equal(matched.sent,3);
+assert.deepEqual(handed,[21,23,21,22]);
+invalidTemplate = true;
+testReminder = false;
+await assert.rejects(call(), /staging digest claim failed/);
+testReminder = failClaim = true;
+assert.equal((await (await call()).json()).sent,1);
+assert.deepEqual(digestRequests,["confirm","reminder","confirm","digest","reminder"]);
+console.log("PASS: sandbox isolation, digest priority, mismatched unsubscribe, unrelated mail, independent reminder delivery");

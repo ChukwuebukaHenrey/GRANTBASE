@@ -63,13 +63,112 @@ test('W-06 subscribe never reveals whether an address exists or is suppressed', 
   const noConsent = await handle(post('/api/subscribe', { email: 'a@b.co', consent: false, turnstile: 'x' }), env, { db: fakeDb({}), fetcher: turnstileOk });
   assert.equal(noConsent.status, 422);
 });
-test('W-07 unsubscribe: GET only shows a button (scanners cannot unsubscribe people), POST unsubscribes', async () => {
+test('W-06a a subscription request requires a configured consent version before verifying the form', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const fetcher: typeof fetch = async () => assert.fail('Turnstile was called');
+  const r = await handle(post('/api/subscribe', { email: 'a@b.co', consent: true, turnstile: 'x' }),
+    { ...env, CONSENT_TEXT_VERSION: ' ' }, { db: fakeDb({}, calls), fetcher });
+  assert.equal(r.status, 503);
+  assert.deepEqual(calls, []);
+});
+test('W-06b IPv6 subscriber requests share a /64 quota and preserve the delivery address', async () => {
+  const addresses = ['2001:db8:9:10::1', '2001:0db8:0009:0010:abcd::2', '2001:db8:9:11::1'];
+  const keys: string[] = [];
+  const turnstileAddresses: FormDataEntryValue[] = [];
+  const logs: Array<Record<string, unknown>> = [];
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ subscribe_request: { status: 'pending_confirmation' } }, calls);
+  const fetcher: typeof fetch = async (url, init) => {
+    const address = (init?.body as FormData).get('remoteip');
+    assert.ok(address);
+    turnstileAddresses.push(address);
+    return turnstileOk(url, init);
+  };
+  const rateLimiter: Env['RATE_LIMITER'] = { limit: async ({ key }) => {
+    keys.push(key);
+    return { success: true };
+  } };
+  const email = 'Mailbox.Test+Digest@googlemail.com';
+
+  for (const ip of addresses) {
+    const r = await handle(post('/api/subscribe', { email, consent: true, turnstile: 'x' }, { 'CF-Connecting-IP': ip }),
+      { ...env, RATE_LIMITER: rateLimiter }, { db, fetcher, log: (line) => { logs.push(line); } });
+    assert.equal(r.status, 202);
+    assert.deepEqual(await r.json(), { status: 'check_your_email' });
+  }
+  assert.equal(keys[0], keys[1]);
+  assert.notEqual(keys[1], keys[2]);
+  assert.deepEqual(turnstileAddresses, addresses);
+  assert.ok(calls.every(([fn, args]) => fn === 'subscribe_request' && args.p_email === email));
+  const hashes = calls.map(([, args]) => args.p_ip_hash);
+  assert.equal(hashes[0], hashes[1]);
+  assert.notEqual(hashes[1], hashes[2]);
+  assert.ok(hashes.every((hash) => typeof hash === 'string' && /^[A-Za-z0-9_-]{16}$/.test(hash)));
+  const logged = JSON.stringify(logs);
+  for (const privateValue of [email, ...addresses, ...keys]) assert.ok(!logged.includes(privateValue));
+});
+test('W-07 unsubscribe only writes on POST and supports both the confirmation button and one-click clients', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const db = fakeDb({ unsubscribe: 'unsubscribed' }, calls);
-  const g = await handle(req('/u/AAAAAAAAAAAAAAAAAAAAAA'), env, { db });
-  assert.equal(g.status, 200); assert.equal(calls.length, 0);
-  const p = await handle(req('/u/AAAAAAAAAAAAAAAAAAAAAA', { method: 'POST' }), env, { db });
-  assert.equal(p.status, 200); assert.equal(calls[0][0], 'unsubscribe');
+  const token = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const path = `/u/${token}`;
+  const g = await handle(req(path), env, { db });
+  assert.equal(g.status, 200);
+  assert.equal(g.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.equal(g.headers.get('Cache-Control'), 'no-store');
+  assert.match(await g.text(), /<form method="post"/);
+  assert.deepEqual(calls, []);
+
+  const manual = await handle(req(path, { method: 'POST' }), env, { db });
+  assert.equal(manual.status, 200);
+  assert.equal(manual.headers.get('Referrer-Policy'), 'no-referrer');
+  const receipt = await manual.text();
+  assert.match(receipt, /Unsubscribe request received/);
+  assert.ok(!receipt.includes(token));
+  for (const result of ['unsubscribed', 'invalid']) {
+    const r = await handle(req(path, { method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }) }),
+      env, { db: fakeDb({ unsubscribe: result }, calls) });
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), receipt);
+  }
+  assert.deepEqual(calls, Array.from({ length: 3 }, () => ['unsubscribe', { p_token: token }]));
+
+  for (const result of [null, new Error('database unavailable')]) {
+    const r = await handle(req(path, { method: 'POST' }), env, { db: fakeDb({ unsubscribe: result }) });
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('Referrer-Policy'), 'no-referrer');
+  }
+});
+test('W-07a digest confirmation GET is read-only and only a validated form POST consumes the token', async () => {
+  const token = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const db = fakeDb({ subscribe_confirm: () => calls.length === 1 ? 'active' : 'invalid_or_used' }, calls);
+  const g = await handle(req(`/confirm?token=${token}`), env, { db });
+  assert.equal(g.status, 200);
+  assert.equal(g.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.equal(g.headers.get('Cache-Control'), 'no-store');
+  const form = await g.text();
+  assert.match(form, /<form method="post" action="\/confirm">/);
+  assert.match(form, new RegExp(`name="token" value="${token}"`));
+
+  for (const bad of [
+    req(`/confirm?token=${token}&token=${token}`), req(`/confirm?token=${token}`, { method: 'POST' }),
+    post('/confirm', { token }), req('/confirm', { method: 'POST', body: new URLSearchParams({ token: 'x'.repeat(257) }) }),
+  ]) assert.equal((await handle(bad, env, { db })).status, 400);
+  assert.deepEqual(calls, []);
+
+  const submit = (db: Db) => handle(req('/confirm', { method: 'POST', body: new URLSearchParams({ token }) }), env, { db });
+  const confirmed = await submit(db);
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.headers.get('Referrer-Policy'), 'no-referrer');
+  const receipt = await confirmed.text();
+  assert.match(receipt, /You are subscribed/);
+  assert.ok(!receipt.includes(token));
+  assert.equal((await submit(db)).status, 410);
+  assert.deepEqual(calls, Array.from({ length: 2 }, () => ['subscribe_confirm', { p_token: token }]));
+  for (const result of [null, new Error('database unavailable')]) {
+    assert.equal((await submit(fakeDb({ subscribe_confirm: result }))).status, 503);
+  }
 });
 test('W-08 Paystack webhook: bad signature rejected, valid one recorded in naira', async () => {
   const body = JSON.stringify({ event: 'charge.success', data: { reference: 'ref1', amount: 1200000, currency: 'NGN', metadata: { campaign_id: CAMP } } });
@@ -103,10 +202,11 @@ test('W-11 ICS skips rolling items without deadlines', () => {
 test('W-12 email webhook: wrong key rejected; hard bounces and complaints suppress, soft bounces do not', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const db = fakeDb({ record_bounce: null }, calls);
-  const bad = await handle(req('/webhooks/email?key=nope', { method: 'POST', body: '{}' }), env, { db });
+  const bad = await handle(post('/webhooks/email', {}, { 'X-Webhook-Key': 'nope' }), env, { db });
   assert.equal(bad.status, 401);
-  const r = await handle(req('/webhooks/email?key=whk', { method: 'POST', body: JSON.stringify({ events: [
-    { event: 'hard_bounce', email: 'a@b.co' }, { event: 'soft_bounce', email: 'c@d.co' }, { event: 'spam', email: 'e@f.co' }] }) }), env, { db });
+  const r = await handle(post('/webhooks/email', { events: [
+    { event: 'hard_bounce', email: 'a@b.co' }, { event: 'soft_bounce', email: 'c@d.co' }, { event: 'spam', email: 'e@f.co' }] },
+    { 'X-Webhook-Key': 'whk' }), env, { db });
   assert.deepEqual(await r.json(), { suppressed: 2 }); assert.deepEqual(calls.map((c) => c[1].p_email), ['a@b.co', 'e@f.co']);
 });
 test('W-12a email webhook records single Brevo unsubscribes without exposing database outcomes', async () => {
@@ -133,7 +233,7 @@ test('W-12b email webhook handles mixed Brevo batches and suppression aliases', 
   for (const body of [events, { events }]) {
     const calls: Array<[string, Record<string, unknown>]> = [];
     const db = fakeDb({ record_bounce: null, record_email_unsubscribe: true }, calls);
-    const r = await handle(post('/webhooks/email?key=whk', body), env, { db });
+    const r = await handle(post('/webhooks/email', body, { Authorization: 'Bearer whk' }), env, { db });
     assert.equal(r.status, 200);
     assert.deepEqual(await r.json(), { suppressed: 7, unsubscribed: 1 });
     assert.deepEqual(calls, [
@@ -170,7 +270,7 @@ test('W-12c email webhook rejects malformed unsubscribes before writing the batc
   ];
 
   for (const event of badEvents) {
-    const r = await handle(post('/webhooks/email?key=whk', [validEvent, event]), env, { db, log: () => {} });
+    const r = await handle(post('/webhooks/email', [validEvent, event], { Authorization: 'Bearer whk' }), env, { db, log: () => {} });
     assert.equal(r.status, 400, JSON.stringify(event));
   }
   assert.deepEqual(calls, []);
@@ -255,29 +355,35 @@ test('W-17 logs never contain tokens, keys, IPs or emails (SEC-13)', async () =>
   const lines: string[] = [];
   const log = (l: Record<string, unknown>) => { lines.push(JSON.stringify(l)); };
   const T = 'AAAAAAAAAAAAAAAAAAAAAA', K = 'whk';
-  const db = fakeDb({ calendar_feed: [], subscribe_confirm: 'active', unsubscribe: 'x', record_bounce: null });
+  const db = fakeDb({ calendar_feed: [], subscribe_confirm: 'active', unsubscribe: 'unsubscribed', record_bounce: null });
   await handle(req(`/cal/${T}.ics`), env, { db, log });
   await handle(req(`/u/${T}`, { method: 'POST' }), env, { db, log });
   await handle(req(`/confirm?token=${T}`), env, { db, log });
+  await handle(req('/confirm', { method: 'POST', body: new URLSearchParams({ token: T }) }), env, { db, log });
   await handle(req(`/webhooks/email?key=${K}`, { method: 'POST', body: JSON.stringify({ event: 'hard_bounce', email: 'secret.person@b.co' }) }), env, { db, log });
   await handle(post('/api/subscribe', { email: 'secret.person@b.co', consent: true, turnstile: 'x' }), env, { db: fakeDb({ subscribe_request: {status:'pending_confirmation'} }), fetcher: turnstileOk, log });
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 6);
   const all = lines.join('\n');
-  for (const secret of [T, 'key=', 'token=', 'secret.person', '102.89.1.1']) assert.ok(!all.includes(secret), `log leaked ${secret}`);
+  for (const secret of [T, K, 'key=', 'token=', 'secret.person', '102.89.1.1']) assert.ok(!all.includes(secret), `log leaked ${secret}`);
   assert.match(all, /\/cal\/\[token\]\.ics/); assert.match(all, /\/u\/\[token\]/);
   assert.equal(redactRoute('/x/' + 'Z'.repeat(30)), '/x/[redacted]');
 });
-test('W-18 email webhook accepts the secret in a header, bearer or (legacy) query; never an empty or wrong one', async () => {
+test('W-18 email webhook accepts authentication headers and rejects query keys, including with valid headers', async () => {
   const db = fakeDb({ record_bounce: null });
   const evt = JSON.stringify({ event: 'hard_bounce', email: 'a@b.co' });
-  for (const [path, headers] of [['/webhooks/email', { 'X-Webhook-Key': 'whk' }], ['/webhooks/email', { Authorization: 'Bearer whk' }], ['/webhooks/email?key=whk', {}]] as const) {
-    const r = await handle(req(path, { method: 'POST', body: evt, headers }), env, { db }); assert.equal(r.status, 200, path);
+  const authHeaders: HeadersInit[] = [{ 'X-Webhook-Key': 'whk' }, { Authorization: 'Bearer whk' }, { Authorization: 'bearer whk' }];
+  for (const headers of authHeaders) {
+    const r = await handle(req('/webhooks/email', { method: 'POST', body: evt, headers }), env, { db });
+    assert.equal(r.status, 200);
   }
-  for (const [path, headers] of [['/webhooks/email', {}], ['/webhooks/email?key=', {}], ['/webhooks/email', { 'X-Webhook-Key': 'nope' }]] as const)
+  for (const [path, headers] of [['/webhooks/email', {}], ['/webhooks/email?key=whk', {}], ['/webhooks/email?key=whk', { Authorization: 'Bearer whk' }],
+    ['/webhooks/email', { 'X-Webhook-Key': 'nope' }]] as const) {
     assert.equal((await handle(req(path, { method: 'POST', body: evt, headers }), env, { db })).status, 401, path);
-  const noSecret = await handle(req('/webhooks/email?key=', { method: 'POST', body: evt }), { ...env, EMAIL_WEBHOOK_SECRET: '' }, { db });
+  }
+  const headers = { Authorization: 'Bearer whk' };
+  const noSecret = await handle(req('/webhooks/email', { method: 'POST', body: evt, headers }), { ...env, EMAIL_WEBHOOK_SECRET: '' }, { db });
   assert.equal(noSecret.status, 401);
-  const dbDown = await handle(req('/webhooks/email?key=whk', { method: 'POST', body: evt }), env, { db: fakeDb({ record_bounce: new Error('down') }) });
+  const dbDown = await handle(req('/webhooks/email', { method: 'POST', body: evt, headers }), env, { db: fakeDb({ record_bounce: new Error('down') }) });
   assert.equal(dbDown.status, 503);
 });
 test('W-18a Brevo unsubscribe requires a configured secret and returns 503 on a database error without logging details', async () => {
@@ -288,13 +394,13 @@ test('W-18a Brevo unsubscribe requires a configured secret and returns 503 on a 
   const log = (line: Record<string, unknown>) => { lines.push(line); };
   const { EMAIL_WEBHOOK_SECRET: _, ...unset } = env;
 
-  for (const [taskEnv, path] of [[unset, '?key=whk'], [{ ...env, EMAIL_WEBHOOK_SECRET: ' ' }, '?key=%20'], [env, '?key=wrong']] as const) {
-    const r = await handle(post(`/webhooks/email${path}`, event), taskEnv as Env, { db, log });
+  for (const [taskEnv, key] of [[unset, 'whk'], [{ ...env, EMAIL_WEBHOOK_SECRET: ' ' }, ' '], [env, 'wrong']] as const) {
+    const r = await handle(post('/webhooks/email', event, { 'X-Webhook-Key': key }), taskEnv as Env, { db, log });
     assert.equal(r.status, 401);
   }
   assert.deepEqual(calls, []);
 
-  const r = await handle(post('/webhooks/email?key=whk', event), env, { db, log });
+  const r = await handle(post('/webhooks/email', event, { Authorization: 'Bearer whk' }), env, { db, log });
   assert.equal(r.status, 503);
   assert.equal(calls.length, 1);
   assert.doesNotMatch(await r.text(), /private@example\.org|failure for/);

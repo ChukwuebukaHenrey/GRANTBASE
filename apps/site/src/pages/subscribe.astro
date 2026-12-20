@@ -11,7 +11,7 @@ import Form from '../components/TurnstileForm.astro';
     <h1 class="service-title">Get the weekly digest</h1>
     {digestPaused ? <p class="service-lead">Subscriptions are paused on staging. <a href="/discover">Browse the latest opportunities</a>.</p> : <p class="service-lead">Every Thursday morning: new scholarships, internships, fellowships and competitions, and everything closing in the next 7 days. One email a week, no account needed.</p>}
 
-    <Form id="sub" endpoint="/api/subscribe" action="subscribe" submitLabel="Subscribe" success="Check your email and tap the link to confirm. If it isn't there in 5 minutes, check Spam or Promotions.">
+    <Form id="sub" endpoint="/api/subscribe" action="subscribe" submitLabel="Subscribe" success="Open the link in your email, then choose Confirm subscription. If it isn't there in 5 minutes, check Spam or Promotions.">
       <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="email" /></label>
       <label class="check"><input name="consent" type="checkbox" required /> <span>I am 18 or older. Send me the Grantbase weekly digest. I can unsubscribe at any time.</span></label>
       <p class="muted">We use your email only to send the digest. We never sell or share it. <a href="/privacy">Privacy notice</a>.</p>

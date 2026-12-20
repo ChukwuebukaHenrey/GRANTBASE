@@ -26,7 +26,8 @@ The machine-readable contract is [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1). `
 | `POST /api/submit` | Suggest a listing | `submit_listing` |
 | `POST /api/subscribe` | Digest sign-up (double opt-in) | `subscribe_request` |
 | `POST /api/enquiry` | Partner enquiry | `submit_enquiry` |
-| `GET /confirm?token=` | Confirm digest | `subscribe_confirm` |
+| `GET /confirm?token=` | Show a confirmation form without changing consent | None |
+| `POST /confirm` | Submit the form token to confirm the digest | `subscribe_confirm` |
 | `GET /u/{token}` | Unsubscribe page (button only) | – |
 | `POST /u/{token}` | Unsubscribe (one-click) | `unsubscribe` |
 | `GET /cal/{token}.ics` | Calendar feed | `calendar_feed` |
@@ -48,7 +49,7 @@ The click ledger keys on the visitor's address with IPv6 reduced to its /64, plu
 ## Webhooks
 
 - **Paystack:** signature over the raw body; only `charge.success` with `currency: "NGN"`, a reference matching `[A-Za-z0-9._=-]{1,100}` and a positive amount is recorded. Other signed events get 200 and are ignored. A `campaign_id` that is not a UUID is dropped (payment recorded, nothing activated). A database failure returns 503 so Paystack retries; recording is idempotent by reference.
-- **Email provider:** `X-Webhook-Key`, `Authorization: Bearer` or legacy `?key=`, compared in constant time. The `?key=` form is kept only until the provider is switched to the header (GB-F-055): the secret in a URL appears in zone-level request logs and Logpush, so move the provider to `X-Webhook-Key` or `Authorization: Bearer`, then remove `?key=` from the Worker. A database failure returns 503 so the provider retries the batch.
+- **Email provider** requests must use `X-Webhook-Key` or `Authorization: Bearer`. The Worker rejects a query-string key even if a valid header is present.
 
 ## Tokens
 

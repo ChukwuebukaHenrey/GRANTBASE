@@ -25,8 +25,14 @@ test('render escapes HTML and refuses missing variables', () => {
   assert.throws(() => render('{{unsubscribe_url}}', {}), /missing: unsubscribe_url/);
 });
 test('marketing compliance gate', () => {
-  const ok = marketingCompliant('<a href="x">Unsubscribe</a> Grantbase will never charge you.', {
-    'List-Unsubscribe': '<https://grantbase.ng/u/abc>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
-  assert.deepEqual(ok, []);
+  const href = 'https://grantbase.ng/u/AAAAAAAAAAAAAAAAAAAAAA';
+  const headers = { 'List-Unsubscribe': `<${href}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+  const html = `<a href="${href}">Unsubscribe</a> Grantbase will never charge you.`;
+  assert.deepEqual(marketingCompliant(html, headers), []);
+  assert.match(marketingCompliant(html.replace(' href=', ' data-href='), headers)[0], /matching unsubscribe link/);
+  assert.match(marketingCompliant(html.replace('/u/A', '/u/B'), headers)[0], /matching unsubscribe link/);
+  assert.ok(marketingCompliant(html.replaceAll('grantbase.ng', 'elsewhere.example'), {
+    ...headers, 'List-Unsubscribe': `<${href.replace('grantbase.ng', 'elsewhere.example')}>`,
+  }).includes('invalid List-Unsubscribe header'));
   assert.equal(marketingCompliant('hello', {}).length, 4);
 });

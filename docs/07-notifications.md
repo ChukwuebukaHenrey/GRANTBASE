@@ -34,6 +34,8 @@ Rendered previews of every template: `npm run emails:preview` → `emails/previe
 
 - **Limits** (SEC-12), enforced in `subscribe_request`: at most 1 confirmation email per address per 24 hours and 3 per 7 days; at most 10 per network hash per 24 hours; at most `app.confirm_daily_cap` (default 100, `alter database … set app.confirm_daily_cap`) per Lagos day across all addresses. Over a limit nothing is queued, and the answer is the same as for a queued request, so the form never reveals whether an address is known.
 - **Token.** The raw confirmation token is never stored in the outbox. `outbox_claim` issues a fresh one when it claims the email, stores only its hash on the subscriber and returns the token in the claimed row to the dispatcher. Links work for 7 days after sending, once.
+- **Confirmation.** Opening the email link displays a button. Only submitting that form consumes a valid token. Email scanners can safely preview the link.
+- **Limits.** Consumer Gmail and Googlemail dot and plus variants share the confirmation quota. IPv6 addresses share a limit within a /64. Neither rule rewrites the delivery address.
 - **Consent** is recorded at confirmation (`granted = true`, source `double_opt_in`, with the wording version and network hash of the request), never at request time (SEC-19).
 - **Unsubscribe** records the withdrawal, cancels queued subscriber mail, deletes the subscriber row and keeps only `sha256(address)` (docs/legal/privacy.md).
 

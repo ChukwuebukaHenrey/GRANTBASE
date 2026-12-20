@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { safeJson } from '../../packages/catalogue/src/web.ts';
+import { eligibilityRuleProblems } from '../../packages/catalogue/src/check.ts';
 import { checkCatalogue, screenCatalogue, readVersionMeta, verifyDeploy, verifyExitCode, selectAll, liveFacts, approvedFacts, type CatalogueRow } from '../lib.ts';
 
 const H = 'a'.repeat(64);
@@ -17,6 +18,17 @@ test('S-01 catalogue check: sane catalogues pass; bad URL, slug and hash fail', 
   assert.match(checkCatalogue([mk('a', { official_url: 'http://x.org' })], null).join(), /non-https/);
   assert.match(checkCatalogue([mk('Bad_Slug')], null).join(), /bad slug/);
   assert.match(checkCatalogue([{ ...mk('a'), snapshot_hash: 'zz' }], null).join(), /missing hash/);
+});
+test('GB-F-041 public catalogue excludes malformed eligibility rules but allows valid rules and warnings', () => {
+  const leaf = (id: string, value: string) => ({ kind: 'pred', id, pred: { field: 'citizenship', value: [value] }, evidence: { url: 'https://realorg.gov.ng/rules', quote: 'Citizens only' } });
+  assert.deepEqual(eligibilityRuleProblems({}), []);
+  assert.deepEqual(eligibilityRuleProblems({ eligibility: null }), []);
+  assert.deepEqual(eligibilityRuleProblems({ eligibility: { rule: leaf('citizenship', 'NG') } }), []);
+  // Age without an explicit as_of is a warning because the runtime has a documented fallback.
+  const age = { kind: 'pred', id: 'age', pred: { field: 'age', op: 'gte', value: [18] }, evidence: { url: 'https://realorg.gov.ng/rules', quote: 'At least 18' } };
+  assert.deepEqual(eligibilityRuleProblems({ eligibility: { rule: age } }), []);
+  const invalid = eligibilityRuleProblems({ eligibility: { rule: leaf('citizenship', 'NGA') } });
+  assert.ok(invalid.some((problem) => problem.includes('unknown_value')), invalid.join('\n'));
 });
 test('LOG-05a two open cycles of one programme no longer freeze the build; the same cycle twice does', () => {
   assert.deepEqual(checkCatalogue([mk('nnpc'), mk('nnpc'), ...many(30)], 32), []);

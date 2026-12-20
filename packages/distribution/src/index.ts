@@ -38,6 +38,15 @@ export function reserveFor(dailyCap: number): number {
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]);
 
+const EMAIL_ORIGINS = ['https://grantbase.ng', 'https://grantbase-staging.pages.dev'];
+export const EMAIL_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+export function emailSiteOrigin(value: string): string {
+  const origin = value.replace(/\/$/, '');
+  if (!EMAIL_ORIGINS.includes(origin)) throw new Error('Unrecognized email site origin');
+  return origin;
+}
+
 /** Minimal mustache-style renderer: {{var}} is HTML-escaped, {{{var}}} is raw (only for pre-built safe fragments).
  *  Missing variables throw, so a template can never silently ship with a blank link. */
 export function render(template: string, vars: Record<string, string>, html = true): string {
@@ -51,8 +60,13 @@ export function render(template: string, vars: Record<string, string>, html = tr
 /** Compliance check run on every rendered marketing email (P3/P4) before sending. */
 export function marketingCompliant(htmlBody: string, headers: Record<string, string>): string[] {
   const problems: string[] = [];
-  if (!/unsubscribe/i.test(htmlBody)) problems.push('no unsubscribe link in body');
-  if (!headers['List-Unsubscribe']) problems.push('missing List-Unsubscribe header');
+  const header = headers['List-Unsubscribe'];
+  const [, href, origin, token] = /^<(https:\/\/([^/<>\s]+)\/u\/([^/<>\s]+))>$/.exec(header ?? '') ?? [];
+  const valid = EMAIL_ORIGINS.includes(`https://${origin}`) && EMAIL_TOKEN.test(token ?? '');
+  const links = Array.from(htmlBody.matchAll(/<a\s+href\s*=\s*(?:"([^"]*)"|'([^']*)')/gi), (m) => m[1] ?? m[2]);
+  if (!valid || !links.includes(href)) problems.push('no matching unsubscribe link in body');
+  if (!header) problems.push('missing List-Unsubscribe header');
+  else if (!valid) problems.push('invalid List-Unsubscribe header');
   if (headers['List-Unsubscribe-Post'] !== 'List-Unsubscribe=One-Click') problems.push('missing one-click unsubscribe header');
   if (!/never charge/i.test(htmlBody)) problems.push('missing "we never charge you" line');
   return problems;

@@ -6,7 +6,7 @@ interface FormDef { path: string; id: string; endpoint: string; h1: string; butt
 const FORMS: FormDef[] = [
   { path: '/subscribe', id: '#sub', endpoint: '**/api/subscribe', h1: 'Get the weekly digest', button: 'Subscribe',
     fill: async (p) => { await p.getByLabel('Email address').fill('reader@example.org'); await p.getByLabel(/I am 18 or older/).check(); return { email: 'reader@example.org', consent: true }; },
-    success: "Check your email and tap the link to confirm. If it isn't there in 5 minutes, check Spam or Promotions." },
+    success: "Open the link in your email, then choose Confirm subscription. If it isn't there in 5 minutes, check Spam or Promotions." },
   { path: '/submit', id: '#submit', endpoint: '**/api/submit', h1: 'Submit an opportunity', button: 'Send for review', ref: 'S-123',
     fill: async (p) => { await p.locator('[name=title]').fill('Fixture Prize (TEST)'); await p.locator('[name=org_name]').fill('Fixture Org (TEST)');
       await p.locator('[name=official_url]').fill('https://prize.example.org/apply'); await p.locator('[name=contact_email]').fill('reader@example.org');

@@ -43,12 +43,12 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
   {categories.length > 0 && <section class="categories" aria-labelledby="cat-h">
     <div class="section-line">
       <h2 id="cat-h">Browse by category</h2>
-      <a href="/discover" aria-label="Browse all opportunities">View all <Arrow /></a>
+      <a href="/discover" aria-label="View all opportunities">View all <Arrow /></a>
     </div>
     <ul class="tiles">
       {categories.map((c) => {
         const n = c.count;
-        return <li><a class="tile" href={`/discover?type=${c.type}`} data-type={c.type} aria-label={`${c.title}, ${n} open`}>
+        return <li><a class="tile" href={`/discover?type=${c.type}`} data-type={c.type}>
           <svg class="tab" viewBox="0 0 300 52" preserveAspectRatio="none" aria-hidden="true">
             <path fill="currentColor" d="M0 52V28Q0 0 28 0H91C114 0 112 26 135 26H272Q300 26 300 52Z"/>
           </svg>
