@@ -21,6 +21,20 @@ test('RSS and Atom contribute minimal leads, and Atom chooses the alternate appl
   });
 });
 
+test('Atom resolves inherited xml:base at the feed, entry and alternate link without leaking across siblings', () => {
+  const body = `<a:feed xmlns:a="http://www.w3.org/2005/Atom" xml:base="https://news.example.org/calls/">
+    <a:entry xml:base="2027/"><a:title>New</a:title><a:link rel="self" xml:base="/ignored/" href="item"/>
+      <a:link rel=" alternate " xml:base="student/" href=" apply#details "/></a:entry>
+    <a:entry base="other/"><a:title>Open</a:title><a:link href="open"/></a:entry>
+    <a:entry xml:base="http://unsafe.example.org/"><a:title>Skip</a:title><a:link href="grant"/></a:entry>
+    <a:entry><a:title>Broken</a:title><a:link xml:base="bad base" href="apply"/></a:entry>
+  </a:feed>`;
+  assert.deepEqual(parseSourceFeed(body, url).leads, [
+    { title: 'New', external_id: null, url: 'https://news.example.org/calls/2027/student/apply' },
+    { title: 'Open', external_id: null, url: 'https://news.example.org/calls/open' },
+  ]);
+});
+
 test('invalid or unexpected documents differ from a valid empty feed', () => {
   for (const body of ['<html><title>Log in</title></html>', '<rss><channel><title>Broken</channel></rss>',
     '<!DOCTYPE rss [<!ENTITY custom "value">]>' + rss]) {
@@ -40,7 +54,11 @@ test('feed announcements cannot introduce unsafe link schemes or get fetched as 
   assert.equal(result.leads.length, 100);
 });
 
-test('the scheduled collector signs in, claims an approved feed, and submits a private batch', async () => {
+test('the collector skips Devpost feeds and submits Devpost event links from approved feeds without visiting them', async () => {
+  const announcement = rss.replace('https://funder.example.org/opportunity', 'https://event.devpost.com/');
+  const restricted = 'https://devpost.com/feed\nhttps://events.devpost.com/feed\nhttps://DEEP.EVENT.Devpost.COM./rss';
+  await runSourceCollector({ SUPABASE_URL: 'https://database.example.org', SOURCE_FEED_URLS: restricted },
+    async () => { throw new Error('restricted feeds should never trigger sign-in'); });
   const records: { url: string; options?: RequestInit }[] = [];
   let claims = 0;
   const fetcher: typeof fetch = async (input, options) => {
@@ -50,22 +68,26 @@ test('the scheduled collector signs in, claims an approved feed, and submits a p
     if (requestUrl.endsWith('/claim_source_feed')) return Response.json(
       ++claims === 1 ? [{ source_id: 'source', url, lease_id: 'lease' }] : [],
     );
-    if (requestUrl === url) return new Response(rss);
+    if (requestUrl === url) return new Response(announcement);
     if (requestUrl.endsWith('/finish_source_feed')) return Response.json(1);
     throw new Error('unexpected URL');
   };
   await runSourceCollector({
     SUPABASE_URL: 'https://database.example.org', SUPABASE_ANON_KEY: 'anon',
     SOURCE_COLLECTOR_EMAIL: 'collector@example.org', SOURCE_COLLECTOR_PASSWORD: 'dummy',
-    SOURCE_FEED_URLS: url,
+    SOURCE_FEED_URLS: restricted + '\n' + url,
   }, fetcher);
   assert.equal(records.length, 5);
   assert.deepEqual(JSON.parse(String(records[1].options?.body)), { p_allowed: [url] });
   assert.equal(new Headers(records[1].options?.headers).get('Authorization'), 'Bearer collector-jwt');
   assert.equal(new Headers(records[2].options?.headers).get('Authorization'), null);
+  assert.equal(new Headers(records[2].options?.headers).get('apikey'), null);
+  assert.equal(new Headers(records[2].options?.headers).get('User-Agent'),
+    'GrantbaseFeedCollector/1.0 (+https://grantbase-staging.pages.dev/about/verification)');
   assert.equal(records[2].options?.redirect, 'error');
   assert.deepEqual(JSON.parse(String(records[3].options?.body)), {
-    p_source: 'source', p_lease: 'lease', p_result: 'ok', p_leads: parseSourceFeed(rss, url).leads,
+    p_source: 'source', p_lease: 'lease', p_result: 'ok',
+    p_leads: [{ external_id: '001', title: 'Fellowship & research', url: 'https://event.devpost.com/' }],
   });
 });
 

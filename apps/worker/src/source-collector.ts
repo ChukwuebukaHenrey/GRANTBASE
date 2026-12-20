@@ -1,4 +1,5 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { manualReviewOnly } from '../../../packages/platform/src/source-policy.ts';
 
 export interface SourceCollectorEnv {
   SUPABASE_URL: string;
@@ -20,10 +21,12 @@ const MAX_ITEMS = 100;
 const MAX_FEEDS = 5;
 const MAX_CONFIGURED_FEEDS = 50;
 const xml = new XMLParser({
-  ignoreAttributes: name => name !== 'href' && name !== 'rel',
+  ignoreAttributes: name => name !== 'href' && name !== 'rel' && name !== 'xml:base',
+  // Strip element prefixes only. An unqualified "base" is not XML Base.
+  transformTagName: name => name.slice(name.indexOf(':') + 1),
   parseTagValue: false,
   parseAttributeValue: false,
-  removeNSPrefix: true,
+  trimValues: false,
   maxNestedTags: 24,
 });
 
@@ -57,6 +60,13 @@ function publicHttps(raw: string, base?: string): string | null {
   }
 }
 
+function atomBase(node: Element | undefined, inherited: string | undefined): string | undefined {
+  const base = node?.['@_xml:base'];
+  if (base === undefined || base === '') return inherited;
+  // An invalid base leaves only absolute URLs resolvable until a valid absolute base is set.
+  return typeof base === 'string' ? publicHttps(base, inherited) ?? undefined : undefined;
+}
+
 export function parseSourceFeed(body: string, feedUrl: string): Batch {
   if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(body) || XMLValidator.validate(body) !== true) {
     return { result: 'invalid_feed', leads: [] };
@@ -68,14 +78,18 @@ export function parseSourceFeed(body: string, feedUrl: string): Batch {
     if (!rss && !atom) return { result: 'invalid_feed', leads: [] };
 
     const entries = list(rss ? rss.item : atom?.entry);
+    const feedBase = atomBase(atom, feedUrl);
     const leads: Lead[] = [];
     for (const value of entries.slice(0, MAX_ITEMS)) {
       const entry = element(value);
       const title = text(entry?.title).replace(/\s+/g, ' ').slice(0, 200).trim();
-      const alternate = list(entry?.link).map(element)
-        .find(link => link && (!link['@_rel'] || link['@_rel'] === 'alternate') && typeof link['@_href'] === 'string');
-      const target = rss ? text(entry?.link) : String(alternate?.['@_href'] ?? '');
-      const url = publicHttps(target, feedUrl);
+      const alternate = list(entry?.link).map(element).find(link => {
+        const rel = text(link?.['@_rel']);
+        return (!rel || rel === 'alternate') && !!text(link?.['@_href']);
+      });
+      const target = rss ? text(entry?.link) : text(alternate?.['@_href']);
+      const base = rss ? feedUrl : atomBase(alternate, atomBase(entry, feedBase));
+      const url = publicHttps(target, base);
       if (!url || !title) continue;
       const externalId = text(rss ? entry?.guid : entry?.id);
       leads.push({ external_id: externalId.length <= 512 ? externalId || null : null, url, title });
@@ -93,7 +107,7 @@ async function fetchFeed(url: string, fetcher: typeof fetch): Promise<Batch> {
       signal: AbortSignal.timeout(8000),
       headers: {
         Accept: 'application/atom+xml, application/rss+xml, application/xml, text/xml',
-        'User-Agent': 'GrantbaseFeedCollector/1.0 (+https://grantbase.ng/about/verification)',
+        'User-Agent': 'GrantbaseFeedCollector/1.0 (+https://grantbase-staging.pages.dev/about/verification)',
       },
     });
     if (response.status === 401 || response.status === 403) {
@@ -130,7 +144,8 @@ async function fetchFeed(url: string, fetcher: typeof fetch): Promise<Batch> {
 }
 
 export async function runSourceCollector(env: SourceCollectorEnv, fetcher: typeof fetch = fetch): Promise<void> {
-  const urls = [...new Set((env.SOURCE_FEED_URLS ?? '').split('\n').map(value => value.trim()).filter(Boolean))];
+  const urls = [...new Set((env.SOURCE_FEED_URLS ?? '').split('\n').map(value => value.trim())
+    .filter(url => url && !manualReviewOnly(url)))];
   if (!urls.length) return;
   if (urls.length > MAX_CONFIGURED_FEEDS || urls.some(url => publicHttps(url) !== url)) {
     throw new Error('Source collector requires canonical public HTTPS feed URLs');

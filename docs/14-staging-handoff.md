@@ -122,12 +122,14 @@ See the [release protocol](org/STAGING_RELEASE.md). Apply migrations 0018 and 00
 
 ### Scheduled editorial review
 
-Apply [staging-hack-club.sql](../db/staging-hack-club.sql) after staging dispatch. At 06:15 WAT daily the staging dispatcher reads the documented [Hack Club Hackathons API](https://hackathons.hackclub.com/data/) and replaces a single private snapshot. Staff can open **Hackathons** to review upcoming online, hybrid and Nigerian events. The console links the required credit. Event dates never supply application deadlines. The API requires a separate purpose-bound ticket and cannot trigger deliveries. The staff route falls back to an on-demand check after 26 hours. To pause polling use `select cron.alter_job(jobid, active := false) from cron.job where jobname='hack-club-review';`. Keep Devpost disabled. Its reply declined automated access.
+Apply [staging-hack-club.sql](../db/staging-hack-club.sql) after staging dispatch. At 06:15 WAT daily the staging dispatcher reads the documented [Hack Club Hackathons API](https://hackathons.hackclub.com/data/) and replaces a single private snapshot. Admins can open **Hackathons** to review upcoming online, hybrid and Nigerian events. The console links the required credit. Event dates never supply application deadlines. The API requires a separate purpose-bound ticket and cannot trigger deliveries. The staff route falls back to an on-demand check after 26 hours. To pause polling use `select cron.alter_job(jobid, active := false) from cron.job where jobname='hack-club-review';`. Keep Devpost out of automatic collection. See [manual entry conditions and outstanding requests](research/ACQUISITION.md#devpost-manual-entries).
 
 ### Health and release checks
 
 Apply [staging-health.sql](../db/staging-health.sql) after the source setup. A single scheduled GET every 15 minutes checks the public catalogue metadata. To check now run `select app.probe_staging();` and then in a new transaction `select app.staging_health();`. A pending response needs time to arrive. Monitoring is separate from provider delivery and external alerts. Pages staging runs type checks and unit tests before building. Empty catalogues are blocked.
 
 ### Controlled form checks
+
+On 20 December 2026, one test enquiry and one test report matched the expected markers in staging. Both samples were removed. The staging build retired the selector and enabled the ordinary forms. All eight published listings showed the report control. Reminders and the digest stayed paused.
 
 Use the same one-time public selector procedure described above for submissions. Keep the general forms flag off. With the digest configured in `PUBLIC_STAGING_SUBMISSION_CHECK`, use `/advertise#check=<uuid>` and `/p/<published-slug>#check=<uuid>`. The selector loads a sample. The normal Turnstile, action and hostname checks still run. Verify the exact QA marker and reference in the enquiry queue and the matching **other** report. Clear only the matching test records after review. Remove the selector, enable the general forms flag only after both checks and confirm the digest and reminders remain separately gated.

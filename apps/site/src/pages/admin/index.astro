@@ -71,6 +71,7 @@ const confirmations = [
       <form class="card">
         <h2>Approve an RSS or Atom feed</h2>
         <p>Use the exact feed URL configured for the collector. Confirm the publisher allows scheduled collection.</p>
+        <p>Review Devpost events by hand. Devpost prohibits automated collection.</p>
         <label>Source name <input name="name" required minlength="3" maxlength="160" /></label>
         <label>Feed URL <input name="url" required type="url" maxlength="2000" /></label>
         <label>Permission basis <select name="basis" required>
@@ -220,8 +221,17 @@ const confirmations = [
     import { safeTarget } from '../../../../../packages/platform/src/index.ts';
     import { eligibilityPanel } from '../../lib/editorEligibility';
     import type { RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
+    import { manualReviewOnly } from '../../../../../packages/platform/src/source-policy.ts';
     const main = document.getElementById('main')!;
     const $ = <T extends HTMLElement = HTMLElement>(s: string) => main.querySelector<T>(s)!;
+    const devpostLeadAdvice = 'Review this event manually. Write original text and link to the official event page. Avoid copying Devpost content, using its branding or implying affiliation. Keep the listing in draft until you have separate, verified organiser evidence.';
+    function showDevpostLeadOrigin(link: HTMLAnchorElement) {
+      const origin = $('#lead-origin');
+      const eventLink = link.cloneNode() as HTMLAnchorElement;
+      eventLink.textContent = 'Open official event page';
+      origin.replaceChildren(devpostLeadAdvice, ' ', eventLink);
+      origin.hidden = false;
+    }
     window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
     async function start() {
     function failed(box: HTMLElement, message: string, retry: () => void) {
@@ -660,10 +670,16 @@ const confirmations = [
       const submit = form.querySelector('button')!;
       form.onsubmit = async (event) => {
         event.preventDefault();
+        status.textContent = '';
         const values = new FormData(form);
+        const url = String(values.get('url')).trim();
+        if (manualReviewOnly(url)) {
+          status.textContent = 'Devpost feed approval is unavailable. Review event pages manually.';
+          return;
+        }
         submit.disabled = true;
         const { error } = await supabase.rpc('approve_source_feed', {
-          p_name: String(values.get('name')).trim(), p_url: String(values.get('url')).trim(),
+          p_name: String(values.get('name')).trim(), p_url: url,
           p_basis: values.get('basis'), p_note: String(values.get('note')).trim(),
         });
         if (error) { status.textContent = friendlyDbError(error.message); submit.disabled = false; return; }
@@ -737,6 +753,7 @@ const confirmations = [
       }
       for (const lead of data ?? []) {
         const card = document.createElement('article'); card.className = 'card';
+        const devpost = manualReviewOnly(lead.url);
         const link = Object.assign(document.createElement('a'), {
           href: lead.url, textContent: lead.title, target: '_blank', rel: 'noopener noreferrer',
         });
@@ -744,11 +761,13 @@ const confirmations = [
         details.textContent = host(lead.url) + ' · ' + new Date(lead.discovered_at).toLocaleDateString('en-NG');
         const outcome = document.createElement('p'); outcome.setAttribute('role', 'status');
         card.append(link, details, outcome);
+        if (devpost) card.append(Object.assign(document.createElement('p'), {textContent:devpostLeadAdvice}));
         if (accepted) {
           const draft = Object.assign(document.createElement('button'), { className: 'btn secondary', textContent: 'Start listing draft' });
           draft.onclick = async () => {
             await show('new');
             current.source_id = lead.source_id;
+            if (devpost) return showDevpostLeadOrigin(link);
             field('name').value = lead.title.slice(0, 160);
             field('name').dispatchEvent(new Event('input', {bubbles:true}));
             const origin = $('#lead-origin');
@@ -808,6 +827,7 @@ const confirmations = [
           const start = Date.parse(lead.starts_at), end = Date.parse(lead.ends_at);
           if (!(end > start && end > Date.now())) continue;
           const card = document.createElement('article'); card.className = 'card event';
+          const devpost = manualReviewOnly(url.href);
           const link = Object.assign(document.createElement('a'), {
             href: url.href, textContent: lead.title, target: '_blank', rel: 'noopener noreferrer',
           });
@@ -822,8 +842,12 @@ const confirmations = [
           });
           draft.onclick = async () => {
             await show('new');
-            field('name').value = lead.title.trim().slice(0, 160);
             field('type').value = 'hackathon';
+            if (devpost) {
+              preview();
+              return showDevpostLeadOrigin(link);
+            }
+            field('name').value = lead.title.trim().slice(0, 160);
             field('official_home_url').value = url.href;
             field('official_url').value = url.href;
             field('name').dispatchEvent(new Event('input', {bubbles:true}));
@@ -832,7 +856,9 @@ const confirmations = [
               '. Verify the official page, eligibility and registration deadline with the organiser.');
             origin.hidden = false;
           };
-          card.append(link, info, when, draft);
+          card.append(link, info, when);
+          if (devpost) card.append(Object.assign(document.createElement('p'), {textContent:devpostLeadAdvice}));
+          card.append(draft);
           cards.append(card);
         }
         const count = cards.childElementCount;

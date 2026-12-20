@@ -4,6 +4,8 @@
 
 Act as release lead for Grantbase. Deliver every reversible change within existing approval on the staging branch. Assign a lead for each independent area. Pair implementation with a separate reviewer who can reproduce failures. Reuse earlier approvals only for the same action, scope and recipient. When an action needs an owner decision, prepare the shortest option with the exact link, consequence and verification step. Continue independent work while waiting.
 
+Assign a small model to bounded lookups and routine checks, a mid-sized model to scoped implementation and regressions, and a larger model to complex integrations, safety decisions and release review. Escalate ambiguous findings to the lead. Keep mailbox lookups read-only unless a specific send is authorised.
+
 For each failure, record the observed behaviour, add a regression, fix the cause and test again. Use isolated accounts, a disposable database, mock providers and synthetic traffic for failures and load. Keep real staging checks small and read-only except for approved deployments and editorial drafts. Keep permissions, consent checks, two-person review and publication history intact. Require a real staff session for editorial decisions. Keep production, spending, new external messages and missing credentials separate. Report passed, failed, skipped and unverified checks separately.
 
 ## Roles and checks

@@ -86,3 +86,82 @@ test('editors can see collected leads but cannot approve them', async ({ page })
   await expect(page.getByRole('button', { name: 'Source feeds' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Accept lead' })).toHaveCount(0);
 });
+
+test('admins cannot approve Devpost feeds and can review existing Devpost leads manually', async ({ page }) => {
+  await isolate(page, true);
+  await seedSession(page);
+  const devpostLead = { ...lead, title: 'Existing event lead', url: 'https://event.devpost.com/' };
+  const approvals: string[] = [];
+  await page.route(/fixture-test\.supabase\.co\/rest\/v1\//, route => {
+    const url = new URL(route.request().url());
+    const name = url.pathname.split('/').at(-1);
+    if (name === 'staff') return route.fulfill({ json: [{ role: 'admin' }] });
+    if (name === 'source_lead' && url.searchParams.get('decision') === 'eq.accepted') return route.fulfill({ json: [devpostLead] });
+    if (name === 'approve_source_feed') approvals.push(route.request().postDataJSON().p_url);
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/admin');
+  await expect(page.locator('#app')).toBeVisible();
+  const picker = page.getByRole('combobox', { name: 'Choose queue' });
+  if (await picker.isVisible()) await picker.selectOption('source_feeds');
+  else await page.getByRole('button', { name: 'Source feeds' }).click();
+  await page.getByLabel('Source name').fill('Manual event source');
+  await page.getByLabel('Where permission is recorded').fill('Manual review only.');
+  for (const blocked of ['https://devpost.com/feed.xml', 'https://EVENT.DEVPOST.COM./feed.xml']) {
+    await page.getByLabel('Feed URL').fill(blocked);
+    await page.getByRole('button', { name: 'Approve feed' }).click();
+    await expect(page.locator('#queue form [role=status]')).toHaveText('Devpost feed approval is unavailable. Review event pages manually.');
+  }
+  expect(approvals).toEqual([]);
+
+  if (await picker.isVisible()) await picker.selectOption('source_leads');
+  else await page.getByRole('button', { name: 'Collected leads' }).click();
+  await page.getByRole('button', { name: 'Show accepted leads' }).click();
+  await expect(page.getByRole('link', { name: devpostLead.title })).toHaveAttribute('href', devpostLead.url);
+  await expect(page.getByText(/Keep the listing in draft until you have separate, verified organiser evidence/)).toBeVisible();
+  await page.getByRole('button', { name: 'Start listing draft' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Official programme page')).toHaveValue('');
+  await expect(page.getByLabel('Official page for this cycle')).toHaveValue('');
+  await expect(page.getByRole('link', { name: 'Open official event page' })).toHaveAttribute('href', devpostLead.url);
+});
+
+test('Hack Club leads with Devpost links open a blank draft with manual review guidance', async ({ page }) => {
+  await isolate(page, true);
+  await seedSession(page);
+  const event = { title: 'Hack Club event title', url: 'https://event.devpost.com/', virtual: true,
+    starts_at: new Date(Date.now() + 86_400_000).toISOString(), ends_at: new Date(Date.now() + 172_800_000).toISOString() };
+  const otherEvent = { ...event, title: 'Organiser-hosted event', url: 'https://notdevpost.com/' };
+  const automatedRequests: string[] = [];
+  await page.route(/^https:\/\/(?:[^/]+\.)?devpost\.com\//i, route => {
+    automatedRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route('**/api/hackathons', route => route.fulfill({ json: { leads: [event, otherEvent] } }));
+  await page.route(/fixture-test\.supabase\.co\/rest\/v1\//, route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/staff')) return route.fulfill({ json: [{ role: 'admin' }] });
+    if (path.endsWith('/opp_type')) return route.fulfill({ json: [{ code: 'hackathon', label: 'Hackathon' }] });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/admin');
+  await expect(page.locator('#app')).toBeVisible();
+  const picker = page.getByRole('combobox', { name: 'Choose queue' });
+  if (await picker.isVisible()) await picker.selectOption('hackathons');
+  else await page.getByRole('button', { name: 'Hackathons' }).click();
+  const card = page.locator('article').filter({ hasText: event.title });
+  await expect(card.getByRole('link')).toHaveAttribute('href', event.url);
+  await expect(card.getByText(/Avoid copying Devpost content, using its branding or implying affiliation/)).toBeVisible();
+  await card.getByRole('button', { name: 'Start listing draft' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Official programme page')).toHaveValue('');
+  await expect(page.getByLabel('Official page for this cycle')).toHaveValue('');
+  await expect(page.getByLabel('Organisation')).toHaveValue('');
+  await expect(page.getByRole('link', { name: 'Open official event page' })).toHaveAttribute('href', event.url);
+  expect(automatedRequests).toEqual([]);
+
+  await page.getByRole('button', { name: 'Back to queue' }).click();
+  await page.locator('article').filter({ hasText: otherEvent.title }).getByRole('button', { name: 'Start listing draft' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(otherEvent.title);
+  await expect(page.getByLabel('Official page for this cycle')).toHaveValue(otherEvent.url);
+});

@@ -1,12 +1,11 @@
 # Grantbase owner decisions
 
-**Staging review, 19 December 2026.** Keep production separate. Users can submit opportunities and sync calendars. Regular mail, reports and enquiries remain paused.
+**Staging review, 20 December 2026.** Users can submit opportunities, sync calendars, report listings and send enquiries. Reminders and digest emails remain paused. Keep production separate.
 
 ## What can be approved now
 
 1. **Review two corrections** in a signed-in administrator account. Open [Femi Bewaji](https://grantbase-staging.pages.dev/admin?cycle=f7c7e79c-65f9-443e-8db5-3607fd6b8d21) and compare with the [foundation’s deadline](https://femibewajifoundation.org/programs/undergraduate). The proposed date is 8 January 2027, with no time or reminder. Open [Hansen](https://grantbase-staging.pages.dev/admin?cycle=b44a1dae-e64e-4c09-a1da-f9da4dd882ea) and compare with the [FAQ](https://hansenleadershipinstitute.org/faq/). Costs after selection leave the application charge unconfirmed. Check the six review items and choose **Publish changes** only when satisfied. Both previous versions stay public until then.
-2. **Check two public forms** with the private sample links in chat. Complete Turnstile once on each, then send the prefilled enquiry and non-scam report. The release team can match the two QA rows, clean them up, retire the sample selector and verify the normal forms before rollout.
-3. **Connect email controls** with two different random values generated in a password manager. Store each pair as secrets. Keep the values out of chat and source control.
+2. **Connect email controls** with two different random values generated in a password manager. Store each pair as secrets. Keep the values out of chat and source control.
 
 | Secret | Where the same value belongs |
 |---|---|
@@ -22,7 +21,7 @@ Open [Admin](https://grantbase-staging.pages.dev/admin) and choose **Drafts**. C
 - Start with [Stipendium Hungaricum](https://education.gov.ng/stipendium-hungaricum-scholarship-2027-2028-academic-year/). Nigerian documents are due on 28 December 2026 before the separate online deadline. For Gates Cambridge, only include courses with the January deadline.
 - Six drafts have dates and four accept applications on a rolling basis. For the eleven **Open when checked** drafts, recheck the official page and save a new current registration quote if the existing one is over 24 hours old. Recheck every seven days after publishing.
 - Review OIST’s stated ¥5,000 charge and the unspecified costs for NITDA and Awesome Foundation. Check the secondary source domains for GitHub, Microsoft and Stipendium. Avoid an unconditional free label when only an account is free.
-- Hold Azure for Students, IsDB, Twente, the Student Venture Capital Grant and IBM SkillsBuild while regional eligibility, dates or actual application access remain unclear. Devpost declined automation. Only enable additional feeds within documented permission.
+- Hold Azure for Students, IsDB, Twente, the Student Venture Capital Grant and IBM SkillsBuild while regional eligibility, dates or actual application access remain unclear. Devpost allows manual entries under [specific conditions](../research/ACQUISITION.md#devpost-manual-entries). Only enable additional feeds within documented permission.
 
 ## Before a public launch
 
