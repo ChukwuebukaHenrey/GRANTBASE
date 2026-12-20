@@ -3,3 +3,8 @@
 /browse.html /discover 301
 
 /applications /tracker 302
+
+# Suppress fallback to a cached successful response while linking consent is pending.
+/p/sony-world-photography-awards-single-image /discover 302
+/p/sony-world-photography-awards-single-image.html /discover 302
+/p/sony-world-photography-awards-single-image/ /discover 302

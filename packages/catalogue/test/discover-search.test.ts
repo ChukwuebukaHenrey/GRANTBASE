@@ -33,6 +33,10 @@ test('Nigerian undergraduate queries favour the title and reject a prerequisite 
   assert.deepEqual(hits('I need an undergraduate scholarship in Nigeria', ...rows), [1,0]);
   assert.deepEqual(hits('B.Sc. scholarships for Nigerian students', ...rows), [1,0]);
   assert.deepEqual(hits('Help with my school fees in Naija', ...rows), [1]);
+  for (const q of ['funding for school', 'financial aid for tuition', 'financial support for my school fees']) {
+    assert.deepEqual(hits(q, ...rows), [1], q);
+  }
+  assert.deepEqual(hits('financial aid', listing(), listing({type:'training', programme_name:'Training'})), [0]);
   assert.deepEqual(hits('postgrad bursaries for Nigerians', ...rows), [2]);
   assert.deepEqual(hits('Femi Bewaji', ...rows), [1]);
 });
