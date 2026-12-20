@@ -23,7 +23,7 @@ export async function checkSaved(cycle: string, clear: () => void, previous?: Re
   const { member_id: owner, created_at: created, application_stage: stage } = row;
   if (!owner || !created || row.cycle_id !== cycle) return false;
   const panel = document.getElementById('apply-return')!;
-  const apply = document.querySelector<HTMLAnchorElement>('.actions .cta')!;
+  const apply = document.querySelector<HTMLAnchorElement>('[data-apply-outbound]');
   const question = panel.querySelector<HTMLElement>('[data-question]')!;
   const status = panel.querySelector<HTMLElement>('[role=status]')!;
   const dismiss = panel.querySelector<HTMLButtonElement>('[data-dismiss]')!;
@@ -41,7 +41,7 @@ export async function checkSaved(cycle: string, clear: () => void, previous?: Re
     close();
     clear();
   });
-  if (!['considering', 'preparing'].includes(stage)) return true;
+  if (!apply || !['considering', 'preparing'].includes(stage)) return true;
   window.addEventListener('pagehide', () => { panel.hidden = true; });
 
   apply.addEventListener('click', event => {

@@ -165,3 +165,42 @@ test('Hack Club leads with Devpost links open a blank draft with manual review g
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(otherEvent.title);
   await expect(page.getByLabel('Official page for this cycle')).toHaveValue(otherEvent.url);
 });
+
+test('CNCF schedule is credited and converted to WAT without prefilling a public deadline or address', async ({page}) => {
+  await isolate(page,true);
+  await seedSession(page);
+  const item = {
+    ...lead, source_id:'6286300e-8512-4ba2-991c-f4e655127001',
+    title:'CNCF LFX Mentorship 2027 – Term 1',
+    url:'https://github.com/cncf/mentoring/tree/main/programs/lfx-mentorship/2027/01-Mar-May',
+    opens_at:'2027-02-03T00:00:00Z', closes_at:'2027-02-16T23:59:00Z',
+  };
+  const external: string[] = [];
+  await page.route(/^https:\/\/(?:api\.)?github\.com\//, route => {
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.route(/fixture-test\.supabase\.co\/rest\/v1\//, route => {
+    const url = new URL(route.request().url());
+    const name = url.pathname.split('/').at(-1);
+    if (name === 'staff') return route.fulfill({json:[{role:'admin'}]});
+    if (name === 'source_lead' || name === 'staging_source_leads') return route.fulfill({json:[item]});
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/admin');
+  await expect(page.locator('#app')).toBeVisible();
+  const picker = page.getByRole('combobox', {name:'Choose queue'});
+  if (await picker.isVisible()) await picker.selectOption('source_leads');
+  else await page.getByRole('button',{name:'Collected leads'}).click();
+  await expect(page.getByRole('link',{name:'CNCF LFX Mentorship',exact:true})).toHaveAttribute('href','https://github.com/cncf/mentoring');
+  await expect(page.getByText(/Planned applications from 3 Feb 2027.*01:00 to 17 Feb 2027.*00:59 WAT/)).toBeVisible();
+  await expect(page.getByText(/Verify the mentee window, Nigerian eligibility/)).toBeVisible();
+  await page.getByRole('button',{name:'Show accepted leads'}).click();
+  await page.getByRole('button',{name:'Start listing draft'}).click();
+  await expect(page.getByLabel('Name',{exact:true})).toHaveValue(item.title);
+  await expect(page.locator('#ed [name=deadline_local]')).toHaveValue('');
+  await expect(page.getByLabel('Official programme page')).toHaveValue('');
+  await expect(page.getByLabel('Official page for this cycle')).toHaveValue('');
+  await expect(page.locator('#lead-origin')).toContainText('Verify the exact destination');
+  expect(external).toEqual([]);
+});

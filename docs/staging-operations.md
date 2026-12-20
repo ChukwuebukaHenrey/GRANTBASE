@@ -13,6 +13,7 @@ Sign in as a GrantBase administrator. Resolve urgent service and link alerts, ch
 | 04:05 and 04:25 | Encrypted recovery point, with retry | Check the most recent verified copy below |
 | 06:05 and 06:25 | Check approved official links, retry interrupted claims | Inspect link flags and manual application links |
 | 06:15 | Fetch the approved Hack Club feed | Compare the last successful import and lead count |
+| 06:18 | Check [CNCF, Microsoft and GitHub Skills](13-sources.md#staging-opportunity-apis) | Review Source feeds for failures and Collected leads for new items |
 | 06:35 | Capture today's review counts | Open Daily approvals for current items |
 | 07:00 | Daily digest for confirmed daily subscribers, skipped if empty | Inspect planner history and outbox counts |
 | Every 15 minutes | Expire passed deadlines and stale seven-day registrations, probe the live catalogue | Review expiry history and the external status page |
@@ -22,7 +23,7 @@ The feed is deduplicated against existing listings. Other feeds remain subject t
 
 ## Deployment order
 
-Use only the designated staging project. Apply the regular schema and the existing staging dispatch, cron, Hack Club and health scripts first. Apply `db/staging-link-checks.sql`, `db/staging-snapshots.sql`, `db/staging-offsite.sql`, then `db/staging-operations.sql` and `db/staging-daily-review.sql` in that order. Apply the last pair together. Deploy the bundled dispatcher with its existing internal ticket authentication, then the staging site and [standalone watchdog](../ops/watchdog/README.md). The production site hides the staging queue.
+Use only the designated staging project. Apply the regular schema and the existing staging dispatch, cron, Hack Club and health scripts first. Apply `db/staging-link-checks.sql`, `db/staging-snapshots.sql`, `db/staging-offsite.sql`, then `db/staging-operations.sql` and `db/staging-daily-review.sql` in that order. Apply the last pair together. Deploy the bundled dispatcher with its existing internal ticket authentication, then the staging site and [standalone watchdog](../ops/watchdog/README.md). Apply [staging-api-sources.sql](../db/staging-api-sources.sql) after the current daily review script and dispatcher. The production site hides the staging queue.
 
 The watchdog checks the public routes from Cloudflare. A stale or missing snapshot fails closed. Its public health endpoint reads the cached result and cannot start any work. Supabase records incidents in the private admin queue. The watchdog can send degradation and recovery messages to the approved owner inbox through the signed staging relay and Brevo. If the relay was unavailable during the incident, the recovery email includes the earlier failing check. The [watchdog setup](../ops/watchdog/README.md) covers the bindings and one-time delivery test.
 

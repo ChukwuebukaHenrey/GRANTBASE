@@ -9,11 +9,17 @@ import Arrow from '../../components/Arrow.astro';
 import { freeToApply, listingBoundary, reviewExpiry, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
 import { levelsText, statesText, fundingText, deadlineText, shortDate, closedNotice, listingJsonLd, isOpen } from '../../../../../packages/catalogue/src/display.ts';
 import { safeJson } from '../../../../../packages/catalogue/src/web.ts';
+import { safeTarget } from '../../../../../packages/platform/src/index.ts';
 import { bySlug, TYPE_LABEL, type Row } from '../../lib/data';
+import { needsStagingFeeReview } from '../../lib/staging-listing';
 export function getStaticPaths() { return [...bySlug().entries()].map(([slug, row]) => ({ params: { slug }, props: { row } })); }
 const { row } = Astro.props as { row: Row };
 const d = row.doc; const now = new Date().toISOString();
 const closed = !isOpen(d, now);
+const feeReview = Astro.site?.hostname === 'grantbase-staging.pages.dev' && needsStagingFeeReview(d);
+const approved = { orgDomain: (d as typeof d & { official_domain?: string | null }).official_domain };
+const officialSource = feeReview ? safeTarget(d.official_url, approved) : null;
+const requirementsUrl = officialSource ? (officialSource.ok ? officialSource.href : null) : d.official_url;
 const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
 const quoted = new Set(evidence.map((e) => e.field.split('.')[0]));
 const pageUrl = new URL(`/p/${d.programme_slug}`, Astro.site).href;
@@ -47,8 +53,9 @@ const statusBadge = closed
       <p class="badges"><span class="badge ok">{TYPE_LABEL[d.type] ?? d.type}</span>
         <span class:list={['badge', closed ? 'danger' : 'outline', 'availability']}>{statusBadge}</span>
         {!closed && <span class="badge" data-tone={countdownTone(listingBoundary(d), now)} data-countdown={listingBoundary(d) ?? ''} data-rolling={String(d.rolling)} data-review-expires={reviewExpiry(d)}>{d.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(d), now, d.rolling)}</span>}
-        {freeToApply(d) === true && <span class="badge">Free to apply</span>}
-        {d.fee_required && <span class="badge danger">Application fee</span>}</p>
+        {!feeReview && freeToApply(d) === true && <span class="badge">Free to apply</span>}
+        {d.fee_required && <span class="badge danger">Application fee</span>}
+        {feeReview && !d.fee_required && <span class="badge danger">Check application costs</span>}</p>
       <h1>{d.programme_name}</h1>
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
       {!closed && listingBoundary(d) && <p class="mobile-date">Deadline · {deadlineText(d)}</p>}
@@ -60,14 +67,15 @@ const statusBadge = closed
       {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
-          <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow"><span>Apply on the official site</span> <Arrow /></a>
+          {feeReview ? <a class="btn has-icon cta" href="#fee-requirements"><span>Review fee and official requirements</span> <Arrow /></a>
+            : <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow" data-apply-outbound><span>Apply on the official site</span> <Arrow /></a>}
           <a class="btn secondary" href={saveHref} aria-label="Save" data-save={d.cycle_id} data-paused={String(remindersPaused)}>
             <svg width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 3q0-1.5 2-1.5h10q2 0 2 1.5v16l-7-5-7 5Z"/></svg>
             Save
           </a>
         </div>
       )}
-      {!closed && <p class="muted leave" data-pagefind-ignore>You will leave Grantbase for <strong>{destination}</strong>. Grantbase never charges you.</p>}
+      {!closed && <p class="muted leave" data-pagefind-ignore>{feeReview ? 'Check the organiser’s fee and eligibility rules before applying.' : <>You will leave Grantbase for <strong>{destination}</strong>.</>} Grantbase never charges you.</p>}
       <p id="save-msg" class="form-msg" role="status"></p>
       {!closed && <section id="apply-return" aria-label="Private application update" data-pagefind-ignore hidden>
         <div data-question>
@@ -94,7 +102,7 @@ const statusBadge = closed
           <dt>Who can apply</dt>
           <dd>Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
           <dt>Cost to apply</dt>
-          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || 'Free to apply')}</dd>
+          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || (feeReview ? 'Confirm costs with the organiser' : 'Free to apply'))}</dd>
           <dt>Last checked</dt>
           <dd>{d.last_checked_at ? `${shortDate(d.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</dd>
         </dl>
@@ -107,7 +115,7 @@ const statusBadge = closed
           <summary>{canAssess ? 'Check my fit' : 'Organiser requirements'}</summary>
           {canAssess && criteria.length > 0 && <div class="requirements">
             <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
-            <a href={d.official_url} rel="nofollow noopener">Check the full requirements ↗</a>
+            {requirementsUrl && <a href={requirementsUrl} rel="nofollow noopener">Check the full requirements ↗</a>}
           </div>}
           {canAssess ? (
             <div data-fit={d.cycle_id}>
@@ -120,7 +128,7 @@ const statusBadge = closed
                 <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
                 <p>These excerpts may omit requirements. Check the full list before applying.</p>
               </> : <p>We haven’t confirmed the full requirements. Check them with the organiser before applying.</p>}
-              <a href={d.official_url} rel="nofollow noopener">Check the official page <span aria-hidden="true">↗</span></a>
+              {requirementsUrl && <a href={requirementsUrl} rel="nofollow noopener">Check the official page <span aria-hidden="true">↗</span></a>}
             </div>
           )}
         </details>
@@ -128,17 +136,24 @@ const statusBadge = closed
     </div>
   </div>
 
-  <section class="evidence" aria-labelledby="ev-h" data-pagefind-ignore>
-    <h2 id="ev-h">Where this information comes from</h2>
-    {evidence.length ? <details class="sources"><summary>Official source quotes ({evidence.length})</summary><ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
-        <p class="muted">{host(e.url) && <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul></details>
+  <section class="evidence" aria-labelledby={feeReview ? 'fee-requirements' : 'ev-h'} data-pagefind-ignore>
+    {feeReview && <div class="fee-review">
+      <h2 id="fee-requirements" tabindex="-1">Fee and official requirements</h2>
+      {d.fee_note && <p>{d.fee_note}</p>}
+      {officialSource?.ok ? <p>Use the organiser’s official page to confirm application costs, eligibility and deadlines.</p>
+        : <p>We can’t provide a verified organiser link for this listing. You can review the recorded sources below or report a problem.</p>}
+      {officialSource?.ok && <p><a href={officialSource.href} rel="nofollow noopener" data-apply-outbound>Official organiser source ({officialSource.host})</a></p>}
+    </div>}
+    {feeReview ? <h3 id="ev-h">Where this information comes from</h3> : <h2 id="ev-h">Where this information comes from</h2>}
+    {evidence.length ? <details class="sources" open={feeReview}><summary>Official source quotes ({evidence.length})</summary><ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
+        <p class="muted">{host(e.url) && (feeReview ? host(e.url) : <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>)}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul></details>
       : <p class="muted">No quotes recorded.</p>}
     <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
   </section>
 
   <section id="report" class="panel report" aria-labelledby="report-h" data-pagefind-ignore>
     <h2 id="report-h">Report a problem</h2>
-    {reportPaused && <p data-report-paused>Reports are paused on staging. Check the <a href={d.official_url} rel="noopener nofollow">organiser’s page</a> before applying.</p>}
+    {reportPaused && <p data-report-paused>Reports are paused on staging.{requirementsUrl && <> Check the <a href={requirementsUrl} rel="noopener nofollow">organiser’s page</a> before applying.</>}</p>}
     {(!reportPaused || import.meta.env.PUBLIC_STAGING_SUBMISSION_CHECK) &&
     <Form id="report-form" action="report" cycle={d.cycle_id} endpoint="/api/report" submitLabel="Send report"
       success="Thank you. An editor will check this within 2 working days.">
@@ -346,6 +361,8 @@ const statusBadge = closed
   #fit {margin-top:18px;scroll-margin-top:20px}
   #fit summary,.sources summary {cursor:pointer;padding:12px 0;font-weight:600}
   .evidence,.report {padding:clamp(20px,3vw,40px);border-radius:26px;background:white;margin-top:18px}
+  #fee-requirements {scroll-margin-top:20px}
+  .fee-review a {display:inline-flex;align-items:center;min-height:var(--tap-min);overflow-wrap:anywhere}
   .report {max-width:none}
   .quotes {margin-top:12px}
   .quotes li {border:0;background:var(--canvas)}

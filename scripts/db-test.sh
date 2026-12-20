@@ -5,7 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DB=${TEST_DB:-grantbase_test}
 PSQL="psql -X -v ON_ERROR_STOP=1 -q"
-$PSQL -d postgres -c "drop database if exists $DB" -c "create database $DB"
+# Match Supabase even when initdb --no-locale left the cluster at SQL_ASCII.
+# Byte-wise character classes there misidentify UTF-8 punctuation as controls.
+$PSQL -d postgres -c "drop database if exists $DB" -c "create database $DB template template0 encoding 'UTF8'"
 $PSQL -d $DB -f db/test/00_supabase_shim.sql
 for f in db/migrations/*.sql; do echo "migrate: $f"; $PSQL -d $DB -f "$f"; done
 echo "sql tests:"; $PSQL -d $DB -f db/test/10_tests.sql
@@ -66,3 +68,6 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/114_staging_daily_review.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/115_staging_operations.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/116_staging_daily_digest.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/117_staging_watchdog_alerts.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/118_staging_api_sources.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/119_staging_email_context.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/120_staging_go.sql

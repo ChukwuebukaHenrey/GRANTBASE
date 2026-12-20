@@ -31,3 +31,11 @@ export function stagingCycleLinks<T extends {page_url: string; go_url?: string}>
     ...(cycle.go_url ? {go_url: internal(cycle.go_url, /^\/go\/[0-9a-f-]{36}$/i)} : {}),
   };
 }
+
+// A refused Pages redirect has no go_url. Check the listing in either case
+// and continue to reject mismatched destinations in the isolated rehearsals.
+export function stagingCheckLinks(ctx: { page_url: string; go_url?: string }, cycle: string): boolean {
+  const prefix = STAGING_ORIGIN + '/p/';
+  return ctx.page_url.startsWith(prefix) && /^[a-z0-9-]+\/?$/.test(ctx.page_url.slice(prefix.length)) &&
+    (ctx.go_url === undefined || ctx.go_url === STAGING_ORIGIN + '/go/' + cycle);
+}

@@ -2,7 +2,7 @@ import { brevoSender } from './lib/distribution/src/dispatch.ts';
 import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { marketingCompliant } from './lib/distribution/src/index.ts';
 import { randomToken } from './lib/platform/src/index.ts';
-import { consumeTicket, STAGING_ORIGIN } from './staging.ts';
+import { consumeTicket, stagingCheckLinks, STAGING_ORIGIN } from './staging.ts';
 
 // The owner issues an isolated sandbox ticket. There is deliberately no live
 // variant, request-provided recipient, outbox access or subscription change.
@@ -21,7 +21,7 @@ export async function checkDigest(req: Request, deps: {
     if (!key?.trim() || !sender || !secret?.trim()) return Response.json({ check: 'unconfigured' }, { status: 503 });
     const ctx = await deps.loadCycle(cycle);
     if (!ctx || ctx.status !== 'published' || !ctx.deadline_at || !(Date.parse(ctx.deadline_at) > Date.now()) ||
-        ctx.go_url !== STAGING_ORIGIN + '/go/' + cycle) return Response.json({ check: 'ineligible' }, { status: 409 });
+        !stagingCheckLinks(ctx, cycle)) return Response.json({ check: 'ineligible' }, { status: 409 });
     const recipient = 'digest-sandbox@example.invalid';
     const depsMail = { origin: STAGING_ORIGIN, unsubscribeSecret: secret, loadCycle: async () => ctx };
     const common = { id: 0, channel: 'email' as const, recipient };
@@ -33,10 +33,10 @@ export async function checkDigest(req: Request, deps: {
       payload: { new: [cycle], closing: [], day: new Date().toISOString().slice(0,10) } }, depsMail);
     const dailyOptIn = await buildEmail({ ...common, priority: 'P0', template: 'subscribe_confirm',
       payload: { frequency: 'daily', token: randomToken() } }, depsMail);
-    if (marketingCompliant(daily.html,daily.headers).length || !daily.text.includes(ctx.go_url) ||
+    if (marketingCompliant(daily.html,daily.headers).length || !daily.text.includes(ctx.go_url ?? ctx.page_url) ||
         !dailyOptIn.text.includes('/confirm?token=') || !dailyOptIn.text.toLowerCase().includes('daily'))
       throw new Error('invalid daily links');
-    if (marketingCompliant(digest.html, digest.headers).length || !digest.text.includes(ctx.go_url) ||
+    if (marketingCompliant(digest.html, digest.headers).length || !digest.text.includes(ctx.go_url ?? ctx.page_url) ||
         !confirmation.text.includes(STAGING_ORIGIN + '/confirm?token=')) throw new Error('invalid sandbox links');
     const send = brevoSender(key, { email: sender, name: 'Grantbase' });
     for (const msg of [confirmation, digest, dailyOptIn, daily]) {

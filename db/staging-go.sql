@@ -9,22 +9,30 @@ end $$;
 
 create or replace function app.staging_destination(p_cycle uuid) returns jsonb
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select jsonb_build_object('url', v.doc->>'official_url', 'domain', o.official_domain)
-  from public.v_public_cycle v
-  join public.cycle c on c.id = v.cycle_id
-  join public.publication_version pv on pv.id = v.version_id
+  -- Read the latest approved snapshot once. The catalogue view builds public
+  -- display JSON and joining it back to these tables can repeat that work.
+  select jsonb_build_object('url', v.snapshot->>'official_url', 'domain', o.official_domain)
+  from public.cycle c
+  join lateral (
+    select pv.snapshot, pv.risk_score
+    from public.publication_version pv
+    where pv.cycle_id = c.id
+    order by pv.id desc
+    limit 1
+  ) v on true
   join public.programme p on p.id = c.programme_id
   join public.organisation o on o.id = p.org_id
-  where v.cycle_id = p_cycle and v.status = 'published'
-    and (v.deadline_at > now() or (v.deadline_at is null and (v.doc->>'rolling')::boolean)
-      or (v.doc->>'deadline_on')::date >= (now() at time zone 'Africa/Lagos')::date
-      or ((v.doc->>'open_when_checked')::boolean and (v.doc->>'last_checked_at')::timestamptz > now()-interval '168 hours'))
-    and (v.doc->>'apply_url' is null or v.doc->>'apply_url' = v.doc->>'official_url')
-    and o.verified_at is not null and o.official_domain = v.doc->>'official_domain'
-    and app.valid_https_url(v.doc->>'official_url')
-    and app.host_allowed(v.doc->>'official_url', o.official_domain, '{}')
-    and greatest(c.risk_score, pv.risk_score, app.snapshot_risk(v.doc)) < 20
-    and not exists (select from public.edge_blocklist b where b.cycle_id = v.cycle_id)
+  where c.id = p_cycle and c.status = 'published'
+    and ((v.snapshot->>'deadline_at')::timestamptz > now()
+      or (v.snapshot->>'deadline_at' is null and (v.snapshot->>'rolling')::boolean)
+      or (v.snapshot->>'deadline_on')::date >= (now() at time zone 'Africa/Lagos')::date
+      or ((v.snapshot->>'open_when_checked')::boolean and (v.snapshot->>'last_checked_at')::timestamptz > now()-interval '168 hours'))
+    and (v.snapshot->>'apply_url' is null or v.snapshot->>'apply_url' = v.snapshot->>'official_url')
+    and o.verified_at is not null and o.official_domain = v.snapshot->>'official_domain'
+    and app.valid_https_url(v.snapshot->>'official_url')
+    and app.host_allowed(v.snapshot->>'official_url', o.official_domain, '{}')
+    and greatest(c.risk_score, v.risk_score, app.snapshot_risk(v.snapshot)) < 20
+    and not exists (select from public.edge_blocklist b where b.cycle_id = c.id)
 $$;
 create or replace function public.staging_destination(p_cycle uuid) returns jsonb
 language sql stable security invoker set search_path = pg_catalog, pg_temp as $$

@@ -4,7 +4,7 @@
 //   default   fixture rows, no placements                  -> .site-dist
 //   empty     empty catalogue `[]` (honest empty states)    -> .site-dist-empty
 //   sponsored fixture rows + two active paid placements (home_featured, browse_inline) -> .site-dist-sponsored
-//   staging   empty catalogue with staging digest signups enabled -> .site-dist/staging
+//   staging   application fee examples with staging digest signups enabled -> .site-dist/staging
 // Usage: node tests/e2e/scripts/build-site.mjs
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -66,7 +66,19 @@ try {
       programme_slug: 'fixture-page-' + i, programme_name: 'Fixture training page ' + i },
   }));
   build('sponsored', 'tests/e2e/.site-dist-sponsored', [...rows, ...extra], placements, builtAt);
-  build('staging', 'tests/e2e/.site-dist/staging', [], null, builtAt, {
+  const feeExample = rows.find(r => r.doc.programme_slug === 'fixture-fee-competition');
+  const feeDoc = { ...feeExample.doc, official_domain: new URL(feeExample.doc.official_url).hostname };
+  const stagedFee = [
+    { ...feeExample, doc: { ...feeDoc, apply_url: 'https://outside.example.invalid/payment' } },
+    { ...feeExample, doc: { ...feeDoc, cycle_id: '00000000-0000-4000-8000-000000000200', programme_slug: 'fixture-fee-in-evidence',
+      programme_name: 'Fixture Fee in Evidence (TEST)', fee_required: false, fee_note: null, evidence: [
+        { field: 'eligibility', quote: 'Applicants pay a fee before submitting.', url: 'https://outside.example.invalid/terms' },
+      ] } },
+    { ...feeExample, doc: { ...feeDoc, cycle_id: '00000000-0000-4000-8000-000000000201', programme_slug: 'fixture-fee-unapproved-host',
+      programme_name: 'Fixture Fee with Unapproved Host (TEST)', official_url: 'https://outside.example.invalid/terms' } },
+    ...rows.filter(r => r.doc.programme_slug === 'fixture-open-scholarship').map(r => ({ ...r, doc: { ...r.doc, summary: 'There is no application fee.' } })),
+  ];
+  build('staging', 'tests/e2e/.site-dist/staging', stagedFee, null, builtAt, {
     SITE_ORIGIN: 'https://grantbase-staging.pages.dev', PUBLIC_STAGING_FORMS_ENABLED: 'true', PUBLIC_STAGING_DIGEST_ENABLED: 'true',
   });
 } finally {

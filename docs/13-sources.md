@@ -127,3 +127,35 @@ The Cloudflare Worker wakes every 15 minutes and checks up to five due RSS or At
 5. Use **Pause feed** to stop new checks and discard results from any outstanding lease. Changing the source address, collection settings or permission invalidates approval. To disable the collector account entirely, delete its row from `app.source_collector` and remove its Worker credentials.
 
 A valid empty feed counts as a successful check. Malformed, oversized, unavailable, or redirected feeds have a visible failure status and retry after an hour. An HTTP 401 or 403 disables the feed until an admin reviews permission and approves it again. The collector limits bodies to 256 KiB and inspects the first 100 entries. A longer feed is marked truncated. Retries cannot add the same URL or feed item ID twice for a source. If a run stops midway, its lease expires automatically after five minutes.
+
+## Staging opportunity APIs
+
+Use the [publisher and licence register](research/ACQUISITION.md#public-api-register) before changing this schedule. The 06:18 WAT check collects private leads from three public endpoints via the GitHub REST API. The source list is fixed in [the adapters](../packages/platform/src/opportunity-sources.ts) and [the owner installation script](../db/staging-api-sources.sql). These feeds require no Worker credentials, signed-in GitHub account, paid API, page scraper or general-purpose URL fetcher.
+
+### Installation and first run
+
+1. Deploy the [bundled dispatcher](../scripts/bundle-dispatcher.sh) to staging only. Keep the existing ticket authentication. The query `?source=opportunities` takes a dedicated one-use ticket and cannot dispatch mail.
+2. After the normal staging operations setup, apply the current `db/staging-daily-review.sql`, then `db/staging-api-sources.sql`, as the staging database owner. The installation records the publisher, permission basis and exact endpoints. The three fixed IDs allow a null approver for a deployment decision. No staff account receives credit. Running the script again preserves pauses and decisions.
+3. After commit, run `select app.enqueue_opportunity_sources()` once and let the request commit. Check the result in **Source feeds**. Successful sources are due on the next UTC calendar day. For troubleshooting, use the following count-only check.
+
+```sql
+select a.name,f.enabled,f.last_result,s.last_checked_at,f.next_run_at,
+       count(l.id) filter (where l.decision is null) as pending
+from app.opportunity_sources a join public.source s on a.id=s.id
+join public.source_feed f on f.source_id=a.id
+left join app.current_source_leads l on l.source_id=a.id
+group by a.name,f.enabled,f.last_result,s.last_checked_at,f.next_run_at;
+```
+
+4. In **Daily approvals → Collected leads**, check the exact repository, organiser page, Nigerian eligibility, dates, fees and any required accounts. The CNCF dates are planning information. Training metadata confirms neither free access to all services nor a credential. A lead is never evidence. Accepting one enables manual drafting. It supplies only the lead ID linkage and title. No blanket trust is granted to GitHub. Dismissal and acceptance persist across refreshes.
+5. **Pause feed** stops future imports and cancels any outstanding lease. A denied request pauses the source. Rate limits, transport errors and invalid formats leave it due for a later attempt, with a minimum one-hour delay. The normal cron runs once daily. Retry by enqueuing after the delay. The daily queue flags failed or overdue checks. Reassess changed permissions or endpoints before any restart. The owner may restore an unchanged approved source with the following statement, replacing the key with the single source under review.
+
+```sql
+update public.source_feed f
+set enabled=true,next_run_at=now(),last_result=null,approved_at=now(),lease_id=null,lease_until=null
+from app.opportunity_sources a join public.source s on s.id=a.id
+where a.key='cncf' and f.source_id=a.id and not f.enabled and s.active
+  and s.permission_status='allowed' and s.collection_method='api' and s.url=a.url and f.url=a.url;
+```
+
+The importer limits each response to 256 KiB and each provider to 12 seconds. It rejects redirects, arbitrary URLs, ambiguous calendars and truncated searches. Each successful check replaces only that provider’s active presence and unverified application dates. Items missing from the response, past the application cutoff, paused or unseen for 26 hours leave the staging review queue. The source registry, checks, lead identities and review decisions retain their existing backup coverage. Rebuild temporary presence data by polling again after a restore. The collector never follows repository links or stores repository descriptions, personal data, code or learning material.

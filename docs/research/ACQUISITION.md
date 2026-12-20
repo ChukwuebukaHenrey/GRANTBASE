@@ -11,7 +11,7 @@ Gmail checked 20 December 2026. On 19 December we sent requests to seven organis
 | 5 | [Major League Hacking](https://www.mlh.com/contact) | Awaiting hi@mlh.io. Keep automated collection off. [MLH terms](https://www.mlh.com/terms) restrict republication. |
 | 6 | [MySchoolGist](https://myschoolgist.com/contact-us/) | Awaiting admin@myschoolgist.com on a scholarship feed. Verify leads with the organiser. |
 | 7 | [Opportunity Desk](https://opportunitydesk.org/contact/) | Awaiting info@opportunitydesk.org on RSS permission. |
-| 8 | [Opportunities for Africans](https://www.opportunitiesforafricans.com/contact-us/) | The website-domain address bounced. Two identical requests went to opportunitiesforafricans@gmail.com. Await a reply and avoid another resend. |
+| 8 | [Opportunities for Africans](https://www.opportunitiesforafricans.com/contact-us/) | The website-domain address bounced. Two identical requests went to the Gmail address on its public contact page. Await a reply and avoid another resend. |
 
 ## Devpost manual entries
 
@@ -36,3 +36,15 @@ The four virtual hackathon leads came from [Hack Club Hackathons](https://hackat
 2. Follow the [collector setup](../13-sources.md). Add the exact final HTTPS RSS or Atom URL to the staging Worker’s `SOURCE_FEED_URLS`, one per line. Use the restricted collector account. Approve that same URL and permission basis under **Editor console → Source feeds**. JSON APIs need a dedicated adapter.
 3. After the daily run, inspect **Collected leads**. Match source ID and canonical URL, check for duplicate opportunities and dismiss stale items. Accepting a lead only opens the drafting workflow.
 4. Confirm the official application link, eligibility for Nigerians, age, cost, deadline and time zone. Attach primary evidence, write an original summary and run the review checklist. Publish only after editorial approval. Disable a feed if its terms or URL change until reassessed.
+
+## Public API register
+
+Checked 20 December 2026 against live GitHub REST responses. [GitHub API terms, section H](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms) and [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) apply to all three sources. The endpoints were public and unauthenticated. The API host returned HTTP 404 for robots.txt. The job reads repository metadata and a bounded schedule file set once daily, credits each source by name and link, and retains only factual lead data for private review. No software, training materials, contact information or full notices are republished.
+
+| Publisher | Permission and scope | Editorial check |
+| --- | --- | --- |
+| [CNCF Mentoring](https://github.com/cncf/mentoring) | [Apache-2.0](https://github.com/cncf/mentoring/blob/main/LICENSE). Read the [term index](https://api.github.com/repos/cncf/mentoring/contents/programs/lfx-mentorship/automation/terms?ref=main) and at most six same-directory schedules for the current and next year. Use only the first upcoming or current mentee window. | [Term 1 of 2027](https://github.com/cncf/mentoring/tree/main/programs/lfx-mentorship/2027/01-Mar-May) was in planning. Mentee applications were scheduled for 3 February at 01:00 through 17 February at 00:59 WAT. Recheck the programme, [eligibility](https://docs.linuxfoundation.org/lfx/mentorship/mentees), stipend and actual application access. Mentor proposal dates and project dates must stay separate. |
+| [Microsoft](https://github.com/microsoft) | [Repository search](https://api.github.com/search/repositories?q=org%3Amicrosoft%20topic%3Amicrosoft-for-beginners%20archived%3Afalse&per_page=30) restricted to the verified organisation ID, official beginner topic and active public MIT-licensed repositories. See the [AI curriculum licence](https://github.com/microsoft/AI-For-Beginners/blob/main/LICENSE). | Six distinct curricula qualified for review. Check Nigerian availability of each dependency, devices, cloud costs and whether a certificate exists. No deadline is inferred. |
+| [GitHub Skills](https://github.com/skills) | [Introduction to GitHub](https://github.com/skills/introduction-to-github) under [MIT](https://github.com/skills/introduction-to-github/blob/main/LICENSE). Only the single [official starter repository](https://api.github.com/repos/skills/introduction-to-github) is monitored. | Check the GitHub account requirement, visibility of a public exercise and possible private repository Actions charges. Avoid implying a certificate. |
+
+The [staging procedure](../13-sources.md#staging-opportunity-apis) covers installation, visibility, pause and retries. Declining a lead persists across new checks. These open licences do not confer any permission for the outstanding manual sources above.

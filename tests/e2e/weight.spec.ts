@@ -11,7 +11,7 @@ import path from 'node:path';
 const BUDGET = 150 * 1024;
 const FONT_BUDGET = 40 * 1024; // docs/11: "one web font family at most; subset Latin; <= 40 KB total"
 const INDEX_CHUNK = /\/pagefind\/(index|fragment|filter)\/|\.pf_(index|meta|fragment|filter)$|\/pagefind-entry\.json$/;
-const BUDGETED = new Set(['home', 'browse', 'detail-open', 'detail-closed', 'detail-fee']);
+const BUDGETED = new Set(['home', 'discover', 'detail-open', 'detail-closed', 'detail-fee']);
 
 for (const P of PAGES) {
   test(`weight: ${P.name}`, async ({ page, context }, info) => {

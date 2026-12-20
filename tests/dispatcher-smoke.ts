@@ -136,7 +136,7 @@ globalThis.fetch = async (input, init) => {
       payload: { cycle_id: cycle, deadline_at: deadline },
     }]);
   }
-  if (r.url.endsWith("/email_context")) {
+  if (r.url.endsWith("/staging_email_context")) {
     return Response.json({
       status: "published",
       deadline_at: deadline,
@@ -233,20 +233,21 @@ const check = async (token: string, mode: string) =>
     ),
   );
 const deliveries: string[] = [];
+let checkGo: string | undefined = "https://grantbase.ng/go/" + cycle;
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
   const body = await r.json();
   if (r.url === root + "/rest/v1/rpc/consume_dispatch_ticket") {
     return Response.json(tickets.delete(body.p_digest));
   }
-  if (r.url === root + "/rest/v1/rpc/email_context") {
+  if (r.url === root + "/rest/v1/rpc/staging_email_context") {
     return Response.json({
       programme_name: "Test listing",
       label: "2027",
       status: "published",
       deadline_at: deadline,
       page_url: "https://grantbase.ng/p/example",
-      go_url: "https://grantbase.ng/go/" + cycle,
+      go_url: checkGo,
     });
   }
   assert.equal(r.url, "https://api.brevo.com/v3/smtp/email");
@@ -261,6 +262,10 @@ globalThis.fetch = async (input, init) => {
   assert.ok(
     body.textContent.includes("https://grantbase-staging.pages.dev/p/example"),
   );
+  for (const content of [body.htmlContent, body.textContent]) {
+    assert.equal(content.includes("/go/"), !!checkGo);
+    if (!checkGo) assert.ok(content.includes("View the listing"));
+  }
   deliveries.push(sandbox ? "sandbox" : "live");
   return Response.json({ messageId: "test" }, { status: 201 });
 };
@@ -277,6 +282,13 @@ assert.equal((await check(sandboxToken, "sandbox")).status, 403);
 assert.equal((await check(liveToken, "live")).status, 200);
 assert.equal((await check(liveToken, "live")).status, 403);
 assert.deepEqual(deliveries, ["sandbox", "live"]);
+checkGo = undefined;
+await issue("5".repeat(64), "sandbox");
+assert.equal((await check("5".repeat(64), "sandbox")).status, 200);
+checkGo = "https://grantbase.ng/go/" + "0".repeat(36);
+await issue("6".repeat(64), "sandbox");
+assert.equal((await check("6".repeat(64), "sandbox")).status, 409);
+assert.deepEqual(deliveries, ["sandbox", "live", "sandbox"]);
 console.log(
   "PASS: isolated reminder check, sandbox, sender binding and replay prevention",
 );
@@ -327,7 +339,7 @@ const sandboxCall = (mode: string) => serveHandler(new Request(
 tickets.add("digest-sandbox:" + cycle + ":" + await hash(digestTicket));
 const digestRequests: string[] = [];
 let digestLive = false, validHash = false, digestReceipt = false, testReminder = false;
-let invalidTemplate = false, failClaim = false;
+let invalidTemplate = false, failClaim = false, noRedirect = false;
 const handed: number[] = [];
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
@@ -338,14 +350,25 @@ globalThis.fetch = async (input, init) => {
   const fn = r.url.split("/").pop();
   if (fn === "consume_dispatch_ticket") return Response.json(tickets.delete(b.p_digest) ||
     (digestLive && b.p_digest === await hash("c".repeat(64))));
-  if (fn === "email_context") return Response.json({
+  if (fn === "staging_email_context") return Response.json({
     programme_name: "Test listing", label: "2027", status: "published", deadline_at: deadline,
-    page_url: "https://grantbase.ng/p/example", go_url: "https://grantbase.ng/go/" + cycle,
+    page_url: "https://grantbase.ng/p/example", go_url: noRedirect ? undefined : "https://grantbase.ng/go/" + cycle,
+    fee_required: noRedirect, fee_note: noRedirect ? "Test fee" : null,
   });
   if (r.url === "https://api.brevo.com/v3/smtp/email") {
     assert.deepEqual(b.to, [{email: digestLive ? recipient : "digest-sandbox@example.invalid"}]);
     assert.equal(b.headers?.["X-Sib-Sandbox"], digestLive ? undefined : "drop");
     assert.ok(!b.textContent.includes("grantbase.ng"));
+    if (!b.textContent.includes("/confirm?token=")) {
+      for (const content of [b.htmlContent, b.textContent]) {
+        assert.ok(content.includes("https://grantbase-staging.pages.dev/p/example"));
+        assert.equal(content.includes("/go/"), !noRedirect);
+        if (noRedirect) {
+          assert.ok(content.includes("Test fee"));
+          assert.doesNotMatch(content, /Official page|Open the official page/);
+        }
+      }
+    }
     if (b.headers?.["List-Unsubscribe"]) {
       assert.equal(b.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
       assert.ok(b.htmlContent.includes(b.headers["List-Unsubscribe"].slice(1, -1)));
@@ -391,6 +414,11 @@ globalThis.fetch = async (input, init) => {
 assert.equal((await sandboxCall("live")).status,404);
 assert.deepEqual(await (await sandboxCall("sandbox")).json(),{check:"sandbox",accepted:true,messages:4});
 assert.equal((await sandboxCall("sandbox")).status,403);
+assert.deepEqual(digestRequests,["confirm","digest","confirm","digest"]);
+noRedirect = true;
+tickets.add("digest-sandbox:" + cycle + ":" + await hash(digestTicket));
+digestRequests.length = 0;
+assert.deepEqual(await (await sandboxCall("sandbox")).json(),{check:"sandbox",accepted:true,messages:4});
 assert.deepEqual(digestRequests,["confirm","digest","confirm","digest"]);
 digestLive = true;
 digestRequests.length = 0;

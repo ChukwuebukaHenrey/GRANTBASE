@@ -7,6 +7,7 @@ import { buildEmail, type CycleCtx } from './lib/distribution/src/emails.ts';
 import { reserveFor } from './lib/distribution/src/index.ts';
 import { consumeTicket, pagesHook, stagingCycleLinks, STAGING_ORIGIN, STAGING_URL } from './staging.ts';
 import { authorise } from './auth.ts';
+import { runOpportunitySources } from './lib/platform/src/opportunity-sources.ts';
 import { fetchHackClub } from './lib/platform/src/hack-club.ts';
 import { checkReminder } from './reminder-check.ts';
 import { checkDigest } from './digest-check.ts';
@@ -20,6 +21,9 @@ Deno.serve(async (req) => {
   const staging = url.replace(/\/$/, '') === STAGING_URL;
   const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const params = new URL(req.url).searchParams;
+  // Staging Pages can decline redirects which the production Worker handles.
+  // Never retry with the unrestricted context if this RPC is unavailable.
+  const emailContext = staging ? 'staging_email_context' : 'email_context';
   if (params.has('uptime')) {
     if (!staging || params.size !== 1 || params.get('uptime') !== '1') return new Response('not found', { status: 404 });
     if (req.method !== 'GET') return new Response('method not allowed', { status: 405 });
@@ -47,7 +51,7 @@ Deno.serve(async (req) => {
         return !error && data === true;
       },
       loadCycle: async p_cycle => {
-        const { data, error } = await db.rpc('email_context', { p_cycle });
+        const { data, error } = await db.rpc(emailContext, { p_cycle });
         return !error && data ? stagingCycleLinks(data as CycleCtx) : null;
       },
     });
@@ -55,13 +59,22 @@ Deno.serve(async (req) => {
   // The editorial source check has its own purpose-bound ticket. Never drain
   // the outbox or forward staff or database credentials to the public API.
   if (params.has('source')) {
-    if (!staging || params.get('source') !== 'hack-club') return new Response('not found', {status:404});
+    const source = params.get('source');
+    if (!staging || params.size !== 1 || (source !== 'hack-club' && source !== 'opportunities')) return new Response('not found', {status:404});
     const valid = await consumeTicket(req.headers.get('Authorization'), async digest => {
-      const { data, error } = await db.rpc('consume_dispatch_ticket', {p_digest: 'hack-club:' + digest});
+      const { data, error } = await db.rpc('consume_dispatch_ticket', {p_digest: source + ':' + digest});
       return !error && data === true;
     });
     if (!valid) return new Response('forbidden', { status: 403 });
     try {
+      if (source === 'opportunities') {
+        const summary = await runOpportunitySources(async (fn, args) => {
+          const {data,error} = await db.rpc(fn,args);
+          if (error) throw new Error('Source database request failed');
+          return data;
+        });
+        return Response.json(summary, {status: summary.failed ? 503 : 200});
+      }
       const {leads} = await fetchHackClub();
       const {data, error} = await db.rpc('store_hack_club', {p_leads: leads});
       if (error || !data) return Response.json({saved:false}, {status:503});
@@ -79,7 +92,7 @@ Deno.serve(async (req) => {
         return !error && data === true;
       },
       loadCycle: async p_cycle => {
-        const {data, error} = await db.rpc('email_context', {p_cycle});
+        const {data, error} = await db.rpc(emailContext, {p_cycle});
         return !error && data ? stagingCycleLinks(data as CycleCtx) : null;
       },
     });
@@ -128,7 +141,7 @@ Deno.serve(async (req) => {
   const cache = new Map<string, CycleCtx | null>();
   const loadCycle = async (id: string) => {
     if (!cache.has(id)) {
-      const { data, error } = await db.rpc('email_context', { p_cycle: id });
+      const { data, error } = await db.rpc(emailContext, { p_cycle: id });
       if (error) throw new Error('email context unavailable');
       const cycle = data as CycleCtx | null;
       cache.set(id, staging && cycle ? stagingCycleLinks(cycle) : cycle);

@@ -162,6 +162,39 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
 $$;
 revoke all on function app.daily_hack_club_items(timestamptz) from public, anon, authenticated, service_role;
 
+-- Rebuildable API metadata. Human decisions stay in the backed-up source_lead table.
+create table if not exists app.source_api_presence (
+  lead_id bigint primary key references public.source_lead(id) on delete cascade,
+  seen_at timestamptz not null default now(),
+  opens_at timestamptz, closes_at timestamptz,
+  check ((opens_at is null and closes_at is null) or
+         (opens_at is not null and closes_at is not null and opens_at < closes_at))
+);
+alter table app.source_api_presence enable row level security;
+revoke all on app.source_api_presence from public,anon,authenticated,service_role;
+
+-- Review and daily counts must agree. A source disappearing from a valid
+-- response hides it immediately. A failed refresh cannot extend its lifetime.
+create or replace view app.current_source_leads as
+  select l.id,l.source_id,l.title,l.url,l.discovered_at,l.decision,a.opens_at,a.closes_at
+  from public.source_lead l join public.source_feed f using(source_id)
+  join public.source s on s.id=l.source_id
+  left join app.source_api_presence a on a.lead_id=l.id
+  where s.collection_method <> 'api' or (
+    f.enabled and s.active and s.permission_status='allowed' and s.url=f.url
+    and a.seen_at > now()-interval '26 hours' and a.seen_at <= now()+interval '1 minute'
+    and (a.closes_at is null or a.closes_at > now()));
+revoke all on app.current_source_leads from public,anon,authenticated,service_role;
+
+create or replace function public.staging_source_leads()
+returns table(id bigint,source_id uuid,title text,url text,discovered_at timestamptz,decision text,
+              opens_at timestamptz,closes_at timestamptz)
+language sql stable security definer set search_path=pg_catalog,pg_temp as $$
+  select * from app.current_source_leads where app.is_staff()
+$$;
+revoke all on function public.staging_source_leads() from public,anon,authenticated,service_role;
+grant execute on function public.staging_source_leads() to authenticated;
+
 -- Aggregate untrusted intake. Never project contacts, raw notes, URLs or
 -- reporter details. The source queues apply their own role checks on open.
 create or replace function app.daily_review_payload() returns jsonb
@@ -173,12 +206,18 @@ language sql stable set search_path = pg_catalog, pg_temp set timezone='UTC' as 
     from public.submission where status='new'
     union all
     select 'source_leads','Collected leads','Check for duplicates and verify the official source.','normal',count(*)
-    from public.source_lead l join public.source_feed f using(source_id) join public.source s on s.id=f.source_id
+    from app.current_source_leads l join public.source_feed f using(source_id) join public.source s on s.id=f.source_id
     where l.decision is null and f.enabled and s.active and s.permission_status='allowed' and s.url=f.url
       and app.url_host(l.url) !~ '(^|\.)devpost\.com$' and app.url_host(f.url) !~ '(^|\.)devpost\.com$'
   ), tasks(item) as (
     select * from app.daily_cycle_items(now())
     union all select * from app.daily_hack_club_items(now())
+    union all select jsonb_build_object('kind','service','queue','source_feeds','priority','normal',
+        'title','Review an automated source','detail','Check permission and the last result in Source feeds before retrying.')
+      where exists(select from public.source_feed f join public.source s on s.id=f.source_id
+        where s.collection_method='api' and (f.last_result='denied' or (f.enabled and (
+          f.last_result in ('unreachable','invalid_feed') or
+          coalesce(s.last_checked_at,s.created_at)<now()-interval '26 hours'))))
     union all select jsonb_build_object('kind',kind,'queue',kind,'title',title,'priority',priority,
       'count',n,'detail',n || ' pending. ' || detail) from intake where n > 0
     union all select jsonb_strip_nulls(to_jsonb(o)) from jsonb_to_recordset(app.daily_ops_items())

@@ -1,6 +1,6 @@
 import { brevoSender } from "./lib/distribution/src/dispatch.ts";
 import { buildEmail, type CycleCtx } from "./lib/distribution/src/emails.ts";
-import { consumeTicket, STAGING_ORIGIN } from "./staging.ts";
+import { consumeTicket, stagingCheckLinks, STAGING_ORIGIN } from "./staging.ts";
 
 // This path never accepts a recipient from the caller or reads the normal queue.
 // Only a dedicated database-issued ticket can send one copy to MAIL_FROM itself.
@@ -49,7 +49,7 @@ export async function checkReminder(
       !ctx || ctx.status !== "published" || !ctx.deadline_at ||
       !Number.isFinite(Date.parse(ctx.deadline_at)) ||
       Date.parse(ctx.deadline_at) <= Date.now() ||
-      ctx.go_url !== STAGING_ORIGIN + "/go/" + cycle
+      !stagingCheckLinks(ctx, cycle)
     ) {
       return Response.json({ check: "ineligible" }, { status: 409 });
     }
