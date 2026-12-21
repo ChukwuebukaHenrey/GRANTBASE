@@ -119,26 +119,28 @@ export function metricsHtml(rows: [string, string][]): string {
 
 const facts = `<table ${table} width="100%" style="margin:20px 0"><tr><td class="panel" bgcolor="${T.canvas}" style="padding:18px 20px;border-radius:16px;font-size:16px;line-height:24px">
   <p style="margin:0"><strong>Deadline</strong><br>{{deadline}}</p>{{{fee_html}}}</td></tr></table>`;
-const digest = (frequency: 'daily' | 'weekly') => ({
+const previewNotice = 'You requested this one-time staging preview. Your subscription preferences have not changed.';
+const digest = (frequency: 'daily' | 'weekly', preview = false) => ({
   priority: 'P3',
-  subject: '{{summary}}',
+  subject: (preview ? '[TEST PREVIEW] ' : '') + '{{summary}}',
   html: layout({
     edition: '{{edition}}', preview: '{{first_item}}', illustration: 'digest',
-    body: heading(`Your ${frequency} digest`) +
+    body: heading(preview ? 'TEST PREVIEW · Daily digest' : `Your ${frequency} digest`) +
       paragraph('Open a listing to check eligibility or save it for later.') +
       '{{{closing_html}}}{{{new_html}}}' +
       button('{{site_origin}}/discover', 'Browse opportunities') +
       savedLink + gap + link('{{site_origin}}/calendar', 'Calendar') + '{{{sponsor_html}}}',
-    footer: `<p style="margin:0">You subscribed to the Grantbase ${frequency} digest.</p>${link('{{unsubscribe_url}}', 'Unsubscribe from the digest')}`,
+    footer: preview ? paragraph(previewNotice) : `<p style="margin:0">You subscribed to the Grantbase ${frequency} digest.</p>${link('{{unsubscribe_url}}', 'Unsubscribe from the digest')}`,
   }),
-  text: `Your Grantbase ${frequency} digest · {{edition}}\n{{summary}}\n{{closing_text}}{{new_text}}
+  text: `${preview ? 'TEST PREVIEW · ' : ''}Your Grantbase ${frequency} digest · {{edition}}\n{{summary}}\n{{closing_text}}{{new_text}}
 Browse opportunities: {{site_origin}}/discover
 ${savedText}
 Calendar: {{site_origin}}/calendar
 {{sponsor_text}}
-You subscribed to the Grantbase ${frequency} digest.
-Unsubscribe: {{unsubscribe_url}}${textFooter}`,
+${preview ? previewNotice : `You subscribed to the Grantbase ${frequency} digest.\nUnsubscribe: {{unsubscribe_url}}`}${textFooter}`,
 });
+
+export const DAILY_PREVIEW = digest('daily', true);
 
 export const TEMPLATES: Record<string, { priority: string; subject: string; html: string; text: string }> = {
   daily_digest: digest('daily'),

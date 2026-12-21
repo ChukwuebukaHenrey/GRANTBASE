@@ -1,7 +1,7 @@
 // Turns an outbox row into a ready-to-send email. Pure except for the injected loaders, so it is tested in Node
 // and reused unchanged by the Deno dispatcher. Spec: docs/07-notifications.md.
 import { emailSiteOrigin, EMAIL_TOKEN, escapeHtml, render } from './index.ts';
-import { TEMPLATES, digestItem, digestSection, feeHtml, link, metricsHtml, sponsorHtml } from './templates.ts';
+import { DAILY_PREVIEW, TEMPLATES, digestItem, digestSection, feeHtml, link, metricsHtml, sponsorHtml } from './templates.ts';
 import { formatDeadline, daysLeft, freeToApply } from '../../catalogue/src/index.ts';
 import { isOpen, shortDate } from '../../catalogue/src/display.ts';
 import { safeTarget, unsubscribeToken } from '../../platform/src/index.ts';
@@ -65,7 +65,16 @@ function edition(payload: OutboxRow['payload'], daily: boolean): string {
 }
 
 export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered> {
-  const tpl = TEMPLATES[row.template];
+  return renderEmail(row, d, false);
+}
+
+export function buildDailyDigestPreview(payload: OutboxRow['payload'], deps: Pick<EmailDeps, 'origin' | 'loadCycle' | 'now'>) {
+  return renderEmail({ id: 0, channel: 'email', template: 'daily_digest', priority: 'P3', recipient: null, payload },
+    { ...deps, unsubscribeSecret: '' }, true);
+}
+
+async function renderEmail(row: OutboxRow, d: EmailDeps, preview: boolean): Promise<Rendered> {
+  const tpl = preview ? DAILY_PREVIEW : TEMPLATES[row.template];
   if (!tpl) throw new Error(`unknown template ${row.template}`);
   if (tpl.priority !== row.priority) throw new Error('incorrect email priority');
   const origin = emailSiteOrigin(d.origin);
@@ -77,7 +86,7 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
       : 'You received this notice because you saved this opportunity on Grantbase.';
   const headers: Record<string, string> = {};
   const marketing = row.priority === 'P3' || row.priority === 'P4';
-  if (marketing) {
+  if (marketing && !preview) {
     if (!row.recipient) throw new Error('marketing email without recipient');
     if (!d.unsubscribeSecret?.trim()) throw new Error('missing unsubscribe configuration');
     const u = `${origin}/u/${await unsubscribeToken(row.recipient, d.unsubscribeSecret)}`;

@@ -71,3 +71,4 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/117_staging_watchdog_alerts.sq
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/118_staging_api_sources.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/119_staging_email_context.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/120_staging_go.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/121_daily_preview.sql

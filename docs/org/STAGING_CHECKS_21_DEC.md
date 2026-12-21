@@ -20,3 +20,11 @@ The Free tier carries a daily email limit. A burst of 1,000 signups requiring on
 - [Recovery evidence](RECOVERY_CHECK.md)
 - [Browser test selection](COVERAGE_REVIEW.md)
 - [Remaining launch checks](P0_STAGING_QA.md)
+
+## Daily digest preview
+
+On 21 December the verified staging owner requested one daily digest test. The preview used the normal daily window and rendered ten new listings and no closing items. Brevo accepted it. Gmail placed it in the inbox under Promotions. The single-use ticket was consumed and zero subscriptions or pending deliveries remained. The previous subscription stayed inactive. The message was a labelled preview, so it did not include live subscriber actions or demonstrate a scheduled send.
+
+Install `db/staging-daily-preview.sql` after the daily digest and staging email context scripts. Deploy the bundled dispatcher. For an expressly requested preview, set `grantbase.notice_admin` locally to the confirmed administrator UUID and run `db/staging-daily-preview-check.sql` within that transaction. The administrator must match the configured sender. Check the returned request ID for provider acceptance and verify the inbox before making any further request. No new listings means no email. Do not retry a send with uncertain delivery.
+
+For a recurring test, the owner must choose Daily on the [subscription page](https://grantbase-staging.pages.dev/subscribe) and confirm the email. The scheduler checks for fresh items at 07:00 WAT. Verify a real issue and Gmail's unsubscribe action separately. Keep the one-confirmation-per-mailbox-per-day limit.

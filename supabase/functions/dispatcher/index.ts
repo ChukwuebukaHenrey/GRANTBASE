@@ -10,6 +10,7 @@ import { authorise } from './auth.ts';
 import { runOpportunitySources } from './lib/platform/src/opportunity-sources.ts';
 import { fetchHackClub } from './lib/platform/src/hack-club.ts';
 import { checkReminder } from './reminder-check.ts';
+import { dailyPreview } from './daily-preview.ts';
 import { checkDigest } from './digest-check.ts';
 import { sha256Hex } from './lib/platform/src/index.ts';
 
@@ -37,6 +38,19 @@ Deno.serve(async (req) => {
   if (params.has('operations')) {
     if (!staging || params.size !== 1) return new Response('not found', { status: 404 });
     return operation(req, db, params.get('operations'));
+  }
+  if (params.get('digest') === 'daily-preview') {
+    if (!staging) return new Response('not found', { status: 404 });
+    return dailyPreview(req, {
+      sender: Deno.env.get('MAIL_FROM')?.trim().toLowerCase(),
+      key: Deno.env.get('BREVO_API_KEY'),
+      liveEnabled: Deno.env.get('STAGING_ENABLE_EMAIL') === 'true',
+      take: async (p_hash, p_actor, p_sender) => {
+        const { data, error } = await db.rpc('take_staging_daily_preview', { p_hash, p_actor, p_sender });
+        if (error) throw new Error('preview unavailable');
+        return data;
+      },
+    });
   }
   if (params.has('digest')) {
     if (!staging || params.get('digest') !== 'sandbox' || params.has('source') || params.has('reminder')) {
