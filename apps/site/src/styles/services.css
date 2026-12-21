@@ -66,6 +66,8 @@
   .service-head h1 .stamp {display:block;width:102px;margin:0 auto 10px}
   .service-head h1 {font-size:clamp(2.1rem,9vw,3.7rem)}
   .form-paper .field :is(input,select,textarea) {font-size:1rem}
+  /* Keep consent in view when the browser scrolls to the submit button on small phones. */
+  #sub button[type=submit] {scroll-margin-top:calc(var(--header-height) + min(12rem,32svh))}
 }
 @media (prefers-reduced-motion:no-preference) {
   .service-head,.service-split .poster,.service-split .form-paper,.form-paper .form-msg:not(:empty) {animation:service-in .36s var(--ease-out)}
