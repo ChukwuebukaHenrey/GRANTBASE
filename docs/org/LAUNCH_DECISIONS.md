@@ -4,7 +4,7 @@
 
 ## 20 December staging release
 
-The [catalogue](https://grantbase-staging.pages.dev/discover) grew from 27 to 60 distinct active listings. The staging administrator approved 33 additions and two corrections after review of official sources. Each of the 60 has a verified organiser and an active primary source. Applicants should still check programme-specific requirements. The catalogue includes 16 scholarships, 13 training programmes, eight grants and six competitions.
+The [catalogue](https://grantbase-staging.pages.dev/discover) grew from 27 to 63 distinct active listings. The initial 33 additions and two corrections were followed by [four published courses and one withdrawal](../research/TRAINING_REVIEW.md). Each of the 63 has a verified organiser and an active primary source. Applicants should still check programme-specific requirements. The catalogue includes 16 scholarships, 17 training programmes, eight grants and five competitions.
 
 - [Femi Bewaji](https://grantbase-staging.pages.dev/p/femi-bewaji-undergraduate-scholarship) now shows 8 January 2027. The foundation gives no closing time, so timed reminders stay off.
 - [Hansen](https://grantbase-staging.pages.dev/p/hansen-leadership-institute) separates passport and spending costs after selection from the unconfirmed application charge.
@@ -25,9 +25,9 @@ The staging Worker is named **grantbase-edge-staging**. The one-time sender chec
 
 Start at [Daily approvals](https://grantbase-staging.pages.dev/admin?queue=daily). The [draft queue](https://grantbase-staging.pages.dev/admin?queue=draft) holds 16 unpublished records. Fourteen new candidates remain available for editorial review. Check undated registrations again before publication. Hold Microsoft for Startups until eligibility for the credits in Nigeria is explicit. Hold OIST until the current internship intake and fee process can be verified.
 
-- Three new scheduled sources provide eight initial leads. Check [source permissions and review steps](../13-sources.md) before making any public claim. A mentorship application window in the future is a planning lead.
+- All eight initial leads from three scheduled sources were reviewed. Four are live. Hold AI, Data Science and IoT until a direct official entry is confirmed. Recheck CNCF on 3 February 2027. Check [source permissions and review steps](../13-sources.md) before making any public claim. A mentorship application window in the future is a planning lead.
 - NextGen STEM has conflicting event dates. Confirm the current edition, registration and Nigerian eligibility before creating a listing. Devpost only permits [manual entries under specific conditions](../research/ACQUISITION.md#devpost-manual-entries).
-- Nineteen live registrations require a weekly check. Daily approvals flags them 48 hours before expiry. Recheck 3MTT before 26 December. A server response alone cannot renew an entry.
+- Twenty-three live registrations require a weekly check. Daily approvals flags them 48 hours before expiry. Recheck 3MTT before 26 December. A server response alone cannot renew an entry.
 - Check the [service status](https://grantbase-staging-watchdog.chukwuebukahlove.workers.dev/health) and follow the [operations guide](../staging-operations.md) if it is degraded. Staging sends signed failure and recovery alerts to the verified owner inbox. Encrypted application copies also live in a separate Cloudflare KV namespace. Keep the snapshot recovery key in an independent password manager.
 
 ## Paid opportunities and sponsorship

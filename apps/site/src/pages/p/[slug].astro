@@ -39,11 +39,13 @@ const statusBadge = closed
 ---
 <Base title={`${d.programme_name} (${d.label})`} description={d.summary} noindex={closed}>
   <Fragment slot="head">
+    <link rel="preload" href="/listing-return.js" as="script" />
     <meta name="gb-version" content={String(d.version_id)} />
     <meta name="gb-hash" content={row.snapshot_hash} />
     <script type="application/ld+json" set:html={safeJson(jsonLd)} />
   </Fragment>
   <nav aria-label="Breadcrumb" class="crumbs"><a href="/discover">Discover</a> <span aria-hidden="true">›</span> <a href={`/discover?type=${d.type}`}>{TYPE_LABEL[d.type] ?? d.type}</a></nav>
+  <script is:inline src="/listing-return.js"></script>
   {notice && <p class="card closed-banner" role="status"><strong>{notice.title}</strong> {notice.body}{!digestPaused && <> <a href="/subscribe">Get the weekly digest</a> to hear about new opportunities like this one.</>}</p>}
 
   <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
@@ -179,22 +181,6 @@ const statusBadge = closed
     window.addEventListener('hashchange', () => { if (location.hash === '#report') openReport(); });
     document.querySelector('a[href="#report"]')?.addEventListener('click', openReport);
 
-    // Keep the same search and filters on a trip back to the directory.
-    if (document.referrer) {
-      const source = new URL(document.referrer);
-      const workspace = new Map([
-        ['/saved', 'Saved'], ['/calendar', 'Calendar'], ['/tracker', 'Applications'], ['/preferences', 'Preferences'],
-      ]);
-      const name = workspace.get(source.pathname);
-      if (source.origin === location.origin && name) {
-        const back = document.querySelector<HTMLAnchorElement>('.crumbs a')!;
-        back.href = source.pathname;
-        back.textContent = name;
-      }
-      if (source.origin === location.origin && source.pathname === '/discover' && source.search) {
-        document.querySelector<HTMLAnchorElement>('.crumbs a')!.href = '/discover' + source.search;
-      }
-    }
     // Save: a plain link to sign-in without JavaScript; with it, saves directly when a session exists (RLS: own rows only).
     import { takeSave } from '../../lib/save-intent';
     const save = document.querySelector<HTMLAnchorElement>('[data-save]');

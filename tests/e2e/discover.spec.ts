@@ -399,3 +399,20 @@ test('paid placements stay separate and respect application fee filters', async 
   await expect(page.locator('select[name=cost]')).toHaveValue('');
   await expect(page).toHaveURL(/\/discover$/);
 });
+
+test('listing breadcrumb keeps filters if the page modules never load', async ({ page }) => {
+  await page.goto('/discover?type=scholarship&sort=recent');
+  const title = doc('fixture-open-scholarship').programme_name;
+  await page.locator('#q').fill(title);
+  await expect(page.locator('#results article:visible')).toHaveCount(1);
+  await expect(page).toHaveURL(/q=.+&type=scholarship&sort=recent/);
+  const previous = page.url();
+  await page.route('**/_astro/*.js', route => route.abort());
+  await page.locator('#results article:visible h3 a').click();
+  const back = page.locator('.crumbs a').first();
+  await expect(back).toHaveAttribute('href', previous.slice(new URL(previous).origin.length));
+  await page.unroute('**/_astro/*.js');
+  await back.click();
+  await expect(page).toHaveURL(previous);
+  await expect(page.locator('#q')).toHaveValue(title);
+});
