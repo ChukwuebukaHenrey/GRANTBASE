@@ -36,8 +36,10 @@ jobs:
             node --input-type=module - "$route" <<'JS'
           import {readFileSync} from 'node:fs';
           const r = JSON.parse(readFileSync('audit.json','utf8'));
+          const document = r.audits['network-requests']?.details?.items?.find(row =>
+            row.resourceType === 'Document' && row.url === r.finalDisplayedUrl);
           if (r.runtimeError || r.finalDisplayedUrl !== 'https://grantbase-staging.pages.dev' + process.argv[2] ||
-              r.audits['http-status-code'].score !== 1) throw Error('Unexpected staging response');
+              document?.statusCode !== 200) throw Error('Unexpected staging response');
           const grade = key => Math.round(100*r.categories[key].score);
           const ms = key => Math.round(r.audits[key].numericValue);
           console.log(JSON.stringify({path:process.argv[2],performance:grade('performance'),accessibility:grade('accessibility'),
