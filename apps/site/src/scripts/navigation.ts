@@ -1,4 +1,43 @@
+function setupDockMotion() {
+  const dock = document.querySelector<HTMLElement>('.mobile-dock');
+  const selection = dock?.querySelector<HTMLElement>('.dock-selection');
+  if (!dock || !selection) return;
+
+  const motion = matchMedia('(max-width: 899px) and (prefers-reduced-motion: no-preference)');
+  const links = Array.from(dock.querySelectorAll<HTMLAnchorElement>('a'));
+  const current = links.findIndex(link => link.hasAttribute('aria-current'));
+  const key = 'gb.dock-transition';
+
+  // Carry only the previous tab position across the normal document navigation.
+  try {
+    const stored = sessionStorage.getItem(key);
+    if (stored) {
+      sessionStorage.removeItem(key);
+      const { from, fromPath, toPath, expires } = JSON.parse(stored);
+      const referrer = new URL(document.referrer);
+      const sameRoutes = referrer.origin === location.origin && referrer.pathname === fromPath && location.pathname === toPath;
+      if (motion.matches && sameRoutes && Date.now() < expires && links[from] && from !== current) {
+        selection.animate([
+          { transform: `translateX(${(from - current) * 100}%)` },
+          { transform: 'translateX(0)' },
+        ], { duration: 300, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+      }
+    }
+  } catch { /* Unavailable storage or motion leaves the server-rendered selection in place. */ }
+
+  dock.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !motion.matches) return;
+    const link = (event.target as Element).closest('a');
+    if (!link || link === links[current] || link.origin !== location.origin || link.target || link.hasAttribute('download')) return;
+
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ from: current, fromPath: location.pathname, toPath: link.pathname, expires: Date.now() + 10_000 }));
+    } catch { /* The link still navigates when storage is unavailable. */ }
+  });
+}
+
 export function setupNavigation() {
+  setupDockMotion();
   const root = document.documentElement;
   const menu = document.querySelector<HTMLDetailsElement>('.nav-mobile')!;
   const toggle = menu.querySelector('summary')!;
@@ -7,12 +46,14 @@ export function setupNavigation() {
 
   // Keep one native selector, its persisted choice and its tab order in sync.
   function positionPicker() {
-    menu.open = false;
     const target = desktop.matches ? menu.parentElement! : menu.querySelector('nav')!;
     target.append(picker);
   }
   positionPicker();
-  desktop.addEventListener('change', positionPicker);
+  desktop.addEventListener('change', () => {
+    menu.open = false;
+    positionPicker();
+  });
 
   function closeMenu() {
     if (!menu.open) return;

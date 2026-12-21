@@ -1,0 +1,48 @@
+name: Staging mobile audit
+# Only run on explicit changes to this staging audit. No checkout, tokens,
+# accounts, forms or organiser traffic. Only the public Pages host is tested.
+on:
+  push:
+    branches: [feat/automated-source-collection]
+    paths: ['.github/workflows/staging-mobile.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  public-mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Check staging deployment
+        run: |
+          set -eu
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 10 https://grantbase-staging.pages.dev/discover -o discover.html && grep -q 'class="dock-selection"' discover.html; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'The new mobile navigation is missing from the staging host.'
+          exit 1
+      - name: Audit public pages on simulated mobile
+        run: |
+          set -eu
+          npm install --no-save --ignore-scripts --no-fund --no-audit lighthouse@13.9.1
+          for route in / /discover /p/kaust-visiting-student-research; do
+            ./node_modules/.bin/lighthouse "https://grantbase-staging.pages.dev$route" --quiet --output=json --output-path=./audit.json --only-categories=performance,accessibility --chrome-flags="--headless --disable-dev-shm-usage"
+            node --input-type=module - "$route" <<'JS'
+          import {readFileSync} from 'node:fs';
+          const r = JSON.parse(readFileSync('audit.json','utf8'));
+          if (r.runtimeError || r.finalDisplayedUrl !== 'https://grantbase-staging.pages.dev' + process.argv[2] ||
+              r.audits['http-status-code'].score !== 1) throw Error('Unexpected staging response');
+          const grade = key => Math.round(100*r.categories[key].score);
+          const ms = key => Math.round(r.audits[key].numericValue);
+          console.log(JSON.stringify({path:process.argv[2],performance:grade('performance'),accessibility:grade('accessibility'),
+            fcp:ms('first-contentful-paint'),lcp:ms('largest-contentful-paint'),ttfb:ms('server-response-time'),
+            issues:r.categories.accessibility.auditRefs.filter(a=>r.audits[a.id].score===0).map(a=>a.id)}));
+          if (grade('performance') < 90 || grade('accessibility') < 100) console.log('::warning::Review this mobile result before launch.');
+          JS
+          done

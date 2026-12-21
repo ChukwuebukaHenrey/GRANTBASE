@@ -162,3 +162,48 @@ test('an account switch removes an open draft and allows leaving the old session
   await page.getByRole('link', { name: 'Grantbase home' }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('editor fields wrap, support keyboard selection, limit to five and reset on a new listing', async ({page}) => {
+  const labels = ['Arts', 'Open to all disciplines', 'Medicine and health', 'Law and legal studies',
+    'Business, finance and entrepreneurship', 'Humanities and languages', 'Natural sciences'];
+  await staff(page, (r,key) => key === 'discipline' ? r.fulfill({json:labels.map((label,i) => ({
+    label,code:['arts','general','medicine_health','law','business','humanities','sciences'][i],
+  }))}) : undefined);
+  await page.locator('#queue [data-open]').first().click();
+  const trigger = page.locator('#disc summary');
+  const inputs = page.locator('#disc-options input');
+  await expect(trigger).toContainText('Arts · Open to all disciplines');
+  await trigger.press('Enter');
+  await expect(inputs.nth(1)).toBeChecked();
+  await inputs.nth(2).press('Space');
+  await page.getByText(labels[3],{exact:true}).click();
+  await inputs.nth(4).check();
+  await expect(page.locator('#disc-count')).toHaveText('5 of 5 selected');
+  await expect(inputs.nth(5)).toBeDisabled();
+  await expect(inputs.nth(3)).toBeEnabled();
+  await inputs.nth(3).uncheck();
+  await expect(inputs.nth(5)).toBeEnabled();
+  await inputs.nth(5).check();
+  await expect(page.locator('#draft-status')).toBeVisible();
+  expect(await page.locator('#disc').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await inputs.nth(5).press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText(labels[5]);
+  page.once('dialog', d => d.accept());
+  await page.locator('#close-editor').click();
+  await queue(page, 'new');
+  await expect(trigger).toHaveText('Choose one to five fields');
+  await expect(page.locator('#disc-options input:checked')).toHaveCount(0);
+  await expect(inputs.nth(5)).toBeEnabled();
+});
+
+test('empty fields prompt the editor and focus the first choice', async ({page}) => {
+  await staff(page, () => undefined);
+  await page.locator('#queue [data-open]').first().click();
+  await page.locator('#disc summary').click();
+  for (const input of await page.locator('#disc-options input').all()) await input.uncheck();
+  await page.locator('#disc summary').click();
+  await page.getByRole('button',{name:'Save draft'}).click();
+  await expect(page.locator('#ed-msg')).toContainText('Select one to five');
+  await expect(page.locator('#disc-options input').first()).toBeFocused();
+});

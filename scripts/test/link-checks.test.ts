@@ -73,6 +73,9 @@ test('Only substantive current wording can trigger evidence review',async () => 
     [{...target,excerpt:null}, full('Registration'), 'reachable_only'],
     [target, full('Access denied'), 'partial'],
     [target, html('<div></div><script>'+excerpt+'</script>'), 'partial'],
+    [target, html('<html><body>'+excerpt+'</body></html>'), 'partial'],
+    [target, html('<html><body>'+excerpt+' Public information.'.repeat(20)), 'partial'],
+    [target, html('<html><body>'+excerpt+' Public information.'.repeat(20)+'<!-- </body></html> -->'), 'partial'],
     [target, html('Deadline '.repeat(64000)+excerpt), 'partial'],
     [target, html('Deadline '.repeat(99)), 'partial'],
     [target, new Response('Documents'), 'partial']

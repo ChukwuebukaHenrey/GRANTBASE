@@ -71,6 +71,81 @@ test('mobile navigation follows reading direction and yields to forms and Apply'
   await expect(dock).toBeHidden();
 });
 
+test('the phone dock moves its selection across document navigation and respects reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const getItem = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      const value = getItem.call(this, key);
+      if (key === 'gb.dock-transition' && value) document.documentElement.dataset.dockHandoff = value;
+      return value;
+    };
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      if (this.matches('.dock-selection') && Array.isArray(keyframes)) {
+        document.documentElement.dataset.dockAnimation = String(keyframes[0].transform);
+      }
+      return animate.call(this, keyframes, options);
+    };
+  });
+
+  await page.goto('/?fixture=source-query');
+  const dock = page.getByRole('navigation', { name: 'Quick links' });
+  const discover = dock.getByRole('link', { name: 'Discover' });
+  await discover.evaluate(link => link.setAttribute('href', '/discover?fixture=target-query'));
+  const bounds = (await discover.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await expect(discover).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.14)');
+  const [response] = await Promise.all([page.waitForNavigation(), page.mouse.up()]);
+  expect(response?.request().resourceType()).toBe('document');
+  await expect(discover).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('html')).toHaveAttribute('data-dock-animation', 'translateX(-100%)');
+  await expect(page.locator('html')).toHaveAttribute('data-dock-handoff', /"fromPath":"\/","toPath":"\/discover"/);
+  await expect(page.locator('html')).not.toHaveAttribute('data-dock-handoff', /(?:source|target)-query/);
+
+  await dock.getByRole('link', { name: 'Tracker' }).press('Enter');
+  await expect(page).toHaveURL(/\/tracker$/);
+  await expect(page.locator('html')).toHaveAttribute('data-dock-animation', 'translateX(-200%)');
+  await page.goBack();
+  await expect(discover).toHaveAttribute('aria-current', 'page');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await dock.getByRole('link', { name: 'Saved' }).click();
+  await expect(page).toHaveURL(/\/saved$/);
+  await expect(dock.getByRole('link', { name: 'Saved' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('html')).not.toHaveAttribute('data-dock-animation');
+});
+
+test('phone dock stays rounded and the logo shares desktop colours in both themes', async ({ page }) => {
+  const dock = page.getByRole('navigation', { name: 'Quick links' });
+  const logo = page.getByRole('link', { name: 'Grantbase home' });
+  const colours = () => logo.evaluate(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor, getComputedStyle(el.querySelector('svg')!).color]);
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/discover');
+    const desktopColours = await colours();
+    await expect(dock).toBeHidden();
+    for (const width of [320, 390, 899]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect(dock).toBeInViewport({ ratio: 1 });
+      expect(await colours()).toEqual(desktopColours);
+      expect(await dock.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const radii = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius];
+        return box.left >= 10 && box.right <= innerWidth - 10 && box.bottom <= innerHeight - 12 && radii.every(radius => parseFloat(radius) >= box.height / 2);
+      })).toBe(true);
+      expect(await dock.getByRole('link').evaluateAll(links => links.every(link => {
+        const box = link.getBoundingClientRect();
+        return box.width >= 44 && box.height >= 44;
+      }))).toBe(true);
+    }
+  }
+});
+
 test('Discover keeps results clear and brings search back on demand', async ({page}) => {
   await page.goto('/discover');
   const search = page.locator('#q');

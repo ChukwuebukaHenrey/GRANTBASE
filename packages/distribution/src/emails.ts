@@ -70,7 +70,7 @@ export async function buildEmail(row: OutboxRow, d: EmailDeps): Promise<Rendered
   if (tpl.priority !== row.priority) throw new Error('incorrect email priority');
   const origin = emailSiteOrigin(d.origin);
   const vars: Record<string, string> = { site_origin: origin, manage_url: `${origin}/account#reminders` };
-  vars.service_reason = d.reminderCheck && row.template === 'deadline_reminder'
+  vars.service_reason = d.reminderCheck && ['deadline_reminder','cycle_corrected','cycle_withdrawn'].includes(row.template)
     ? 'You requested a one-time staging check. Your reminder preferences have not changed.'
     : row.template === 'deadline_reminder'
       ? 'You saved this opportunity on Grantbase and turned on deadline reminders.'

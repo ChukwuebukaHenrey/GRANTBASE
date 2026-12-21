@@ -1,6 +1,6 @@
 # Grantbase opportunity sourcing
 
-Gmail checked 20 December 2026. On 19 December we sent requests to seven organisations. One replied and six are still pending. The [source inventory](SOURCES_LANDSCAPE.md) covers the wider pipeline. Check Sent, replies and delivery failures before contacting a publisher again. A pending request grants no permission to automate.
+Gmail checked 21 December 2026. On 19 December we sent requests to seven organisations. One replied and six are still pending. The [source inventory](SOURCES_LANDSCAPE.md) covers the wider pipeline. Check Sent, replies and delivery failures before contacting a publisher again. A pending request grants no permission to automate.
 
 | Priority | Channel | Next action |
 |---|---|---|

@@ -43,7 +43,7 @@ type Target = {
   cycle_id: string; version_id: string; claimed_at: string;
   url: string; registration: boolean; excerpt: string | null;
 };
-type Observation = { outcome: string } | { text: string; complete: boolean };
+type Observation = { outcome: string } | { text: string };
 type Database = {
   rpc(name: string, args?: Record<string, unknown>): PromiseLike<{data: unknown; error: unknown}>;
 };
@@ -57,6 +57,7 @@ function normalize(text: string) {
 function pageText(html: string) {
   const parts: string[] = [];
   let skip = '', start = 0;
+  let hasDocumentEnd = false;
   for (const tag of html.matchAll(/<!--|-->|<[^<>]*>/g)) {
     if (!skip) parts.push(html.slice(start, tag.index));
     start = tag.index + tag[0].length;
@@ -65,9 +66,10 @@ function pageText(html: string) {
       if (tag[0] === skip || name === skip) skip = '';
     } else if (tag[0] === '<!--') skip = '-->';
     else if (name && ['script','style','head','template','noscript'].includes(name)) skip = '/' + name;
+    else if (/^<\/(?:body|html)\s*>$/i.test(tag[0])) hasDocumentEnd = true;
   }
   if (!skip) parts.push(html.slice(start));
-  return normalize(parts.join(' '));
+  return { text: normalize(parts.join(' ')), hasDocumentEnd };
 }
 
 async function inspect(url: string, fetcher: typeof fetch): Promise<Observation> {
@@ -98,11 +100,12 @@ async function inspect(url: string, fetcher: typeof fetch): Promise<Observation>
     }
     if (bytes >= limit) return { outcome: 'partial' };
     html += decoder.decode();
-    const text = pageText(html);
-    if (!text || /\b(?:verify you are human|access denied|just a moment|enable javascript|captcha)\b/.test(text)) {
+    const { text, hasDocumentEnd } = pageText(html);
+    if (!hasDocumentEnd || text.length < 240 ||
+        /\b(?:verify you are human|access denied|just a moment|enable javascript|captcha)\b/.test(text)) {
       return { outcome: 'partial' };
     }
-    return { text, complete: text.length >= 240 && /<\/(?:body|html)>/i.test(html) };
+    return { text };
   } catch {
     return { outcome: 'unavailable' };
   } finally {
@@ -115,7 +118,7 @@ function compare(page: Observation, target: Target) {
   const quote = normalize(target.excerpt ?? '');
   const strong = quote.length >= 14 && quote.split(' ').length >= 3 &&
     (target.registration || /\d/.test(quote));
-  if (!strong) return page.complete ? 'reachable_only' : 'partial';
+  if (!strong) return 'reachable_only';
   const closed = /\b(?:applications?|registration|entries) (?:(?:are|is|have|has) )?(?:now |currently )?closed\b/.test(page.text);
   if ((' ' + page.text + ' ').includes(' ' + quote + ' ')) return closed ? 'partial' : 'matched';
   // Only flag a possible change on a substantive page with relevant wording.
@@ -123,7 +126,7 @@ function compare(page: Observation, target: Target) {
     ? /\b(?:register|registration|enrol|enroll|applications?|sign up|join|closed)\b/
     : /\b(?:deadline|closing date|closes?|due by|until|closed|applications?)\b/;
   const relevant = context.test(page.text) && (target.registration || /\b(?:20\d{2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.test(page.text));
-  return page.complete && (closed || relevant) ? 'changed' : 'partial';
+  return closed || relevant ? 'changed' : 'partial';
 }
 
 export async function checkLinks(db: Database, fetcher = fetch) {

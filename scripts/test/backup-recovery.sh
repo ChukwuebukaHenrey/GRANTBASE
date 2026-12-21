@@ -24,6 +24,9 @@ for sql in db/test/00_supabase_shim.sql db/migrations/*.sql db/test/10_tests.sql
     tail -20 "$tmp/fixture.log" >&2; exit 1
   fi
 done
+# Include an opt-out even if the general application fixtures only exercise active subscribers.
+psql -Xq -v ON_ERROR_STOP=1 -c "insert into public.marketing_optout(email_hash)
+  values (app.sha256_hex('restore-drill@example.invalid'))"
 gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-generate-key drill@grantbase.invalid rsa2048 encr 1d
 gpg --armor --export > "$BACKUP_PUBLIC_KEY"
 BACKUP_FINGERPRINT=$(gpg --with-colons --show-keys "$BACKUP_PUBLIC_KEY" | awk -F: '$1=="fpr"{print $10}')
@@ -55,8 +58,11 @@ snapshot() {
     select count(*), md5(string_agg(to_jsonb(c)::text,',' order by id)) from public.cycle c;
     select count(*), md5(string_agg(doc::text,',' order by version_id)) from public.v_public_cycle;
     select count(*), md5(string_agg(to_jsonb(o)::text,',' order by id)) from public.outbox o;
-    select count(*) from public.member;
-    select count(*) from public.consent;
+    select count(*), md5(string_agg(to_jsonb(m)::text,',' order by id)) from public.member m;
+    select count(*), md5(string_agg(to_jsonb(s)::text,',' order by member_id,cycle_id)) from public.save s;
+    select count(*), md5(string_agg(to_jsonb(c)::text,',' order by id)) from public.consent c;
+    select count(*), md5(string_agg(to_jsonb(s)::text,',' order by email)) from public.suppression s;
+    select count(*), md5(string_agg(to_jsonb(o)::text,',' order by email_hash)) from public.marketing_optout o;
     select count(*) from public.publication_version;
     select relrowsecurity from pg_class where oid='public.member'::regclass;"
 }

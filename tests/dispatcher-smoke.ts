@@ -555,3 +555,37 @@ Deno.env.set('SUPABASE_URL','https://example.invalid');
 assert.equal((await operationCall('operations=links')).status,404);
 assert.equal((await operationCall('uptime=1','GET')).status,404);
 console.log("PASS staging-only operations, private readback, failed drill, purpose and replay, public read-only uptime");
+
+// Dedicated staff self-checks must not touch real listings, subscribers or the outbox.
+Deno.env.set("SUPABASE_URL", root);
+const exampleCycle = "00000000-0000-4000-8000-000000000000";
+let noticeCount = 0;
+globalThis.fetch = async (input, init) => {
+  const req = new Request(input, init);
+  const body = await req.json();
+  if (req.url === root + "/rest/v1/rpc/consume_dispatch_ticket") return Response.json(tickets.delete(body.p_digest));
+  assert.equal(req.url, "https://api.brevo.com/v3/smtp/email");
+  assert.deepEqual(body.to, [{email:sender}]);
+  assert.ok(body.subject.startsWith("[Grantbase staging test] "));
+  for (const part of [body.htmlContent, body.textContent]) {
+    assert.ok(part.includes("This award is fictional"));
+    assert.ok(part.includes("one-time staging check"));
+    assert.ok(!part.includes("grantbase.ng"));
+  }
+  noticeCount++;
+  return Response.json({messageId:"test-only"}, {status:201});
+};
+const sendNotice = (value:string, mode:string) => serveHandler(new Request(
+  root + "/functions/v1/dispatcher?reminder=" + mode + "&cycle=" + exampleCycle,
+  {method:"POST",headers:{Authorization:"Bearer " + value},body:JSON.stringify({recipient:"unrelated@example.invalid"})}
+));
+for (const mode of ["cycle_corrected","cycle_withdrawn"]) {
+  const value = (mode === "cycle_corrected" ? "b" : "c").repeat(64);
+  tickets.add("reminder:" + await hash([await hash(value), mode, exampleCycle, sender].join(":")));
+  assert.equal((await sendNotice(value,"live")).status,403);
+  assert.equal((await check(value,mode)).status,403);
+  assert.equal((await sendNotice(value,mode)).status,200);
+  assert.equal((await sendNotice(value,mode)).status,403);
+}
+assert.equal(noticeCount,2);
+console.log("PASS: isolated correction and withdrawal previews, template binding, real-cycle rejection and replay");

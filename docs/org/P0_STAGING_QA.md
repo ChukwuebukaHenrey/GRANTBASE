@@ -1,5 +1,7 @@
 # GrantBase staging QA • 20 December 2026
 
+See [21 December results](STAGING_CHECKS_21_DEC.md) for the latest delivery and recovery checks.
+
 **Staging only. Public launch remains open.** Compare this review with the [launch criteria](../CANONICAL_SPEC.md#83-release-1--mvp-launch-futoowerri), the [manual test plan](../10-testing.md) and the [load report](LOAD_TEST_EVIDENCE.md).
 
 ## Catalogue and source collection
@@ -16,10 +18,10 @@
 | 1. Sign in | A real Gmail code opened the authorised staging admin session and sign-out completed. Six- and eight-digit entry covered in the browser suite. | Use a new account on a physical phone. Check the Gmail code flow and compatibility link independently. Review link tracking on authentication email. |
 | 2. Adult declaration | The staging database returned GB001 without consent. The browser test prevents requesting the code. The regression requires this exact error. | Check the hosted form and sign-up API together on the phone. |
 | 3. Reminder | The hosted database queued one reminder after two planning passes and cancelled it when consent was withdrawn. | Confirm the scheduled message in a dedicated inbox. |
-| 4. Correction | Two real corrections appeared on staging. The notice workflow was tested locally. | Use a saved test listing to check receipt of the correction. |
-| 5. Withdrawal | The withdrawn Sony application link returned HTTP 410 on staging without a redirect. Local tests covered notification preparation. | Verify delivery of the notice using a disposable listing and a consenting test subscriber. |
+| 4. Correction | Two real corrections appeared on staging. A fictional correction preview arrived in the staging owner’s Gmail. | Use a saved test listing to check receipt of the correction. |
+| 5. Withdrawal | The withdrawn Sony application link returned HTTP 410 on staging without a redirect. A fictional withdrawal preview reached the staging owner’s Gmail. | Verify delivery of the notice using a disposable listing and a consenting test subscriber. |
 | 6. Quarantine | Automated database checks cover two network reports. The hosted Worker rejected a report with a missing challenge token with HTTP 403. | Submit two scam reports on a test listing from distinct networks on the same UTC day. Do not file test reports on real organisers. |
-| 7. Digests | Staging database checks passed for both frequencies, confirmation replay and unsubscribe. Brevo accepted four drop-mode sandbox requests. | Confirm one requested digest arrives and use Gmail’s unsubscribe header. |
+| 7. Digests | Staging database checks passed for both frequencies, confirmation replay and unsubscribe. Brevo accepted four drop-mode sandbox requests. | A weekly test and link unsubscribe were confirmed. Verify scheduled daily and weekly issues and use Gmail’s unsubscribe header. |
 | 8. Payment | Local webhook replay tests passed without spending money. | Run Paystack test mode before enabling any paid campaign. |
 | 9. Browser performance | The local 63-listing mobile build scored 100 for performance and accessibility on Home, Discover and KAUST after fixing the paused digest notice. | Repeat Lighthouse against the deployed host on an accessible network. |
 | 10. Delete account | Staging database testing verified an active calendar event, rotation, deletion of the synthetic member and saves, and an empty result for the previously active token. | Passed on staging. The same private, uncached calendar URL served one event before deletion and an empty calendar afterwards. No test user, save or token remained. |

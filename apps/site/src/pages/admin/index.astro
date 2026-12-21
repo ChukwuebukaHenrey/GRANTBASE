@@ -169,7 +169,16 @@ const confirmations = [
           <label>Name <input name="name" required minlength="3" maxlength="160" /></label>
           <label>URL slug <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /> <span class="muted">{Astro.site?.host}/p/<span id="slug-preview"></span></span></label>
           <label>Type <select name="type" id="types"></select></label>
-          <label>Fields (1–5) <select name="disciplines" id="disc" multiple size="6"></select></label>
+          <div class="study-fields">
+            <div class="study-header"><span id="disc-label">Fields of study</span>
+              <span id="disc-count" role="status">0 of 5 selected</span>
+            </div>
+            <details id="disc">
+              <summary aria-labelledby="disc-label disc-summary"><span id="disc-summary">Choose one to five fields</span></summary>
+              <p id="disc-guide">Select at least one field.</p>
+              <div id="disc-options" role="group" aria-labelledby="disc-label" aria-describedby="disc-guide"></div>
+            </details>
+          </div>
           <label>Organisation <select name="org_id" id="orgs"></select></label>
           <label>Summary (40–600 characters, in your own words; never copied) <textarea name="summary" minlength="40" maxlength="600" rows="3" required></textarea></label>
           <label>Official programme page <input name="official_home_url" type="url" pattern="https://.*" required /></label>
@@ -344,7 +353,38 @@ const confirmations = [
     }
     $('#gate').hidden = true; $('#app').hidden = false;
     for (const t of types.data ?? []) $<HTMLSelectElement>('#types').add(new Option(t.label, t.code));
-    for (const t of disc.data ?? []) $<HTMLSelectElement>('#disc').add(new Option(t.label, t.code));
+    const fieldPicker = $<HTMLDetailsElement>('#disc');
+    const choices = (disc.data ?? []).map(({code, label}) => {
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.name = 'disciplines';
+      input.value = code;
+      const row = document.createElement('label');
+      row.append(input, document.createTextNode(label));
+      $('#disc-options').append(row);
+      return {input, label};
+    });
+    function syncFields() {
+      const chosen = choices.filter(({input}) => input.checked);
+      const full = chosen.length >= 5;
+      for (const {input} of choices) input.disabled = full && !input.checked;
+      $('#disc-summary').textContent = chosen.map(t => t.label).join(' · ') || 'Choose one to five fields';
+      $('#disc-count').textContent = chosen.length + ' of 5 selected';
+      $('#disc-guide').textContent = full ? 'Deselect a field to choose another.' : 'Select at least one field.';
+    }
+    function loadFields(codes: string[]) {
+      fieldPicker.open = false;
+      for (const {input} of choices) input.checked = codes.includes(input.value);
+      syncFields();
+    }
+    fieldPicker.addEventListener('input', syncFields);
+    fieldPicker.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && fieldPicker.open) {
+        e.preventDefault();
+        fieldPicker.open = false;
+        $('#disc summary').focus();
+      }
+    });
     $<HTMLSelectElement>('#orgs').add(new Option('(none)', ''));
     for (const o of orgs.data ?? []) { const op = new Option(o.name, o.id); op.dataset.domain = o.official_domain ?? ''; $<HTMLSelectElement>('#orgs').add(op); }
     const f = $<HTMLFormElement>('#ed');
@@ -620,9 +660,12 @@ const confirmations = [
       if ([checked, dated, timed, field('rolling').checked].filter(Boolean).length > 1) {
         msg('Choose a timed deadline, a date only, rolling admission or open registration.', true); return false;
       }
-      const fields = $<HTMLSelectElement>('#disc').selectedOptions;
+      const fields = choices.map(t => t.input).filter(input => input.checked);
       if (!fields.length || fields.length > 5) {
-        msg('Select one to five fields for this programme.', true); jump($('#disc')); return false;
+        msg('Select one to five fields for this programme.', true);
+        fieldPicker.open = true;
+        jump(fields[0] ?? choices[0]?.input ?? $('#disc summary'));
+        return false;
       }
       const csv = (n: string) => field(n).value.split(',').map((s) => s.trim()).filter(Boolean);
       // Keep the original timestamp precision and field order on unrelated edits.
@@ -1173,7 +1216,7 @@ const confirmations = [
       if (q === 'new') {
         $('#close-editor').textContent = lastQueue.key === 'daily' ? '← Back to daily approvals' : '← Back to queue';
         $('#publish').textContent = 'Publish';
-        current = {}; f.reset(); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
+        current = {}; f.reset(); loadFields([]); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
         $('#evidence').replaceChildren(); addEvidence();
         $('#ed-title').textContent = 'New listing'; box.replaceChildren();
 
@@ -1277,7 +1320,7 @@ const confirmations = [
       }
       const hasOption = (selector: string, value: string) => [...$<HTMLSelectElement>(selector).options].some(o => o.value === value);
       if (!hasOption('#types', c.programme.type) || (c.programme.org_id && !hasOption('#orgs', c.programme.org_id)) ||
-          !Array.isArray(c.programme.disciplines) || c.programme.disciplines.some((code: string) => !hasOption('#disc', code))) {
+          !Array.isArray(c.programme.disciplines) || c.programme.disciplines.some((code: string) => !choices.some(t => t.input.value === code))) {
         return failed($('#review-load'), 'This listing uses unavailable editor settings. Reload to refresh them.', () => location.reload());
       }
       $('#review-load').textContent = '';
@@ -1292,7 +1335,7 @@ const confirmations = [
       current = { status:c.status, programme_id: c.programme_id, cycle_id: c.id, risk_score: c.risk_score ?? 0, revision:data.revision, deadline_at:c.deadline_at, disciplines:c.programme.disciplines }; f.reset(); $('#editor').hidden = false; $('#ed-title').textContent = `${c.programme.name} (${c.label}) · ${c.status}`;
       for (const [k, v] of Object.entries({ ...c.programme, ...c })) { const el = f.elements.namedItem(k) as HTMLInputElement | null;
         if (!el || k === 'disciplines') continue; if (el.type === 'checkbox') el.checked = !!v; else if (Array.isArray(v)) el.value = v.join(','); else if (v != null) el.value = String(v); }
-      for (const o of $<HTMLSelectElement>('#disc').options) o.selected = c.programme.disciplines.includes(o.value);
+      loadFields(c.programme.disciplines);
       if (c.deadline_at) field('deadline_local').value = lagosMinute(c.deadline_at);
       $('#evidence').innerHTML = ''; (ev ?? []).forEach(addEvidence); if (!ev?.length) addEvidence();
       $<HTMLButtonElement>('#withdraw').hidden = !['published', 'closed', 'quarantined'].includes(c.status);
@@ -1446,6 +1489,23 @@ const confirmations = [
   .workspace-main :global(:is(input,select,textarea):not([type=checkbox])) {display:block;margin-top:5px;width:100%;min-width:0;max-width:100%;border-radius:12px}
   #editor input:is([type=date],[type=datetime-local]) {border:1px solid var(--color-input-border);background:white;padding:10px;min-height:48px;font:inherit;color:inherit}
   #editor input[type=checkbox] {width:22px;height:22px;min-height:0;vertical-align:middle}
+  .study-fields {margin-bottom:16px;min-width:0}
+  .study-header {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-weight:500}
+  #disc-count {font-size:.84rem;color:var(--muted)}
+  #disc {margin-top:5px;border:1px solid var(--color-input-border);border-radius:14px;background:var(--field,var(--white));color:var(--color-text)}
+  #disc summary {padding:11px 16px 11px 14px;gap:14px;min-height:48px;justify-content:space-between;border-radius:14px;list-style:none}
+  #disc summary::-webkit-details-marker {display:none}
+  #disc summary::after {content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);flex:none;margin-bottom:5px}
+  #disc[open] summary::after {transform:rotate(225deg);margin:5px 0 0}
+  #disc-summary {overflow-wrap:anywhere;line-height:1.45}
+  #disc-guide {margin:0 12px;padding:10px 2px 4px;border-top:1px solid var(--color-border);font-size:.9rem;color:var(--muted)}
+  #disc-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:5px;padding:8px}
+  #disc-options :global(label) {margin:0;display:flex;align-items:center;gap:10px;line-height:1.33;min-height:46px;border-radius:10px;padding:9px;cursor:pointer;overflow-wrap:anywhere}
+  #disc-options :global(input) {margin:0;width:22px;height:22px;flex:none;accent-color:var(--forest)}
+  #disc-options :global(label:has(:checked)) {background:var(--citron);color:var(--forest)}
+  #disc-options :global(label:has(:disabled)) {cursor:not-allowed;color:var(--muted)}
+  #disc-options :global(label:has(:focus-visible)) {outline:2px solid var(--ink);outline-offset:1px}
+  @media (hover:hover) {#disc-options :global(label:hover:has(:enabled:not(:checked))) {background:var(--color-panel,#f5f5ed)}}
   .coverage {font-size:.95rem;margin:0 0 18px}
   #rule-panel {margin-block:24px;border-top:1px solid var(--color-border);padding-top:18px}
   #rule-title {margin:0;scroll-margin-top:6rem}
