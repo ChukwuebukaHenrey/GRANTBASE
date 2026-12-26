@@ -86,6 +86,9 @@ test.describe('staging digest frequency', () => {
     await expect(frequency).toHaveValue('');
     await expect(consent).not.toBeChecked();
     await expect(page.getByText(/up to one email per day/)).toBeVisible();
+    const details = page.locator('#digest-frequency-details');
+    await expect(details).toContainText('we rotate recipients, so you may get fewer emails');
+    await expect(details.getByRole('link', { name: 'See all opportunities' })).toHaveAttribute('href', '/discover');
     await expect(page.getByText(/To change your frequency, unsubscribe/)).toBeVisible();
     await page.getByLabel('Email address').fill('reader@example.org');
     await consent.check();

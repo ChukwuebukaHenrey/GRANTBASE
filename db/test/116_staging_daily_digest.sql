@@ -19,7 +19,7 @@ select t.ok(app.staging_digest_enabled() and not app.staging_reminders_enabled()
   'DD02 one 07:00 Lagos job, unchanged weekly job, switches and queue');
 select t.ok(not exists(select from unnest(array['anon','authenticated','service_role']) r
     join pg_proc f on f.pronamespace='app'::regnamespace and f.proname in ('staging_digest_frequency',
-     'staging_digest_live','staging_digest_items','build_staging_daily_digest','staging_digest_recipient','staging_digest_current')
+     'staging_digest_live','staging_digest_pool','staging_digest_edition','staging_digest_items','build_staging_daily_digest','staging_digest_recipient','staging_digest_current')
     where has_function_privilege(r,f.oid,'execute'))
   and not has_function_privilege('anon','public.outbox_handoff(bigint)','execute')
   and not has_function_privilege('authenticated','public.build_weekly_digest(timestamptz,int)','execute')
@@ -27,7 +27,7 @@ select t.ok(not exists(select from unnest(array['anon','authenticated','service_
   'DD03 private planning and unchanged service-only delivery boundary');
 
 -- Isolate the synthetic subscriber, capacity and catalogue fixtures.
-update public.outbox set status='skipped' where channel='email' and status in ('pending','sending','dead','sent');
+delete from public.outbox where channel='email';
 update public.subscriber set status='suppressed';
 select app.set_status(id,'quarantined') from public.cycle where status='published';
 set local timezone='America/New_York';
@@ -86,6 +86,9 @@ update public.publication_version set approved_at=:'dd_cutoff'::timestamptz - in
  where cycle_id between t.c8(1160) and t.c8(1166);
 update public.publication_version set approved_at=:'dd_cutoff'::timestamptz - interval '24 hours' where cycle_id=t.c8(1165);
 select t.publish8(1165,'a1');
+select t.ok(app.build_staging_daily_digest()=0,'DD08a unverified releases never enter an issue');
+update public.publication_version set build_status='live',verified_live_at=least(approved_at,:'dd_cutoff'::timestamptz)
+ where cycle_id between t.c8(1160) and t.c8(1166);
 insert into public.edge_blocklist(cycle_id,reason) values(t.c8(1166),'reports:test');
 select t.ok(not app.staging_digest_live('{"status":"published","deadline_on":"2027-02-01"}','2027-02-01 23:00Z')
   and app.staging_digest_live('{"status":"published","deadline_on":"2027-02-01"}','2027-02-01 22:59:59Z')

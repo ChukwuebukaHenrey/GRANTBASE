@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "fast-xml-parser": "npm:fast-xml-parser@5.12.1",
+    "ultrahtml": "npm:ultrahtml@1.7.0"
+  }
+}

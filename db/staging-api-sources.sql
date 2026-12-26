@@ -8,7 +8,8 @@ end $$;
 
 alter table public.source drop constraint source_collection_supported,
   add constraint source_collection_supported check (
-    collection_method = 'manual_check' or (kind = 'rss' and collection_method = 'rss_poll')
+    collection_method = 'manual_check' or (kind='official_page' and is_primary and collection_method='scholarship_page')
+    or (kind = 'rss' and collection_method = 'rss_poll')
     or (kind='portal' and not is_primary and collection_method='api' and id in (
       '6286300e-8512-4ba2-991c-f4e655127001','6286300e-8512-4ba2-991c-f4e655127002','6286300e-8512-4ba2-991c-f4e655127003')));
 alter table public.source_feed alter column approved_by drop not null,
