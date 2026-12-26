@@ -12,7 +12,11 @@ function runSummary(value: unknown) {
   const date = new Date(day + 'T12:00:00Z');
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) return null;
   const prefix = foundDate.format(date) + ' · ';
-  if (held) return provider === null && attempts === 3 ? prefix + 'Research is on hold after 3 unsuccessful attempts.' : null;
+  if (held) {
+    if (provider !== null) return null;
+    return prefix + (attempts === 3 ? 'Research is on hold after 3 unsuccessful attempts.' :
+      'Research is on hold. The daily window closed before the search finished.');
+  }
   if (provider === null) return prefix + 'No completed research run yet.';
   if (provider === 'search') return prefix + 'Search completed with no matching results.';
   const name = typeof provider === 'string' && providers.get(provider);

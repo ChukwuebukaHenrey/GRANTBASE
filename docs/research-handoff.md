@@ -7,14 +7,14 @@ The [Research queue](https://grantbase-staging.pages.dev/admin?queue=research) i
 1. At 06:00 WAT a scheduled ChatGPT task searches for open scholarships available to Nigerians. It runs under the account's plan and connected Supabase app. Never copy a ChatGPT session, password or OpenAI API key into GrantBase.
 2. From 05:50 until just before 06:30, the database owner can call `app.submit_chatgpt_research(day, leads)` once per Lagos day. Read the date from `select app.research_status()`. Use a bound JSON parameter or encode UTF-8 JSON as validated hex before constructing SQL. The array holds up to ten objects with exactly `title` (200 characters), `url` (official HTTPS, no fragment, 2,000 bytes) and `evidence` (600 characters of quoted public evidence). A completed search with no matches submits `[]`. A failed or incomplete search must leave the day unclaimed.
 3. From 06:30 to 06:55 the database checks every five minutes. A missing receipt permits up to three attempts, each with a single-use ticket and an expiring lease. The fallback tries Tavily basic search then Firecrawl web search if needed. It uses public snippets from six explicit domains, with no page crawling. DeepSeek gets first choice of those snippets when funded. Gemini takes over on missing configuration, exhausted budget, rate limits or unusable answers. If neither model is enabled the worker skips search too.
-4. The worker accepts only matching source titles, URLs and quoted evidence. After three failures the run is held. Staff see its status even when there are no leads. An incident is queued when the scholarship jobs table exists. Telegram delivery requires separate [bot setup](scholarship-automation.md). Existing publication, digest and review jobs run independently.
+4. The worker accepts only matching source titles, URLs and quoted evidence. After three failures the run is held. Between 07:00 and 07:55 WAT, checks close missed runs without issuing new requests. A valid late lease may finish first. Staff see its status even when there are no leads. An incident is queued when the scholarship jobs table exists. Telegram delivery requires separate [bot setup](scholarship-automation.md). Existing publication, digest and review jobs run independently.
 
 ## Configuration
 
 After staging dispatch and the reliability migrations, run `db/staging-operations.sql` and `db/staging-research.sql` on project `gucafmihsysrqftdeico`. Deploy the updated Edge function with `supabase functions deploy automation --project-ref gucafmihsysrqftdeico --no-verify-jwt`. Each route authenticates its own scoped requests. Only the staging URL enables research. The research route is independent of the Telegram flag. The installer schedules retention. Enable the separate fallback check after deploying the function.
 
 ```sql
-select cron.schedule('research-fallback','30-59/5 5 * * *','select app.enqueue_research_tick()');
+select cron.schedule('research-fallback','*/5 5-6 * * *','select app.enqueue_research_tick()');
 ```
 
 Set keys in [GrantBase Edge secrets](https://supabase.com/dashboard/project/gucafmihsysrqftdeico/functions/secrets). Keep billing and automatic overages disabled on free accounts. The switches in [.env.example](../.env.example) are explicit operator checks. They cannot inspect provider billing.

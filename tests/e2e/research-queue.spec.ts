@@ -157,7 +157,8 @@ test('a malformed item cannot hide the next valid Unicode lead', async ({ page }
 test('daily run status distinguishes held, waiting and successful empty searches without blocking available leads', async ({ page }) => {
   const cases = [
     { provider: null, attempts: 3, held: true }, { provider: null, attempts: 0, held: false },
-    { provider: 'search', attempts: 1, held: false }, { provider: 'unknown', attempts: 1, held: false },
+    { provider: 'search', attempts: 1, held: false }, { provider: null, attempts: 0, held: true },
+    { provider: 'unknown', attempts: 1, held: false },
   ];
   const calls = await mockResearch(page, {
     list: (route, n) => route.fulfill({ json: n <= 3 ? [] : [lead] }),
@@ -174,7 +175,9 @@ test('daily run status distinguishes held, waiting and successful empty searches
   await expect(run).toContainText('No completed research run yet.');
   await refresh.click();
   await expect(run).toContainText('Search completed with no matching results.');
-  for (const expectedCalls of [4, 5]) {
+  await refresh.click();
+  await expect(run).toContainText('The daily window closed before the search finished.');
+  for (const expectedCalls of [5, 6]) {
     await refresh.click();
     await expect(run).toHaveText('Today’s research run status is unavailable.');
     await expect(queue.getByRole('heading', { name: lead.title })).toBeVisible();

@@ -1,6 +1,10 @@
 -- Local cron/net doubles only. Replace the owner clock inside this transaction.
 begin;
 reset role;
+-- Model distinct pg_net IDs, including requests whose tickets never get consumed.
+create temporary sequence research_request_id;
+create or replace function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds int)
+  returns bigint language sql as $$ select nextval('pg_temp.research_request_id') $$;
 select set_config('request.jwt.claims','',true);
 \ir ../staging-dispatch.sql
 \ir ../staging-research.sql
@@ -109,6 +113,32 @@ set local test.research_time='2030-03-04 06:45';
 select app.enqueue_research_tick();
 select t.ok(app.enqueue_research_tick() is null and (app.research_status()->>'held')::boolean
   and (select count(*)=1 from app.scholarship_job where kind='alert'),'R30 exhausted dispatches held and alerted once');
+-- Lost cron slots can push the last HTTP attempt to the very end of the window.
+set local test.research_time='2030-03-05 06:45';
+select app.enqueue_research_tick();
+set local test.research_time='2030-03-05 06:50';
+select app.enqueue_research_tick();
+set local test.research_time='2030-03-05 06:55';
+select t.ok(app.enqueue_research_tick() is not null,'R30a last slot dispatches');
+set local test.research_time='2030-03-05 07:00';
+select t.ok(app.enqueue_research_tick() is null,'R30b close without dispatch');
+select app.enqueue_research_tick();
+select t.ok((app.research_status()->>'held')::boolean and (select count(*)=2 from app.scholarship_job),
+  'R30c lost final request settled exactly once');
+set local test.research_time='2030-03-06 07:05';
+select app.enqueue_research_tick();
+select t.ok((app.research_status()->>'held')::boolean and (app.research_status()->>'attempts')::int=0
+  and (select count(*)=3 from app.scholarship_job),'R30d entirely missed window held with no invented attempts');
+set local test.research_time='2030-03-07 06:59';
+select app.enqueue_research_tick();
+select public.take_research_run() as late_lease \gset
+set local test.research_time='2030-03-07 07:00';
+select app.enqueue_research_tick();
+select t.ok(public.finish_research_run(:'late_lease','gemini','[]'),'R30e last live lease can finish');
+set local test.research_time='2030-03-07 07:05';
+select app.enqueue_research_tick();
+select t.ok((app.research_status()->>'provider')='gemini' and not (app.research_status()->>'held')::boolean
+  and (select count(*)=3 from app.scholarship_job),'R30f successful day remains complete');
 set local test.research_time='2030-03-31 00:15';
 select app.prune_research();
 select t.ok(not exists(select from app.research_lead) and (app.research_status()->>'monthly_micros')::int=3200,

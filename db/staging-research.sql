@@ -1,6 +1,6 @@
 -- Staging only, after staging-dispatch. The owner can submit without enabling any network job.
 -- Optional fallback (UTC cron), after the worker is deployed. Missing provider keys hold the run without spending.
--- select cron.schedule('research-fallback','30-59/5 5 * * *','select app.enqueue_research_tick()');
+-- select cron.schedule('research-fallback','*/5 5-6 * * *','select app.enqueue_research_tick()');
 do $$ begin
   if to_regclass('app.dispatch_ticket') is null then raise exception 'Install staging-dispatch first'; end if;
 end $$;
@@ -96,10 +96,11 @@ create or replace function app.hold_research(p_day date) returns void
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 begin
   update app.research_run set held=true,lease=null,claim_until=null
-    where day=p_day and attempts=3 and provider is null and not held;
+    where day=p_day and provider is null and not held
+      and (attempts=3 or app.research_now() >= p_day + time '07:00');
   if found and to_regclass('app.scholarship_job') is not null then
     insert into app.scholarship_job(job_key,kind,summary)
-      values('research:'||p_day,'alert','Daily research failed after three attempts. Check staging research status.')
+      values('research:'||p_day,'alert','Daily research did not finish. Check staging research status.')
       on conflict(job_key) do nothing;
   end if;
 end $$;
@@ -109,8 +110,15 @@ create or replace function app.enqueue_research_tick() returns bigint
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare ts timestamp:=app.research_now(); token text; rid bigint;
 begin
-  if ts::time<time '06:30' or ts::time>=time '07:00' then return null; end if;
+  if ts::time<time '06:30' or ts::time>=time '08:00' then return null; end if;
   insert into app.research_run(day) values(ts::date) on conflict(day) do nothing;
+  -- Late ticks only settle missed or expired work. A delayed live lease can still finish.
+  if ts::time>=time '07:00' then
+    if exists(select from app.research_run where day=ts::date and (next_at is null or next_at<=ts)) then
+      perform app.hold_research(ts::date);
+    end if;
+    return null;
+  end if;
   update app.research_run set attempts=attempts+1,lease=null,
     claim_until=ts+interval '1 minute',next_at=ts+interval '4 minutes'
     where day=ts::date and provider is null and not held and attempts<3 and (next_at is null or next_at<=ts);
