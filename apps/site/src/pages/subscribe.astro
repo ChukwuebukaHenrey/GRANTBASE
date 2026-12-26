@@ -24,7 +24,7 @@ const cadenceChoice = Astro.site?.hostname === 'grantbase-staging.pages.dev' && 
             <option value="daily">Daily</option>
           </select>
         </label>
-        <p id="digest-frequency-details" class="muted">Weekly emails arrive on Thursday mornings and include opportunities closing in the next seven days. The daily digest sends up to one email per day when there are new verified opportunities.</p>
+        <p id="digest-frequency-details" class="muted">Weekly editions go out on Thursdays. Daily subscribers get up to one email per day with new verified opportunities. When we reach our sending limit, we rotate recipients, so you may get fewer emails. <a href="/discover">See all opportunities</a>.</p>
       </>}
       <label class="check"><input name="consent" type="checkbox" required /> <span>I am 18 or older. Send me <span data-consent-frequency>{cadenceChoice ? 'the Grantbase digest at the frequency I selected' : 'the Grantbase weekly digest'}</span>. I can unsubscribe at any time.</span></label>
       <p class="muted">We use your email only to send the digest. We never sell or share it. <a href={cadenceChoice ? '/privacy#digest-frequency' : '/privacy'}>Privacy notice</a>.</p>

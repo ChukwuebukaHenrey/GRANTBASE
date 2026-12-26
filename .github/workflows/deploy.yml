@@ -90,3 +90,35 @@ jobs:
       - run: npx wrangler deploy
         working-directory: apps/worker
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" }
+
+  alert:
+    needs: [guard, gate, site, worker]
+    if: failure()
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Alert the owner on a failed deployment
+        env:
+          BOT: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const { BOT,CHAT,GITHUB_SERVER_URL,GITHUB_REPOSITORY,GITHUB_RUN_ID }=process.env;
+          if (!/^[1-9]\d{4,15}:[\w-]{20,100}$/.test(BOT) || !/^[1-9]\d{0,15}$/.test(CHAT))
+            throw Error('Configure private Telegram deployment alerts');
+          const text='GrantBase deploy failed. '+GITHUB_SERVER_URL+'/'+GITHUB_REPOSITORY+'/actions/runs/'+GITHUB_RUN_ID;
+          let accepted=false;
+          for (let attempt=0;attempt<3;attempt++) {
+            if (attempt) await new Promise(r=>setTimeout(r,2000*2**attempt));
+            try {
+              const r=await fetch('https://api.telegram.org/bot'+BOT+'/sendMessage',{
+                method:'POST',headers:{'Content-Type':'application/json'},redirect:'error',
+                body:JSON.stringify({chat_id:CHAT,text}),signal:AbortSignal.timeout(5000)
+              });
+              if (r.ok && (await r.json()).ok===true) {accepted=true;break;}
+            } catch {}
+          }
+          if (!accepted) throw Error('Telegram alert failed. Check delivery settings.');
+          JS

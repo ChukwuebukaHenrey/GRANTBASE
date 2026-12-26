@@ -48,14 +48,18 @@ revoke all on function app.enqueue_staging_operation(text) from public, anon, au
 
 create or replace function app.refresh_staging_operations() returns void
 language plpgsql set search_path=pg_catalog,pg_temp as $$
-declare h jsonb:=app.staging_health(); l jsonb:=app.link_check_health(); daily_ok boolean:=false;
+declare h jsonb:=app.staging_health(); l jsonb:=app.link_check_health(); daily_ok boolean:=false; automation_ok boolean:=true;
   alerts text[]:='{}'; row_data record;
 begin
   perform pg_advisory_xact_lock(128814,2);
   if to_regclass('app.daily_review_summary') is not null then
     execute 'select exists(select from app.daily_review_summary where generated_at between now()-interval ''26 hours'' and now()+interval ''1 minute'')' into daily_ok;
   end if;
+  if to_regprocedure('app.scholarship_healthy()') is not null then
+    execute 'select app.scholarship_healthy()' into automation_ok;
+  end if;
   for row_data in select * from (values
+    ('automation','Scholarship automation needs attention','Check database size, recent cron runs, pending jobs and Telegram configuration.',not automation_ok),
     ('catalogue','Catalogue check failed','Check the Pages deployment and compare the published count with the database.',
       h->>'catalogue' not in ('ok','pending')),
     ('dispatch','Dispatcher is overdue','Check the dispatcher logs and the delivery queue. A scheduled request must finish successfully.',
