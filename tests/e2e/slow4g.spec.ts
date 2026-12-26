@@ -6,6 +6,7 @@ import { isolate } from './lib/base.ts';
 
 // Playwright's fixture clock replaces Performance entries. Use the real browser
 // timings for this suite while keeping the same offline service mocks.
+test.describe.configure({ mode: 'default' }); // Don't run CPU-throttled pages against each other.
 test.beforeEach(async ({ page }) => { await isolate(page); });
 
 const PAGES = [['/', 'home'], ['/browse', 'browse'], ['/p/fixture-open-scholarship', 'detail-open']] as const;
@@ -35,6 +36,7 @@ for (const [url, name] of PAGES) {
     expect(t.fcpMs, `FCP ${t.fcpMs} ms on Slow 4G (Lighthouse good <= 1800)`).toBeLessThanOrEqual(1800);
     expect(t.lcpMs, 'LCP was never observed').toBeGreaterThan(0);
     expect(t.lcpMs, `LCP ${t.lcpMs} ms on Slow 4G (Lighthouse good <= 2500)`).toBeLessThanOrEqual(2500);
+    expect(t.loadMs, 'Missing load event').toBeGreaterThan(0);
     expect(t.loadMs, `load ${t.loadMs} ms`).toBeLessThan(8000);
   });
 }

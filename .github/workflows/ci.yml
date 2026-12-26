@@ -56,4 +56,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e:build
-      - run: npm run test:e2e:strict -- --shard=${{ matrix.shard }}/4
+      - run: npm run test:e2e:strict -- --shard=${{ matrix.shard }}/4 --grep-invert 'slow 4G:'
+      - name: Measure throttled pages without competing browsers
+        if: matrix.shard == 1
+        run: npm run test:e2e:strict -- --grep 'slow 4G:' --project=mobile-360 --workers=1 --output=tests/e2e/artifacts/timings
