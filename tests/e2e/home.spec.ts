@@ -68,6 +68,7 @@ test.describe('S1 home', () => {
   test('a category with no open listing is still selectable and shows the honest empty state', async ({ page }) => {
     await expect(page.locator('.tiles [data-type=grant]')).toHaveCount(0);
     await page.locator('section[aria-labelledby=cat-h] a[href="/discover"]').click();
+    await page.waitForURL(url => url.pathname === '/discover', { waitUntil: 'load' });
     await page.locator('label[data-type=grant]').click();
     await page.waitForURL(/\/discover\?type=grant/);
     await expect(page.locator('input[name=type][value=grant]')).toBeChecked();
