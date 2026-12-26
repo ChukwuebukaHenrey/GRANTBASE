@@ -49,6 +49,9 @@ revoke all on function app.enqueue_staging_operation(text) from public, anon, au
 create or replace function app.refresh_staging_operations() returns void
 language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare h jsonb:=app.staging_health(); l jsonb:=app.link_check_health(); daily_ok boolean:=false; automation_ok boolean:=true;
+  digest_on boolean:=false;
+  required_schedules text[]:=array['dispatch','expire-cycles','outbox-recover','plan-reminders','retention',
+    'staging-health','hack-club-review','staging-links','staging-backup','daily-review','staging-operations'];
   alerts text[]:='{}'; row_data record;
 begin
   perform pg_advisory_xact_lock(128814,2);
@@ -57,6 +60,18 @@ begin
   end if;
   if to_regprocedure('app.scholarship_healthy()') is not null then
     execute 'select app.scholarship_healthy()' into automation_ok;
+  end if;
+  if to_regprocedure('app.check_staging_release()') is not null then
+    required_schedules:=array_append(required_schedules,'staging-release');
+  end if;
+  if to_regprocedure('app.staging_digest_enabled()') is not null then
+    execute 'select app.staging_digest_enabled()' into digest_on;
+  end if;
+  if digest_on then
+    required_schedules:=array_append(required_schedules,'weekly-digest');
+    if to_regprocedure('app.build_staging_daily_digest()') is not null then
+      required_schedules:=array_append(required_schedules,'staging-daily-digest');
+    end if;
   end if;
   for row_data in select * from (values
     ('automation','Scholarship automation needs attention','Check database size, recent cron runs, pending jobs and Telegram configuration.',not automation_ok),
@@ -86,9 +101,8 @@ begin
     ('expiry','Deadline checks overdue','Check the expire-cycles job before relying on the catalogue.',
       not exists(select from cron.job j join cron.job_run_details r using(jobid) where j.jobname='expire-cycles'
          and j.active and r.status='succeeded' and r.end_time>now()-interval '35 minutes')),
-    ('schedule','A required schedule is disabled','Review the staging schedules for collection, review, backups, delivery and retention.',
-      exists(select from unnest(array['dispatch','expire-cycles','outbox-recover','plan-reminders','retention',
-        'staging-health','hack-club-review','staging-links','staging-backup','daily-review','staging-operations']) as x(name)
+    ('schedule','A required schedule is disabled','Review the staging schedules for collection, review, backups, release verification, delivery and retention.',
+      exists(select from unnest(required_schedules) as x(name)
         where not exists(select from cron.job where jobname=x.name and active)))
   ) v(code,title,detail,failed) where failed loop
     alerts:=array_append(alerts,row_data.code);

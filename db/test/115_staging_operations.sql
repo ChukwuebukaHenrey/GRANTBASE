@@ -189,6 +189,37 @@ reset role;
 select t.ok(:'heartbeat'::boolean and not exists(select from app.operation_incident where resolved_at is null)
   and exists(select from app.operation_incident where code='dispatch' and resolved_at is not null),
   'SO13 verified upstream work resolves incidents and restores the heartbeat');
+
+-- Model the release installer marker without its explicit commit inside this fixture.
+create function app.check_staging_release() returns bigint language sql as $$ select null::bigint $$;
+insert into cron.job values (-1,'staging-release',false);
+select app.refresh_staging_operations();
+select t.ok(not public.ops_heartbeat() and exists(select from app.operation_incident
+  where code='schedule' and resolved_at is null),'SO13a an installed but disabled release schedule degrades health');
+update cron.job set active=true where jobname='staging-release';
+
+\ir ../staging-reminder-delivery.sql
+\ir ../staging-digest-delivery.sql
+update cron.job set active=false where jobname='weekly-digest';
+select app.refresh_staging_operations();
+select t.ok(public.ops_heartbeat(),'SO13b a deliberate digest pause does not degrade schedule health');
+update app.staging_mail_controls set digest_enabled=true where singleton;
+select app.refresh_staging_operations();
+select t.ok(not public.ops_heartbeat() and exists(select from app.operation_incident
+  where code='schedule' and resolved_at is null),'SO13c enabled digest delivery requires an active weekly schedule');
+update cron.job set active=true where jobname='weekly-digest';
+select app.refresh_staging_operations();
+select t.ok(public.ops_heartbeat(),'SO13d weekly-only delivery requires no daily schedule');
+
+\ir ../staging-daily-digest.sql
+select app.refresh_staging_operations();
+select t.ok(not public.ops_heartbeat() and exists(select from app.operation_incident
+  where code='schedule' and resolved_at is null),'SO13e enabled daily delivery requires an active daily schedule');
+insert into cron.job values (-2,'staging-daily-digest',true);
+select app.refresh_staging_operations();
+select t.ok(public.ops_heartbeat() and not exists(select from app.operation_incident
+  where code='schedule' and resolved_at is null),'SO13f restoring the schedules resolves the incident');
+
 update app.operation_health set checked_at=now()-interval '13 minutes';
 select t.ok(not public.ops_heartbeat() and app.daily_ops_items() @> '[{"kind":"monitoring"}]',
   'SO14 a stale health row fails the heartbeat and appears in daily operations');

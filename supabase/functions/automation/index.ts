@@ -3,6 +3,7 @@ import { automation, database } from './handler.ts';
 const env = (key:string) => Deno.env.get(key)?.trim() ?? '';
 const url = env('SUPABASE_URL').replace(/\/$/,'');
 const cfg = {
+  research:url==='https://gucafmihsysrqftdeico.supabase.co' ? env : undefined,
   enabled:env('SCHOLARSHIP_AUTOMATION_ENABLED')==='true',
   admin:env('TELEGRAM_ADMIN_CHAT_ID'),token:env('TELEGRAM_BOT_TOKEN'),
   secret:env('TELEGRAM_WEBHOOK_SECRET'),origin:env('SITE_ORIGIN'),
