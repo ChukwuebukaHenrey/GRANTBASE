@@ -1,3 +1,4 @@
+import { cyclePath } from './routes.ts';
 import { isOpen } from './display.ts';
 import type { PublicDoc } from './index.ts';
 
@@ -15,15 +16,13 @@ export function robots(site: URL): string {
   return lines.join('\n') + '\n';
 }
 
-// Use the same selected cycle per slug as the detail route. Neither search
-// parameters, private workspaces nor off-site application links belong here.
+// Only include canonical intake pages, never the programme aliases.
 export function sitemap(site: URL, docs: Iterable<PublicDoc>, now: string, pageSize: number): string {
   if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new RangeError('Invalid page size');
   const listings = new Set<string>();
   for (const doc of docs) {
     if (!isOpen(doc, now)) continue;
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(doc.programme_slug)) throw new Error('Invalid programme slug');
-    listings.add('/p/' + doc.programme_slug);
+    listings.add(cyclePath(doc));
   }
   const paths = ['/', '/discover', '/about/verification', '/submit', '/advertise',
     '/about/advertising-policy', '/privacy', '/terms', '/subscribe'];

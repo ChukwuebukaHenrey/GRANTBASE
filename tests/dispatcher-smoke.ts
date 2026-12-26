@@ -69,6 +69,7 @@ for (const code of [200, 503]) {
   paths.length = 0;
   const res = await call();
   const body = await res.json();
+  assert.equal(res.status, code);
   assert.equal(body.builds, code === 200 ? 1 : 0);
   assert.equal(body.failed, code === 503 ? 1 : 0);
   assert.equal(body.emailEnabled, false);
@@ -84,7 +85,11 @@ Deno.env.delete("STAGING_PAGES_HOOK");
 Deno.env.set("BREVO_API_KEY", "test-only");
 Deno.env.set("MAIL_FROM", "sender@example.invalid");
 Deno.env.set("UNSUBSCRIBE_SECRET", "test-only");
-Deno.env.set("EMAIL_DAILY_CAP", "300");
+Deno.env.set("EMAIL_DAILY_CAP", "300");  // clamped to the 275 hard ceiling
+Deno.env.set("DIGEST_DAILY_CAP", "200");
+const account = "https://api.brevo.com/v3/account";
+let planType = "free", grantDirect = true;
+const balance = () => Response.json({plan: [{type: planType, creditsType: "sendLimit", credits: 298}]});
 const cycle = "b47f4109-da22-4a20-bac4-07690412fce1";
 const deadline = new Date(Date.now() + 2 * 86400000).toISOString();
 const recipient = "member@example.invalid";
@@ -93,9 +98,10 @@ let reminderSwitch: unknown = false, scopedClaims = 0, generalClaims = 0;
 let scopedTemplate = 'deadline_reminder';
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
-  if (r.url.startsWith(root + "/rest/v1/outbox?")) {
-    assert.equal(r.method, "HEAD");
-    return new Response(null, { headers: { "content-range": "*/0" } });
+  if (r.url === account) {
+    assert.equal(r.method, "GET");
+    assert.equal(r.headers.get("api-key"), "test-only");
+    return balance();
   }
   const body = await r.json();
   if (r.url === "https://api.brevo.com/v3/smtp/email") {
@@ -118,14 +124,14 @@ globalThis.fetch = async (input, init) => {
     if (reminderSwitch === null) return new Response("unavailable", { status: 503 });
     return Response.json(reminderSwitch);
   }
-  const scoped = r.url.endsWith("/claim_staging_reminders");
-  if (scoped || r.url.endsWith("/outbox_claim")) {
+  const scoped = body.p_scope === "reminders";
+  if (r.url.endsWith("/claim_budgeted_email")) {
     if (scoped) {
       scopedClaims++;
-      assert.deepEqual(body, {p_remaining: 300, p_limit: 100});
+      assert.deepEqual(body, {p_scope:"reminders",p_daily_cap:275,p_digest_cap:200,p_credits:298,p_reserve:42,p_limit:100});
     } else {
       generalClaims++;
-      assert.equal(body.p_channel, "email");
+      assert.equal(body.p_scope, "all");
     }
     return Response.json([{
       id: 12,
@@ -171,6 +177,10 @@ for (reminderSwitch of [null, "true", false]) {
 }
 assert.equal(scopedClaims + generalClaims, 0);
 reminderSwitch = true;
+planType = "paid";
+assert.equal((await call()).status, 503);
+assert.equal(scopedClaims + generalClaims, 0);
+planType = "free";
 for (const permitted of [false, true]) {
   handoff = permitted;
   const body = await (await call()).json();
@@ -236,7 +246,12 @@ const deliveries: string[] = [];
 let checkGo: string | undefined = "https://grantbase.ng/go/" + cycle;
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
+  if (r.url === account) return balance();
   const body = await r.json();
+  if (r.url === root + "/rest/v1/rpc/reserve_direct_email") {
+    assert.deepEqual(body, {p_daily_cap:275,p_credits:298});
+    return Response.json(grantDirect);
+  }
   if (r.url === root + "/rest/v1/rpc/consume_dispatch_ticket") {
     return Response.json(tickets.delete(body.p_digest));
   }
@@ -282,6 +297,11 @@ assert.equal((await check(sandboxToken, "sandbox")).status, 403);
 assert.equal((await check(liveToken, "live")).status, 200);
 assert.equal((await check(liveToken, "live")).status, 403);
 assert.deepEqual(deliveries, ["sandbox", "live"]);
+grantDirect = false;
+await issue("9".repeat(64), "live");
+assert.equal((await check("9".repeat(64), "live")).status, 503);
+assert.deepEqual(deliveries, ["sandbox", "live"]);
+grantDirect = true;
 checkGo = undefined;
 await issue("5".repeat(64), "sandbox");
 assert.equal((await check("5".repeat(64), "sandbox")).status, 200);
@@ -343,9 +363,7 @@ let invalidTemplate = false, failClaim = false, noRedirect = false;
 const handed: number[] = [];
 globalThis.fetch = async (input, init) => {
   const r = new Request(input, init);
-  if (r.url.startsWith(root + "/rest/v1/outbox?")) {
-    return new Response(null, { headers: { "content-range": "*/0" } });
-  }
+  if (r.url === account) return balance();
   const b = await r.json();
   const fn = r.url.split("/").pop();
   if (fn === "consume_dispatch_ticket") return Response.json(tickets.delete(b.p_digest) ||
@@ -384,12 +402,12 @@ globalThis.fetch = async (input, init) => {
   assert.ok(digestLive, "sandbox cannot claim any queued email");
   if (fn === "staging_digest_enabled") return Response.json(true);
   if (fn === "staging_reminders_enabled") return Response.json(testReminder);
-  if (fn === "claim_staging_reminders") return Response.json([{
+  if (fn === "claim_budgeted_email" && b.p_scope === "reminders") return Response.json([{
     id: 23, channel: "email", priority:"P1", template:"deadline_reminder", recipient,
     payload: {cycle_id: cycle, deadline_at: deadline},
   }]);
-  if (fn === "claim_staging_digest") {
-    assert.deepEqual(b, {p_remaining:300, p_limit:testReminder ? 99 : 100, p_reserve:45});
+  if (fn === "claim_budgeted_email" && b.p_scope === "digest") {
+    assert.deepEqual(b, {p_scope:"digest",p_daily_cap:275,p_digest_cap:200,p_credits:298,p_limit:testReminder ? 99 : 100,p_reserve:42});
     if (failClaim) return new Response("not available", {status:400});
     return Response.json([
       { id: 21, channel:"email", priority:"P0", template:"subscribe_confirm", recipient, payload:{token:"k".repeat(22)} },
@@ -562,7 +580,9 @@ const exampleCycle = "00000000-0000-4000-8000-000000000000";
 let noticeCount = 0;
 globalThis.fetch = async (input, init) => {
   const req = new Request(input, init);
+  if (req.url === account) return balance();
   const body = await req.json();
+  if (req.url === root + "/rest/v1/rpc/reserve_direct_email") return Response.json(grantDirect);
   if (req.url === root + "/rest/v1/rpc/consume_dispatch_ticket") return Response.json(tickets.delete(body.p_digest));
   assert.equal(req.url, "https://api.brevo.com/v3/smtp/email");
   assert.deepEqual(body.to, [{email:sender}]);
@@ -589,3 +609,79 @@ for (const mode of ["cycle_corrected","cycle_withdrawn"]) {
 }
 assert.equal(noticeCount,2);
 console.log("PASS: isolated correction and withdrawal previews, template binding, real-cycle rejection and replay");
+
+// The signed relay replaces the watchdog's direct provider call. SQL tests
+// exercise signature validation. This sink checks the relay's send boundary.
+const alert = {
+  source: "grantbase-staging-watchdog", id: "grantbase-staging-watchdog-test-fixture1",
+  event: "test", checkedAt: new Date().toISOString(), checks: {},
+};
+const relay = () => serveHandler(new Request(root + "/functions/v1/dispatcher?alert=watchdog", {
+  method: "POST", body: JSON.stringify(alert), headers: {
+    "X-Watchdog-Timestamp": String(Math.floor(Date.now()/1000)), "X-Watchdog-Signature": "0".repeat(64),
+  },
+}));
+let relayState = "denied", charges = 0, mailed = 0;
+globalThis.fetch = async (input, init) => {
+  const req = new Request(input, init);
+  if (req.url === account) return balance();
+  const body = await req.json();
+  if (req.url.endsWith("/reserve_staging_alert")) return Response.json(relayState);
+  if (req.url.endsWith("/reserve_direct_email")) {
+    charges++;
+    assert.deepEqual(body, { p_daily_cap: 275, p_credits: 298 });
+    return Response.json(grantDirect);
+  }
+  if (req.url.endsWith("/complete_staging_alert")) {
+    assert.deepEqual(body, { p_id: alert.id });
+    relayState = "accepted";
+    return Response.json(true);
+  }
+  mailed++;
+  assert.equal(req.url, "https://api.brevo.com/v3/smtp/email");
+  assert.deepEqual(body.to, [{email:sender}]);
+  assert.equal(body.subject, "[GrantBase] Watchdog delivery test");
+  assert.ok(body.htmlContent.includes("https://grantbase-staging.pages.dev/email/grantbase.png"));
+  assert.match(body.headers.idempotencyKey, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  return Response.json({code:"duplicate_parameter"}, {status:400});
+};
+assert.equal((await relay()).status,403);
+assert.equal(charges,0);
+relayState = "send";
+grantDirect = false;
+assert.equal((await relay()).status,503);
+assert.equal(mailed,0);
+grantDirect = true;
+assert.equal((await relay()).status,200);
+assert.equal(relayState,"accepted");
+assert.equal((await relay()).status,200);
+assert.equal(charges,2);
+assert.equal(mailed,1);
+console.log("PASS: signed relay rejects unauthorized mail, reserves quota, handles provider dedupe and replay");
+
+let proof = false, checked = 0, purpose = "";
+globalThis.fetch = async(input, init) => {
+  const req = new Request(input, init);
+  if (req.url.endsWith("/consume_dispatch_ticket")) {
+    purpose = (await req.json()).p_digest;
+    return Response.json(proof);
+  }
+  if (req.url.endsWith("/pending_versions")) {
+    checked++;
+    return Response.json([{ version_id:7, programme_slug:"test/123", snapshot_hash:"a".repeat(64) }]);
+  }
+  if (req.url.startsWith("https://grantbase-staging.pages.dev/p/test/123?")) return new Response("stale build");
+  throw Error("unexpected request");
+};
+const verify = () => serveHandler(new Request("https://test.local/?release=check", {
+  method:"POST", headers:{ Authorization:"Bearer " + "c".repeat(64) }
+}));
+assert.equal((await verify()).status,403);
+assert.match(purpose,/^release:[0-9a-f]{64}$/);
+assert.equal(checked,0);
+proof = true;
+const failed = await verify();
+assert.equal(failed.status,503);
+assert.deepEqual(await failed.json(), {checked:1,code:3});
+assert.equal(checked,1);
+console.log("PASS: release probes require a scoped ticket and fail on stale HTML");

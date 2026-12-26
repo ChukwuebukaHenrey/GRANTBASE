@@ -1,5 +1,6 @@
 ---
 // S11 Partner with us (minimal enquiry workflow; no billing). Copy: docs/05-screens.md §S11.
+import { PAID_PLACEMENTS_ENABLED } from '../lib/data';
 import Stamp from '../components/Stamp.astro';
 import Base from '../layouts/Base.astro';
 import Form from '../components/TurnstileForm.astro';
@@ -8,11 +9,11 @@ import Arrow from '../components/Arrow.astro';
 <Base title="Partner with Grantbase" current="advertise">
   <div class="service-head">
     <h1>Reach students who are actively looking <Stamp kind="sound" /></h1>
-    <p class="lead">Introduce your programme to Nigerian students. Paid placements help keep Grantbase free for students.</p>
+    <p class="lead">Introduce your programme to Nigerian students. {PAID_PLACEMENTS_ENABLED ? 'Paid placements help keep Grantbase free for students.' : 'We welcome enquiries. Paid placements are currently unavailable.'}</p>
     <a class="btn secondary has-icon enquiry-cta" href="#enquiry">Ask about sponsorship <Arrow /></a>
   </div>
   <section class="offers">
-    <h2>What you can buy</h2>
+    <h2>{PAID_PLACEMENTS_ENABLED ? 'What you can buy' : 'Sponsorship options under consideration'}</h2>
     <ul>
       {([
         ['featured_event','Featured event','Promote your event on the home page and in the weekly digest for a set period.','flag'],
@@ -33,7 +34,7 @@ import Arrow from '../components/Arrow.astro';
         <li>A listing we haven't verified, or one that charges students to apply without saying so.</li>
         <li>Student contact details. We never sell or share them.</li>
       </ul>
-      <p class="measure">We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them. <a href="/about/advertising-policy">Advertising policy</a>.</p>
+      <p class="measure">Application data stays with the organiser. <a href="/about/advertising-policy">Advertising policy</a>.</p>
     </section>
   <section class="form-paper" aria-labelledby="enquiry">
     <h2 id="enquiry" tabindex="-1">Ask about pricing</h2>

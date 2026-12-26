@@ -33,7 +33,7 @@ insert into public.edge_blocklist(cycle_id,reason) values (:'cycle','blocked for
 set local role service_role;
 select t.ok(public.staging_email_context(:'cycle') = public.email_context(:'cycle') - 'go_url'
   and public.email_context(:'cycle') ? 'go_url'
-  and public.staging_email_context(:'cycle')->>'page_url' like '%/p/test-mail-links',
+  and public.staging_email_context(:'cycle')->>'page_url' like '%/p/test-mail-links/' || :'cycle',
   'ME03 blocked staging redirects lose only the action and production is unchanged');
 select t.ok(public.staging_email_context(gen_random_uuid()) is null, 'ME04 unknown cycles remain unavailable');
 reset role;

@@ -53,6 +53,7 @@ const filters = [
     </template>
   </section>
   <script>
+  import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
     import { watchListings } from '../scripts/deadline-updates';
     import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
     import { supabase } from '../lib/supabase';
@@ -106,7 +107,7 @@ const filters = [
         const link = card.querySelector('a')!;
         card.dataset.type = d.type;
         card.querySelector('.kind')!.textContent = TYPE_LABEL[d.type] ?? d.type;
-        link.href = '/p/' + encodeURIComponent(d.programme_slug);
+        link.href = cyclePath(d);
         link.textContent = d.programme_name;
         rememberListing(link, () => `${lanes.classList.contains('as-list') ? 'list' : 'board'}:${active.dataset.filter}`);
         const date = card.querySelector<HTMLElement>('.date')!;

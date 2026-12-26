@@ -45,7 +45,7 @@ test('E-05 digest passes the marketing compliance check and uses the determinist
   assert.match(m.text, /Rolling \(no fixed deadline\)/);
 });
 test('E-06 digest sponsor block is always labelled Sponsored', async () => {
-  const m = await buildEmail(row('weekly_digest', 'P3', { week: 'w', new: ['a'], closing: [], sponsor: { name: 'Acme', url: 'https://acme.example', line: 'Bootcamp <now>' } }), deps);
+  const m = await buildEmail(row('weekly_digest', 'P3', { week: 'w', new: ['a'], closing: [], sponsor: { name: 'Acme', url: 'https://acme.example', line: 'Bootcamp <now>' } }), { ...deps, paidPlacementsEnabled: true });
   assert.match(m.html, /Sponsored/); assert.match(m.html, /Bootcamp &lt;now&gt;/); assert.match(m.text, /SPONSORED: Acme/);
 });
 test('E-07 an empty digest is skipped rather than sent', async () => {
@@ -260,4 +260,10 @@ test('E-24 long titles stay in the body, and campaign buttons require an explici
   assert.ok(m.subject.length <= 64);
   assert.ok(m.text.includes(programme_name));
   await assert.rejects(buildEmail(row('sponsor_report', 'P2', {}), deps), /Unavailable campaign report link/);
+});
+
+test('digest ignores valid sponsor payload unless placements are enabled', async () => {
+  const m = await buildEmail(row('weekly_digest','P3',{ week:'w', new:['a'], closing:[],
+    sponsor:{name:'Hidden company', url:'https://hidden.example', line:'Advert only'} }), deps);
+  assert.doesNotMatch(m.html + m.text, /Hidden company|hidden\.example|Advert only/);
 });

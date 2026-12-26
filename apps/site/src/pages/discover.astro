@@ -9,7 +9,7 @@ import Card from '../components/OpportunityCard.astro';
 import SearchField from '../components/SearchField.astro';
 import { browse, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
 import { isOpen, filterOptions, placementsFor, disciplineLabel, levelLabel, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
-import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
+import { DOCS, PLACEMENTS, PAID_PLACEMENTS_ENABLED, TYPE_LABEL } from '../lib/data';
 import { safeJson } from '../../../../packages/catalogue/src/web.ts';
 import { directoryRow, PAGE_SIZE } from '../lib/directory';
 interface Props { page?: number }
@@ -70,7 +70,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
           <label class="check"><input type="checkbox" name="funded" value="1" /> <span>Fully funded</span></label>
         </fieldset>
         <fieldset class="money-filters"><legend>Advertising</legend>
-          <label class="check"><input type="checkbox" name="placements" value="1" /> <span>Paid placements only</span></label>
+          <label hidden={!PAID_PLACEMENTS_ENABLED} class="check"><input type="checkbox" name="placements" value="1" /> <span>Paid placements only</span></label>
         </fieldset>
         <div class="filter-actions">
           <button type="button" class="btn secondary small" id="clear-all">Clear all</button>
@@ -302,7 +302,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         if (row.expires <= nowMs || (suggested && !matchesSuggestion(row.doc, choices))) return false;
         if (!matchesFilters(row, query, now)) return false;
         if (s.q) {
-          const rank = search.score(row.search, searchHits?.has(row.doc.programme_slug));
+          const rank = search.score(row.search, searchHits?.has(row.doc.programme_slug + '/' + row.doc.cycle_id));
           if (!rank) return false;
           ranks.set(row.doc.cycle_id, rank);
         }
@@ -536,6 +536,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
   .toolbar { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .filter-head h2 { font-weight: 600; }
   .filter-panel select, .sort select { font-size: .91rem; }
+  .filter-panel .check[hidden] { display: none; }
   .filter-panel .check { font-size: .94rem; }
   #active { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
   #active :global(button) { display: inline-flex; align-items: center; gap: 10px; background: #ecf5e3; border: 0; border-radius: 24px; padding: 0 16px; min-height: 44px; color: var(--forest); font: inherit; font-size: .9rem; cursor: pointer; overflow-wrap: anywhere; }

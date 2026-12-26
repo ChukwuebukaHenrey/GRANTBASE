@@ -27,7 +27,7 @@ export function stagingCycleLinks<T extends {page_url: string; go_url?: string}>
   }
   return {
     ...cycle,
-    page_url: internal(cycle.page_url, /^\/p\/[a-z0-9-]+\/?$/),
+    page_url: internal(cycle.page_url, /^\/(?:discover|p\/[a-z0-9-]+(?:\/[a-f0-9-]{36})?)\/?$/),
     ...(cycle.go_url ? {go_url: internal(cycle.go_url, /^\/go\/[0-9a-f-]{36}$/i)} : {}),
   };
 }
@@ -36,6 +36,6 @@ export function stagingCycleLinks<T extends {page_url: string; go_url?: string}>
 // and continue to reject mismatched destinations in the isolated rehearsals.
 export function stagingCheckLinks(ctx: { page_url: string; go_url?: string }, cycle: string): boolean {
   const prefix = STAGING_ORIGIN + '/p/';
-  return ctx.page_url.startsWith(prefix) && /^[a-z0-9-]+\/?$/.test(ctx.page_url.slice(prefix.length)) &&
+  return ctx.page_url.startsWith(prefix) && /^[a-z0-9-]+(?:\/[a-f0-9-]{36})?\/?$/.test(ctx.page_url.slice(prefix.length)) &&
     (ctx.go_url === undefined || ctx.go_url === STAGING_ORIGIN + '/go/' + cycle);
 }

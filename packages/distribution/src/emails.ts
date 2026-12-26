@@ -8,9 +8,9 @@ import { safeTarget, unsubscribeToken } from '../../platform/src/index.ts';
 import type { OutboxRow, Rendered } from './dispatch.ts';
 
 export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_on?: string | null; deadline_tz?: string;
-  open_when_checked?: boolean; last_checked_at?: string | null; rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string | null;
+  open_when_checked?: boolean; last_checked_at?: string | null; rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string | null; org_name?: string | null;
   fee_required?: boolean | null; fee_note?: string | null }
-export interface EmailDeps { origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
+export interface EmailDeps { paidPlacementsEnabled?: boolean; origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
 
 /** Reminder headline from the REAL time left at send time (Lagos calendar days), never from the planned offset:
  *  a reminder planned late, or delayed in the queue, still tells the truth (LOG-11). */
@@ -44,7 +44,7 @@ function item(c: CycleCtx) {
   const page = httpsHref(c.page_url);
   const official = httpsHref(c.go_url);
   if (!page && !official) return;
-  const label = [c.organisation_name, c.label].filter(Boolean).join(' · ');
+  const label = [c.org_name ?? c.organisation_name, c.label].filter(Boolean).join(' · ');
   const deadline = (c.deadline_at || c.deadline_on ? 'Deadline · ' : '') + deadlineText(c);
   const fee = feeText(c);
   return {
@@ -166,7 +166,7 @@ async function renderEmail(row: OutboxRow, d: EmailDeps, preview: boolean): Prom
       });
       const sp = row.payload.sponsor as { name?: unknown; url?: unknown; line?: unknown } | undefined;
       const sponsorUrl = httpsHref(sp?.url);
-      if (sponsorUrl && typeof sp?.name === 'string' && typeof sp.line === 'string') {
+      if (d.paidPlacementsEnabled && sponsorUrl && typeof sp?.name === 'string' && typeof sp.line === 'string') {
         // Digest slot placements are labelled and kept in a separate block (ADR-15).
         vars.sponsor_html = sponsorHtml(sp.name, sp.line, sponsorUrl);
         vars.sponsor_text = `\nSPONSORED: ${sp.name}: ${sp.line} ${sponsorUrl}\n`;

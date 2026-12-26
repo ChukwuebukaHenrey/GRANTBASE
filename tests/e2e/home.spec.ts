@@ -68,6 +68,7 @@ test.describe('S1 home', () => {
   test('a category with no open listing is still selectable and shows the honest empty state', async ({ page }) => {
     await expect(page.locator('.tiles [data-type=grant]')).toHaveCount(0);
     await page.locator('section[aria-labelledby=cat-h] a[href="/discover"]').click();
+    await page.waitForURL(url => url.pathname === '/discover', { waitUntil: 'load' });
     await page.locator('label[data-type=grant]').click();
     await page.waitForURL(/\/discover\?type=grant/);
     await expect(page.locator('input[name=type][value=grant]')).toBeChecked();
@@ -93,7 +94,7 @@ test.describe('S1 home', () => {
     await expect(sec).toContainText('Opportunity spotlight');
     await expect(sec.locator('article')).toHaveCount(1);
     await expect(sec.locator('article h3')).toHaveText(OPEN_BY_DEADLINE[0].programme_name);
-    await expect(sec.locator('article h3 a')).toHaveAttribute('href', `/p/${OPEN_BY_DEADLINE[0].programme_slug}`);
+    await expect(sec.locator('article h3 a')).toHaveAttribute('href', `/p/${OPEN_BY_DEADLINE[0].programme_slug}/${OPEN_BY_DEADLINE[0].cycle_id}`);
   });
 
   test('featured: H2, at most 3 real open cards, mixed types, spotlight not repeated, no closed rows', async ({ page }) => {
@@ -184,12 +185,12 @@ test.describe('S1 home states', () => {
 test.describe('shared card', () => {
   test.beforeEach(async ({ page }) => { await page.goto('/discover'); });
 
-  test('type pill, organisation, title link to /p/{slug}, summary', async ({ page }) => {
+  test('type pill, organisation, title link to the exact application cycle, summary', async ({ page }) => {
     const d = doc('fixture-open-scholarship');
     const c = card(page, d.programme_name);
     await expect(c.locator('.badges').first()).toContainText(TYPE_LABELS[d.type]);
     await expect(c).toContainText(d.org_name);
-    await expect(c.locator('h3 a')).toHaveAttribute('href', '/p/fixture-open-scholarship');
+    await expect(c.locator('h3 a')).toHaveAttribute('href', `/p/${d.programme_slug}/${d.cycle_id}`);
     await expect(c).toContainText(d.summary);
   });
 

@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as engine from '../src/engine.ts';
 import { fitView } from '../src/ui.ts';
+import { PRED_FIELDS } from '../src/vocab.ts';
 import type { Rule, Pred, Profile, Tri, Ctx, EvalOptions, TraceLeaf, EligibilityInput, VerdictResult } from '../src/engine.ts';
 
 // The surface of the engine module that these checks exercise; mutants loaded at runtime share it.
@@ -40,6 +41,7 @@ const DOMAIN = {
   date_of_birth: ['1990-06-01', '2000-01-01', '2005-03-03'],
   highest_credential: [{ type: 'secondary' }, { type: 'bachelor' }, { type: 'hnd' }, { type: 'pgd' }, { type: 'masters' }],
   grade: [{ class: 'first' }, { class: 'third' }, { scale: 4, value: 3 }],
+  licences: [['MDCN_FULL'], ['NMCN'], ['NMCN','MDCN_FULL']],
   licence_records: [[{ type: 'MDCN_FULL', expires: '2027-12-31' }], [{ type: 'MDCN_FULL', expires: '2025-01-01' }], []],
 };
 // Values for which a complete profile always decides every non-team rule (no contested equivalence, no unconvertible scale,
@@ -53,16 +55,13 @@ const DECIDABLE: Record<string, readonly unknown[]> = {
 const FIELDS = Object.keys(DOMAIN) as Field[];
 
 // Which profile field each predicate reads, so completions only enumerate fields the tree can see.
-const READS: Record<string, string | null> = {
+const READS: Record<Pred['field'], Field | null> = {
   citizenship: 'citizenship', residence_country: 'residence_country', level: 'level', state_of_origin: 'state_of_origin',
   field_of_study: 'field_of_study', experience_years: 'experience_years', enrolment_status: 'enrolment_status', age: 'date_of_birth',
-  education_level: 'highest_credential', grade_class: 'grade', licence_valid_on: 'licence_records', team: null,
+  education_level: 'highest_credential', grade_class: 'grade', licences: 'licences', licence_valid_on: 'licence_records', team: null,
 };
-const kinds = ['citizenship', 'residence_country', 'level', 'state_of_origin', 'field_of_study', 'experience_years', 'enrolment_status',
-  'age', 'education_level', 'grade_class', 'licence_valid_on', 'team'] as const;
-
 function randPred(r: () => number, allowTeam: boolean): Pred {
-  const k = pick(r, allowTeam ? kinds : kinds.filter((x) => x !== 'team'));
+  const k = pick(r, allowTeam ? PRED_FIELDS : PRED_FIELDS.filter((x) => x !== 'team'));
   switch (k) {
     case 'citizenship': return { field: k, value: r() < .5 ? ['NG'] : ['GB'], quantifier: r() < .7 ? 'any' : 'none' };
     case 'residence_country': return { field: k, value: ['NG'] };
@@ -74,6 +73,7 @@ function randPred(r: () => number, allowTeam: boolean): Pred {
     case 'age': return r() < .5 ? { field: k, op: 'lte', value: [30], as_of: '2027-01-01' } : { field: k, op: 'gte', value: [18], as_of: '2027-01-01' };
     case 'education_level': return { field: k, value: pick(r, ['bachelor', 'masters', 'pgd', 'secondary']), ...(r() < .3 ? { accepts_equivalents: ['hnd'] } : {}) };
     case 'grade_class': return { field: k, value: pick(r, ['first', 'upper_second', 'third']) };
+    case 'licences': return { field: k, value: ['MDCN_FULL'], quantifier: r() < .5 ? 'any' : 'none' };
     case 'licence_valid_on': return { field: k, value: 'MDCN_FULL', as_of: '2027-01-15' };
     case 'team': return { field: k, detail: 'team of 3' };
   }
@@ -100,7 +100,7 @@ function leavesOf(t: Rule, out: Array<Extract<Rule, { kind: 'pred' }>> = []): Ar
   if (t.kind === 'pred') out.push(t); else t.children.forEach((c) => leavesOf(c, out));
   return out;
 }
-const refFields = (t: Rule): string[] => [...new Set(leavesOf(t).map((l) => READS[l.pred.field]).filter((f): f is string => !!f))];
+const refFields = (t: Rule): string[] => [...new Set(leavesOf(t).map((l) => READS[l.pred.field]).filter((f): f is Field => !!f))];
 function* completions(partial: Profile, fields: string[]): Generator<Profile> {
   const missing = fields.filter((f) => !(f in partial));
   const rec = function* (i: number, acc: Profile): Generator<Profile> {
@@ -116,8 +116,10 @@ const mapLeaves = (t: Rule, f: (l: Extract<Rule, { kind: 'pred' }>) => Rule): Ru
 // if a partial profile yields a definite T or F, EVERY completion of the missing fields yields the same value.
 function checkSoundness(mod: EngineModule, runs = 3000, seed = 1) {
   const r = prng(seed); let violations = 0, definite = 0, unknown = 0;
+  const covered = new Set<Pred['field']>();
   for (let i = 0; i < runs; i++) {
     const tree = randTree(r, { preferred: true }); const partial = randPartialProfile(r);
+    for (const leaf of leavesOf(tree)) if (leaf.strength === 'required') covered.add(leaf.pred.field);
     const res = mod.evaluate(tree, partial, ctx).status;
     if (res === 'U') { unknown++; continue; }
     definite++;
@@ -125,7 +127,7 @@ function checkSoundness(mod: EngineModule, runs = 3000, seed = 1) {
       if (mod.evaluate(tree, full, ctx).status !== res) { violations++; break; }
     }
   }
-  return { violations, definite, unknown };
+  return { violations, definite, unknown, covered };
 }
 // Completeness check on full profiles: a complete, decidable profile over these fields must never produce U (no team leaves).
 function checkTotality(mod: EngineModule, runs = 2000, seed = 2) {
@@ -174,7 +176,8 @@ function checkSponsorshipInvariance(mod: EngineModule, runs = 800, seed = 4) {
 }
 
 test('P-01 soundness: definite results never change when missing fields are filled in (3,000 random trees, all predicate kinds)', () => {
-  const { violations, definite, unknown } = checkSoundness(engine);
+  const { violations, definite, unknown, covered } = checkSoundness(engine);
+  assert.deepEqual(covered, new Set(PRED_FIELDS));
   assert.equal(violations, 0);
   assert.ok(definite > 300 && unknown > 300, `need both outcomes exercised (definite=${definite}, unknown=${unknown})`);
 });

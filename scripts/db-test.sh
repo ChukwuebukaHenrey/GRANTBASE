@@ -72,3 +72,7 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/118_staging_api_sources.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/119_staging_email_context.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/120_staging_go.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/121_daily_preview.sql
+
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/122_delivery_budget.sql
+DB="$DB" bash db/test/123_delivery_race.sh
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/124_cycle_routes.sql

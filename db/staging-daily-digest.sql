@@ -152,6 +152,7 @@ returns setof public.outbox language plpgsql security definer set search_path = 
 declare
   reminders_on boolean;
   available bigint;
+  capacity record;
   due bigint := 0;
   confirmations int := 0;
   item public.outbox;
@@ -160,17 +161,12 @@ declare
 begin
   if coalesce(p_remaining, 0) <= 0 or coalesce(p_limit, 0) <= 0
      or coalesce(p_reserve, -1) < 0 then return; end if;
+  select * into capacity from app.mail_capacity();
+  available := least(275,p_remaining) - capacity.used;
+  if available <= 0 then return; end if;
   select reminders_enabled into reminders_on from app.staging_mail_controls
     where singleton and digest_enabled for update;
   if not found then return; end if;
-
-  -- Serialize reservations with the reminder path. A concurrent dispatch
-  -- and a handoff with uncertain delivery may already be using daily quota.
-  select p_remaining - count(*) into available from public.outbox o
-   where o.channel = 'email' and (o.status = 'sending' or (
-     o.status = 'dead' and o.last_error like 'delivery unknown%'
-     and o.handed_at >= date_trunc('day', now(), 'Africa/Lagos')));
-  if available <= 0 then return; end if;
 
   -- Even confirmations yield to due, eligible reminders, matching the
   -- safety priority in 0012. Ignore paused and unconfirmed accounts.
@@ -218,7 +214,7 @@ begin
   -- Reserve is a floor for the urgent tier, not a second deduction on
   -- top of the reminder capacity reserved above. Never send a back issue
   -- to a subscriber who confirmed after the digest was queued.
-  available := available - confirmations - greatest(due, p_reserve);
+  available := least(200-capacity.digests, available - confirmations - greatest(due, p_reserve));
   if available <= 0 or confirmations >= p_limit then return; end if;
   return query
     with picked as (

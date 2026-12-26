@@ -8,7 +8,6 @@ function deps(rows: { build?: OutboxRow[]; email?: OutboxRow[] }, over: Partial<
   const completed: Array<[number, boolean, string | undefined]> = []; const sentTo: string[] = []; const logs: string[] = [];
   const d: DispatchDeps = {
     dailyCap: 300, reserve: 45, batch: 100,
-    sentToday: async () => 0,
     claim: async (ch) => (ch === 'build' ? rows.build ?? [] : rows.email ?? []),
     complete: async (id, ok, err) => { completed.push([id, ok, err]); return ok ? 'sent' : 'retry'; },
     skip: async (id, reason) => { completed.push([id, false, 'SKIPPED ' + reason]); },
@@ -42,7 +41,7 @@ test('D-03 a non-compliant marketing email is never sent', async () => {
 test('D-04 quota exhausted: nothing claimed for email, builds still run', async () => {
   let claimedEmail = false;
   const { d, logs } = deps({ build: [{ id: 9, channel: 'build', priority: 'P1', recipient: null, template: 'site_build', payload: { reason: 'x' } }] },
-    { sentToday: async () => 300, claim: async (ch) => { if (ch === 'email') claimedEmail = true; return ch === 'build' ? [{ id: 9, channel: 'build', priority: 'P1', recipient: null, template: 'site_build', payload: {} }] : []; } });
+    { dailyCap: 0, claim: async (ch) => { if (ch === 'email') claimedEmail = true; return ch === 'build' ? [{ id: 9, channel: 'build', priority: 'P1', recipient: null, template: 'site_build', payload: {} }] : []; } });
   const r = await dispatchOnce(d);
   assert.equal(r.builds, 1); assert.equal(claimedEmail, false); assert.ok(logs.includes('quota_exhausted'));
 });
@@ -109,4 +108,11 @@ test('D-12 an unavailable deploy hook does not delay transactional email', async
   }, { triggerBuild: async () => { throw new Error('hook unavailable'); } });
   assert.deepEqual(await dispatchOnce(d), { sent: 1, failed: 1, builds: 0 });
   assert.deepEqual(completed, [[8, false, 'build request failed'], [1, true, undefined]]);
+});
+
+test('a build hook without a durable completion receipt is a failed job', async () => {
+  const {d,logs} = deps({build:[{id:99, channel:'build', priority:'P1', recipient:null, template:'site_build',payload:{}}]},
+    { complete: async () => { throw new Error('receipt unavailable'); } });
+  assert.deepEqual(await dispatchOnce(d), {sent:0,failed:1,builds:0});
+  assert.ok(logs.includes('completion_failed'));
 });

@@ -202,29 +202,17 @@ test('signs relay requests and summarizes undelivered degradation after recovery
   assert.ok(!('incident' in await (await f.health()).json()));
 });
 
-test('queues a fixed-recipient branded email through Brevo and suppresses provider duplicates', async (t) => {
+test('legacy direct credentials cannot bypass the dispatcher mail budget', async (t) => {
   const f = fixture(t, {
     ALERT_BREVO_API_KEY: 'synthetic-provider-key',
     ALERT_FROM_EMAIL: 'sender@example.org',
     ALERT_TO_EMAIL: 'operator@gmail.com',
   });
   f.handlers[dispatcher] = () => Response.json({ ok: false }, { status: 503 });
-  f.handlers[brevoUrl] = () => new Response(null, { status: 429 });
   await f.run();
-  f.handlers[brevoUrl] = () => Response.json({ code: 'duplicate_parameter' }, { status: 400 });
   await f.run(15);
-  await f.run(30);
-  const alerts = f.requests.filter(({ url }) => url === brevoUrl);
-  assert.equal(alerts.length, 2);
-  assert.equal(alerts[0].init.body, alerts[1].init.body);
-  const { init } = alerts[0];
-  assert.equal(init.headers['api-key'], 'synthetic-provider-key');
-  const message = JSON.parse(init.body);
-  assert.deepEqual(message.to, [{ email: 'operator@gmail.com' }]);
-  assert.deepEqual(message.sender, { email: 'sender@example.org', name: 'GrantBase Watchdog' });
-  assert.match(message.htmlContent, /https:\/\/grantbase-staging\.pages\.dev\/email\/grantbase\.png/);
-  assert.match(message.textContent, /Scheduled jobs · Dispatcher heartbeat is unhealthy/);
-  assert.equal(f.logs.filter(({ event }) => event === 'watchdog_alert_accepted').length, 1);
+  assert.equal(f.requests.some(({ url }) => url === brevoUrl), false);
+  assert.equal(f.logs.some(({ event }) => event === 'watchdog_alert_accepted'), false);
 });
 
 test('a successful receipt prevents a second delivery after snapshot persistence fails', async (t) => {

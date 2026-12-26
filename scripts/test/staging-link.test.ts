@@ -19,6 +19,9 @@ test('Apply offers a safe retry and listing return when the status check fails',
   assert.match(body,/href="\/p\/test-fund"/);
   assert.ok(body.includes('href="/go/'+cycle+'?s=web"'));
   assert.doesNotMatch(body,/ignored/);
+  const path = '/p/test-fund/' + cycle;
+  assert.ok((await (await check(origin + path)).text()).includes('href="' + path + '"'));
+  assert.match(await (await check(origin + path.slice(0, -1) + 'f')).text(), /href="\/discover"/);
   assert.match(await (await check('https://example.test/p/test')).text(),/href="\/discover"/);
   assert.equal(await (await check('', 'HEAD')).text(),'');
 });

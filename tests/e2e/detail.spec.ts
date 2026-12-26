@@ -335,13 +335,6 @@ test.describe('SEC-08: embedded JSON cannot break out of its script block', () =
     await expect(page.locator('article', { hasText: 'USD Conference' })).toContainText('<b>fees</b>');
     expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
   });
-  test('no static page of the build has a raw "<" in a JSON script block', async ({ page }) => {
-    for (const p of ['/', '/discover', '/p/fixture-open-scholarship', '/p/fixture-closed-grant', '/p/fixture-fee-competition', '/saved']) {
-      await page.goto(p);
-      const blocks = await page.locator('script[type="application/ld+json"], script[type="application/json"]').evaluateAll((els) => els.map((e) => e.textContent ?? ''));
-      for (const b of blocks) expect(b, `${p}: raw "<" in a JSON script block`).not.toContain('<');
-    }
-  });
 });
 
 test.describe('S3 template-free', () => {

@@ -88,7 +88,10 @@ select t.refused($q$insert into public.organisation(name, official_domain) value
 select t.refused($q$insert into public.organisation(name, official_domain) values ('Forms Org', 'forms.gle')$q$, 'GB060', 'P06c ... nor a form host');
 select t.refused($q$insert into public.organisation(name, official_domain) values ('Pages Org', 'pages.dev')$q$, 'GB060', 'P06d ... nor a static-hosting root');
 select t.refused($q$update public.organisation set official_domain = 'github.io' where id = '00000000-0000-0009-0000-00000000000a'$q$, 'GB060', 'P06e the same on UPDATE');
-select t.works($q$update public.organisation set official_domain = 'prelaunch.org' where id = '00000000-0000-0009-0000-00000000000a'$q$, 'P06f an ordinary organisation domain is fine');
+update public.organisation set official_domain = 'updated-prelaunch.org' where id = '00000000-0000-0009-0000-00000000000b';
+select t.ok((select official_domain = 'updated-prelaunch.org' from public.organisation where id = '00000000-0000-0009-0000-00000000000b'),
+            'P06f an ordinary organisation domain persists on UPDATE');
+update public.organisation set official_domain = 'google.com' where id = '00000000-0000-0009-0000-00000000000b';
 select t.as_owner();
 select t.refused($q$insert into public.organisation(name, official_domain) values ('Owner Ng', 'com.ng')$q$, 'GB060', 'P06g even the migration owner cannot write a public suffix');
 -- an editor cannot publish an unlisted subdomain link; once an admin lists it, the editor can

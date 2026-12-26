@@ -1,4 +1,4 @@
-import { test, expect, isolate, seedSession, doc } from './lib/base';
+import { test, expect, isolate, seedSession, doc } from './lib/base.ts';
 
 test('journey: saved preferences lead to the same suggestions in Discover', async ({ page }) => {
   await page.goto('/preferences');
@@ -60,7 +60,8 @@ test('returning to Saved preserves the chosen filter and listing focus', async (
   await page.route(/fixture-test\.supabase\.co\/rest\/v1\/save\?/, r => r.fulfill({json:saved.map(d=>({cycle_id:d.cycle_id,application_stage:'considering'}))}));
   await page.goto('/saved');
   const archived=page.locator('#saved-tools [data-filter=archived]');
-  const link=page.locator('#list a[href="/p/fixture-closed-grant"]');
+  const archivedPath = '/p/fixture-closed-grant/' + saved[1].cycle_id;
+  const link=page.locator(`#list a[href="${archivedPath}"]`);
   await archived.click();
   await link.click();
   await page.locator('.crumbs a').first().click();
@@ -68,7 +69,7 @@ test('returning to Saved preserves the chosen filter and listing focus', async (
   await expect(link).toBeFocused();
   await expect(page.locator('#list li')).toHaveCount(1);
   await link.click();
-  await page.waitForURL('**/p/fixture-closed-grant');
+  await page.waitForURL('**' + archivedPath);
   await page.goBack();
   await expect(archived).toHaveAttribute('aria-pressed','true');
   await expect(link).toBeFocused();

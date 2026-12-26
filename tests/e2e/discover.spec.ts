@@ -1,5 +1,5 @@
 // S2 Discover (docs/05-screens.md, ADR-40). Filter oracle below is written from the spec, independent of packages/catalogue.
-import { test, expect, SPONSORED_URL, OPEN, OPEN_BY_DEADLINE, watDays, known, doc } from './lib/base.ts';
+import { test, expect, SPONSORED_URL, OPEN, OPEN_BY_DEADLINE, BUILT_AT, watDays, known, doc } from './lib/base.ts';
 
 type Q = { type?: string; discipline?: string; level?: string; closing?: 'week' | 'month'; nofee?: boolean };
 const GENERIC = 'general';
@@ -197,7 +197,7 @@ test.describe('S2 discover', () => {
   });
 
   test('a card past its deadline since the build is hidden by the page script (GB-F-024)', async ({ page }) => {
-    await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000));
+    await page.clock.setFixedTime(new Date(BUILT_AT.getTime() + 2 * 86_400_000));
     await page.goto('/discover');
     await page.waitForLoadState('load');
     const expected = OPEN.filter((d) => !d.deadline_at || watDays(d.deadline_at) >= 2).length;
@@ -382,6 +382,8 @@ test('paid placements stay separate and respect application fee filters', async 
   await expect(page.locator('#count')).toHaveText('1 open');
   await expect(page.locator('#results article')).toHaveCount(0);
   await page.goto('/discover?placements=1');
+  await expect(page.locator('.sponsored-slot')).toHaveCount(0);
+  await expect(page.locator('input[name=placements]')).toBeHidden();
   await expect(page.locator('#empty-title')).toHaveText('No active paid placements match these filters.');
   await expect(page.locator('#count')).toHaveText('0 open');
   await page.goto('/discover?paid=1');

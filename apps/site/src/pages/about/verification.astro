@@ -1,4 +1,5 @@
 ---
+import { cyclePath } from '../../../../../packages/catalogue/src/routes.ts';
 // S12 How we check listings.
 import Base from '../../layouts/Base.astro';
 import Stamp from '../../components/Stamp.astro';
@@ -39,7 +40,7 @@ const steps = [
           {i === 0 && example?.quote && <details>
             <summary>See an official source quote</summary>
             <blockquote><q>{example.quote.quote}</q></blockquote>
-            <a href={`/p/${example.doc.programme_slug}`}>{example.doc.programme_name}</a>
+            <a href={cyclePath(example.doc)}>{example.doc.programme_name}</a>
           </details>}
         </div>
         <Stamp kind={icons[i]} />

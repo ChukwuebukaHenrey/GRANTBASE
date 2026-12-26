@@ -28,27 +28,20 @@ $$;
 
 -- Do not call the general claim RPC. Its preflight updates unrelated mail
 -- and it may pick another template before a reminder. The caller supplies
--- remaining daily capacity after sent mail, then must use outbox_handoff
+-- a daily ceiling including previously sent mail, then must use outbox_handoff
 -- for the final consent, save, deadline and suppression checks before sending.
 create or replace function app.claim_staging_reminders(p_remaining int, p_limit int)
 returns setof public.outbox language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
-  reserved bigint;
+  capacity record;
 begin
   if coalesce(p_remaining, 0) <= 0 or coalesce(p_limit, 0) <= 0 then return; end if;
 
-  -- Serialize the short reservation step with other claims and the owner
-  -- switch. A missing switch also disables new claims.
+  select * into capacity from app.mail_capacity();
+  p_remaining := least(275,p_remaining) - capacity.used;
+  if p_remaining<=0 then return; end if;
   perform 1 from app.staging_mail_controls where singleton and reminders_enabled for update;
   if not found then return; end if;
-
-  -- Concurrent dispatchers may have observed the same remaining capacity.
-  -- Count in-flight mail and uncertain handoffs conservatively.
-  select count(*) into reserved from public.outbox o
-   where o.channel = 'email' and (o.status = 'sending' or (
-     o.status = 'dead' and o.last_error like 'delivery unknown%'
-     and o.handed_at >= date_trunc('day', now(), 'Africa/Lagos')));
-  if reserved >= p_remaining then return; end if;
 
   return query
     with picked as (
@@ -61,7 +54,7 @@ begin
         and o.next_attempt_at <= now()
         and not exists (select 1 from public.suppression s where s.email = lower(o.recipient))
       order by o.created_at, o.id
-      limit least(p_limit, p_remaining - reserved)
+      limit least(p_limit, p_remaining)
       for update of o skip locked
     )
     update public.outbox o set status = 'sending', attempts = o.attempts + 1,

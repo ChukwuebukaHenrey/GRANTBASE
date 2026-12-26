@@ -1,5 +1,5 @@
 // S9 /subscribe, S10 /submit, S11 /advertise and the shared form states table (docs/05-screens.md).
-import { test, expect, known, FORBIDDEN_TEXT, STAGING_URL } from './lib/base.ts';
+import { test, expect, known, FORBIDDEN_TEXT, STAGING_URL, SPONSORED_URL } from './lib/base.ts';
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 interface FormDef { path: string; id: string; endpoint: string; h1: string; button: string; fill: (p: any) => Promise<Record<string, unknown>>; success: string; ref?: string }
@@ -134,14 +134,23 @@ test.describe('/submit copy (S10)', () => {
 test.describe('/advertise copy (S11)', () => {
   test('sections: what you can and cannot buy, measurement statement, enquiry', async ({ page }) => {
     await page.goto('/advertise');
-    const buy = page.locator('h2', { hasText: 'What you can buy' }).locator('xpath=following-sibling::ul[1]');
+    await expect(page.locator('main')).toContainText('Paid placements are currently unavailable.');
+    await expect(page.getByRole('heading', { name: 'What you can buy' })).toHaveCount(0);
+    const buy = page.locator('h2', { hasText: 'Sponsorship options under consideration' }).locator('xpath=following-sibling::ul[1]');
     for (const x of ['Featured event', 'Sponsored listing', 'Digest slot']) await expect(buy).toContainText(x);
     const no = page.locator('h2', { hasText: "What you can't buy" }).locator('xpath=following-sibling::ul[1]');
     await expect(no).toContainText('organic rankings');
     await expect(no).toContainText("haven't verified");
     await expect(no).toContainText('Student contact details');
-    await expect(page.locator('main')).toContainText("We report views, filtered clicks and unique clickers. We don't report applications, because we can't see them.");
+    await expect(page.locator('main')).toContainText('Application data stays with the organiser.');
+    await expect(page.locator('main')).not.toContainText('We report views');
     await expect(page.locator('main').getByRole('link', { name: 'Advertising policy' })).toHaveAttribute('href', '/about/advertising-policy');
+  });
+
+  test('only the separately enabled fixture offers placements', async ({page}) => {
+    await page.goto(SPONSORED_URL + '/advertise');
+    await expect(page.getByRole('heading', {name:'What you can buy'})).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Paid placements are currently unavailable.');
   });
 
   test('staging sponsors can choose a placement and send an enquiry from its card', async ({ page }) => {

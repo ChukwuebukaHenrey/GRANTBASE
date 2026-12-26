@@ -8,6 +8,7 @@ export interface PreviewEdition {
 
 export async function dailyPreview(req: Request, deps: {
   sender?: string; key?: string; liveEnabled: boolean;
+  reserveDirect(): Promise<boolean>;
   take(hash: string, actor: string, sender: string): Promise<PreviewEdition | { empty: true } | null>;
 }) {
   const params = new URL(req.url).searchParams;
@@ -36,6 +37,7 @@ export async function dailyPreview(req: Request, deps: {
         return staged;
       },
     });
+    if (!await deps.reserveDirect()) return Response.json({ check: 'budget unavailable' }, { status: 503 });
     const result = await brevoSender(key, { email: sender, name: 'Grantbase' })(sender, message);
     return Response.json({ check: 'daily-preview', accepted: result.ok, error: result.error },
       { status: result.ok ? 200 : 502 });

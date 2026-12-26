@@ -4,7 +4,7 @@ set -euo pipefail
 DB=${DB:-grantbase_test}
 P="psql -X -v ON_ERROR_STOP=1 -q -t -A -d $DB"
 scratch=$(mktemp -d)
-trap 'rm -f "$scratch"/{claims,quota,locked,a1,a2,b}; rmdir "$scratch"' EXIT
+trap 'rm -f "$scratch"/{claims,quota,locked,a1,a2,b,rotating}; rmdir "$scratch"' EXIT
 $P -c "truncate public.outbox; truncate public.quota_counter;
        insert into public.subscriber(email, status, unsubscribe_token_hash)
          select 'c' || g || '@example.test', 'active', 'ch' || g from generate_series(1, 300) g on conflict do nothing;
@@ -13,7 +13,7 @@ $P -c "truncate public.outbox; truncate public.quota_counter;
 # 12 dispatchers each claim up to 40 rows at the same time (480 requested > 300 available)
 seq 12 | xargs -P 12 -I{} $P -c "set role service_role; select id from public.outbox_claim('email', 1000, 0, 40);" > "$scratch/claims"
 total=$(grep -c . "$scratch/claims"); uniq=$(sort -u "$scratch/claims" | grep -c .)
-[ "$total" = "300" ] && [ "$uniq" = "300" ] && echo "ok - C1 12 parallel dispatchers claimed 300 rows, no row twice" || { echo "FAIL C1 total=$total unique=$uniq"; exit 1; }
+[ "$total" = "200" ] && [ "$uniq" = "200" ] && echo "ok - C1 12 parallel dispatchers claimed 200 digest rows at the cap, no row twice" || { echo "FAIL C1 total=$total unique=$uniq"; exit 1; }
 # 200 parallel quota consumers against a cap of 50
 seq 200 | xargs -P 50 -I{} $P -c "set role service_role; select public.consume_quota('api:conc', 50);" > "$scratch/quota"
 yes=$(grep -c '^t$' "$scratch/quota"); used=$($P -c "select used from public.quota_counter where key = 'api:conc'")
@@ -58,4 +58,36 @@ echo "ok - C3 concurrent repeat report deduplicated and two distinct reports qua
 $P -c "select app.set_status('$cycle','published');
        delete from public.edge_blocklist where cycle_id = '$cycle';
        delete from public.report where cycle_id = '$cycle' and reporter_hash in ('net-a','net-b');" > /dev/null
+# The first rotation stays uncommitted until the second request is blocked on it.
+# A regression to UPDATE-then-INSERT without member locking leaves both active.
+member=$($P -c "insert into auth.users (email, raw_user_meta_data)
+  values ('calendar-concurrency@example.invalid', '{\"is_adult\":\"true\"}') returning id")
+group=rotate_test_$$
+$P >/dev/null <<SQL &
+begin;
+set local statement_timeout = '10s';
+select t.as_user('authenticated', '$member');
+select public.create_calendar_token('calendar-first');
+reset role;
+\! touch "$scratch/rotating"
+do \$\$ begin
+  loop
+    perform pg_stat_clear_snapshot();
+    exit when exists (select 1 from pg_stat_activity where datname = current_database()
+      and application_name = '$group' and pg_backend_pid() = any(pg_blocking_pids(pid)));
+    perform pg_sleep(0.02);
+  end loop;
+end \$\$;
+commit;
+SQL
+first=$!
+until [[ -e "$scratch/rotating" ]]; do kill -0 "$first"; sleep 0.02; done
+PGAPPNAME=$group $P -c "set statement_timeout = '12s';
+  select t.as_user('authenticated', '$member'); select public.create_calendar_token('calendar-second');" >/dev/null
+wait "$first"
+$P -c "select t.ok((select count(*) = 2 and count(*) filter (where revoked_at is null) = 1
+         and bool_and((revoked_at is null) = (token_hash = app.sha256_hex('calendar-second')))
+         from public.calendar_token where member_id = '$member'),
+       'C4 overlapping calendar rotations leave only the second link active');
+     delete from auth.users where id='$member';" >/dev/null
 echo "ALL CONCURRENCY TESTS PASSED"

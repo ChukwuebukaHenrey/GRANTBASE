@@ -85,9 +85,9 @@ insert into public.save(member_id, cycle_id, remind_days) values (t.u8('b1'), t.
 select public.plan_reminders(now());
 select t.ok(not exists (select 1 from t.rem8('b1', 3)), 'L01c reminders follow the approved deadline (20 days away), not a draft that moves it to 12 hours');
 select t.as_user('authenticated', t.u8('b1')); select public.create_calendar_token('lc-calendar-token-b1'); select t.as_owner();
-select t.ok((select deadline_at from public.calendar_feed('lc-calendar-token-b1') where url like '%/lifecycle-prog-3')
+select t.ok((select deadline_at from public.calendar_feed('lc-calendar-token-b1') where url like '%/lifecycle-prog-3/' || t.c8(3))
               = (select deadline_at from public.v_public_cycle where cycle_id = t.c8(3))
-            and (select title from public.calendar_feed('lc-calendar-token-b1') where url like '%/lifecycle-prog-3') = 'Lifecycle Programme 3',
+            and (select title from public.calendar_feed('lc-calendar-token-b1') where url like '%/lifecycle-prog-3/' || t.c8(3)) = 'Lifecycle Programme 3',
             'L01d / SEC-10a the calendar feed shows the approved name and deadline, not unpublished edits');
 
 -- rolling cycles with a final date close; past deadlines cannot be published as open

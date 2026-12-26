@@ -12,3 +12,6 @@ apps/site/public/catalogue-meta.json
 tests/e2e/artifacts/
 tests/e2e/.site-dist/
 apps/site/src/data/catalogue.json.e2e-backup
+
+tests/e2e/.site-dist-empty/
+tests/e2e/.site-dist-sponsored/

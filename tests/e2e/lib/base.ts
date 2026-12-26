@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { loadFixture } from './fixture.mjs';
+import { isOpen } from '../../../packages/catalogue/src/display.ts';
 
 export const DIST = path.resolve(fileURLToPath(import.meta.url), '../../.site-dist');
 export const ART = path.resolve(fileURLToPath(import.meta.url), '../../artifacts');
@@ -14,7 +15,7 @@ export { MARKER } from './fixture.mjs';
 /** Fixture rows as resolved at build time (same function and instant the build used). */
 export const ROWS = loadFixture(BUILT_AT) as Array<{ doc: any; snapshot_hash: string }>;
 export const doc = (slug: string) => ROWS.find((r) => r.doc.programme_slug === slug)!.doc;
-export const OPEN = ROWS.filter((r) => r.doc.status === 'published').map((r) => r.doc);
+export const OPEN = ROWS.filter((r) => isOpen(r.doc, BUILT_AT.toISOString())).map((r) => r.doc);
 
 /** Whole WAT calendar days from the build instant to an ISO deadline (spec: countdown copy). */
 export function watDays(iso: string): number {
@@ -95,7 +96,7 @@ export async function seedSession(page: Page) {
 }
 
 export const test = base.extend<{ csp: string[] }>({
-  page: async ({ page }, use) => { await isolate(page); await use(page); },
+  page: async ({ page }, use) => { await page.clock.setFixedTime(BUILT_AT); await isolate(page); await use(page); },
   csp: async ({ page }, use) => {
     const errs: string[] = [];
     page.on('console', (m) => { if (/Content Security Policy|Refused to (load|execute|apply)/i.test(m.text())) errs.push(m.text()); });
@@ -110,6 +111,11 @@ export const PAGES: Array<{ path: string; name: string }> = [
   { path: '/subscribe', name: 'subscribe' }, { path: '/submit', name: 'submit' }, { path: '/advertise', name: 'advertise' },
   { path: '/saved', name: 'saved' }, { path: '/account', name: 'account' }, { path: '/privacy', name: 'privacy' }, { path: '/terms', name: 'terms' },
   { path: '/about/verification', name: 'verification' }, { path: '/about/advertising-policy', name: 'advertising-policy' }, { path: '/no-such-page', name: '404' },
+];
+
+export const AUDIT_PAGES = [
+  ...PAGES,
+  ...['tracker', 'calendar', 'preferences', 'notifications', 'admin'].map(name => ({ name, path: '/' + name })),
 ];
 
 /** Base URLs of the extra builds (see playwright.config.ts / build-site.mjs). */
