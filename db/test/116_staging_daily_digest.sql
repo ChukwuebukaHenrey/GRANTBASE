@@ -6,10 +6,12 @@ select t.as_owner();
 \ir ../staging-reminder-delivery.sql
 \ir ../staging-digest-delivery.sql
 \ir ../staging-daily-digest.sql
+\ir ../staging-digest-delivery.sql
 select t.ok(not app.staging_digest_enabled() and app.build_staging_daily_digest()=0,
   'DD01 installing the planner does not enable delivery');
 update app.staging_mail_controls set digest_enabled=true where singleton;
 \ir ../staging-daily-digest.sql
+\ir ../staging-digest-delivery.sql
 select t.ok(app.staging_digest_enabled() and not app.staging_reminders_enabled()
   and (select count(*)=1 from cron.jobs where name='staging-daily-digest' and schedule='0 6 * * *')
   and (select count(*)=1 from cron.jobs where name='weekly-digest' and schedule='0 6 * * 4')
@@ -25,7 +27,7 @@ select t.ok(not exists(select from unnest(array['anon','authenticated','service_
   'DD03 private planning and unchanged service-only delivery boundary');
 
 -- Isolate the synthetic subscriber, capacity and catalogue fixtures.
-update public.outbox set status='skipped' where channel='email' and status in ('pending','sending','dead');
+update public.outbox set status='skipped' where channel='email' and status in ('pending','sending','dead','sent');
 update public.subscriber set status='suppressed';
 select app.set_status(id,'quarantined') from public.cycle where status='published';
 set local timezone='America/New_York';

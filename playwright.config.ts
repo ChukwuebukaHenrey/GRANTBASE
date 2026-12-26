@@ -13,7 +13,7 @@ export default defineConfig({
   timeout: 30_000, // per test: nothing may hang the run
   globalTimeout: 25 * 60_000,
   expect: { timeout: 7_000 },
-  reporter: [['list'], ['json', { outputFile: 'tests/e2e/artifacts/report.json' }]],
+  reporter: [['list'], ['./tests/e2e/lib/metrics-reporter.ts'], ['json', { outputFile: 'tests/e2e/artifacts/report.json' }]],
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'off', navigationTimeout: 15_000, actionTimeout: 10_000, screenshot: 'off', video: 'off', deviceScaleFactor: 1, locale: 'en-NG', timezoneId: 'Africa/Lagos' },
   projects: [
     { name: 'mobile-360', use: { browserName: 'chromium', viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true } },

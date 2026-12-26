@@ -156,6 +156,11 @@ test('Discover keeps results clear and brings search back on demand', async ({pa
   await expect(search).not.toBeInViewport();
   await expect(jump).not.toBeInViewport();
   await page.evaluate(() => window.scrollBy(0, -75));
+  await expect(page.locator('html')).toHaveAttribute('data-scroll', 'up');
+  // Let the returning header finish its transform before clicking the shortcut.
+  await page.locator('.topbar').evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
   await expect(jump).toBeInViewport({ratio:1});
   await expect(search).not.toBeInViewport();
   await jump.click();

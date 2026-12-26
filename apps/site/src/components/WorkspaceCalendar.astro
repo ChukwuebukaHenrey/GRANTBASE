@@ -70,6 +70,7 @@ import Stamp from './Stamp.astro';
 </section>
 
 <script>
+  import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
   import { watchListings } from '../scripts/deadline-updates';
   import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
   import type { PublicDoc } from '../lib/data';
@@ -111,7 +112,7 @@ import Stamp from './Stamp.astro';
   function download(doc: PublicDoc) {
     const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const clean = (s: string) => s.replace(/\\/g, '\\\\').replace(/[;,]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
-    const url = new URL('/p/' + encodeURIComponent(doc.programme_slug), location.origin);
+    const url = new URL(cyclePath(doc), location.origin);
     // A date without a time is an all-day event. Never export the internal end-of-day sort key.
     const start = doc.deadline_at ? 'DTSTART:' + stamp(new Date(doc.deadline_at))
       : 'DTSTART;VALUE=DATE:' + doc.deadline_on!.replaceAll('-', '');
@@ -142,7 +143,7 @@ import Stamp from './Stamp.astro';
     const link = item.querySelector('a')!;
     link.textContent = doc.programme_name;
     rememberListing(link, () => (all ? 'all:' : 'mine:') + chosen);
-    link.href = '/p/' + encodeURIComponent(doc.programme_slug);
+    link.href = cyclePath(doc);
     item.querySelector('p')!.textContent = doc.deadline_at ? 'Closes at ' + timeLabel.format(new Date(doc.deadline_at)) + ' WAT'
       : doc.deadline_on ? 'Time not stated' : doc.rolling ? 'Rolling applications' : 'Open when checked';
     const button = item.querySelector('button')!;

@@ -6,8 +6,9 @@ import type { PublicDoc } from '../src/index.ts';
 
 const site = new URL('https://opportunities.example/');
 const now = '2027-01-01T23:00:00.000Z'; // Start of 2 January in Lagos.
+const cycle = '00000000-0000-4000-8000-000000000001';
 const listing = (programme_slug: string, changes: Partial<PublicDoc> = {}) =>
-  ({ programme_slug, status: 'published', deadline_at: null, ...changes }) as PublicDoc;
+  ({ programme_slug, cycle_id: cycle, status: 'published', deadline_at: null, ...changes }) as PublicDoc;
 
 test('staging and local builds do not advertise a sitemap and expose noindex to crawlers', () => {
   for (const origin of ['https://grantbase-staging.pages.dev', 'https://abc.grantbase-staging.pages.dev', 'http://127.0.0.1:4321']) {
@@ -33,7 +34,7 @@ test('sitemap uses only canonical, active listings, respects WAT and recheck bou
   const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => new URL(m[1]));
   assert.ok(urls.every(u => u.origin === site.origin && !u.search && !u.hash));
   const paths = urls.map(u => u.pathname);
-  assert.deepEqual(paths.filter(p => p.startsWith('/p/')), ['/p/fresh','/p/rolling','/p/today']);
+  assert.deepEqual(paths.filter(p => p.startsWith('/p/')), ['/p/fresh','/p/rolling','/p/today'].map(p => p + '/' + cycle));
   assert.deepEqual(paths.filter(p => p.startsWith('/discover')), ['/discover','/discover/2']);
   assert.doesNotMatch(xml, /\/(admin|tracker|saved|notifications|calendar|go|account|preferences|auth)\b/);
   assert.doesNotMatch(sitemap(site, [], now, 24), /\/p\/|\/discover\//);

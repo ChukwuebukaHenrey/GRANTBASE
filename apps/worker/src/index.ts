@@ -17,6 +17,7 @@ export interface Env extends SourceCollectorEnv {
   CONSENT_TEXT_VERSION: string;     // e.g. 2026-12-v1
   RATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };   // Workers rate-limit binding (approximate)
   GO_RATE_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> };   // per-IP limit on /go CLICK LOGGING only (SEC-47); never blocks a redirect
+  PAID_PLACEMENTS_ENABLED?: string;
   PLACEMENT_SECRET?: string;        // signs sponsor placement ids in ?p=<id>.<sig> (SEC-48); unset: every ?p= is ignored for attribution
   ALLOW_NO_RATE_LIMITER?: string;   // "1" only in local/dev: without the binding public form POSTs are refused (fail closed)
   TURNSTILE_HOSTNAMES?: string;     // extra comma-separated hostnames a Turnstile token may be minted on (default: the SITE_ORIGIN host)
@@ -192,7 +193,7 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
     const token = rawToken !== null && /^[A-Za-z0-9_-]{1,64}$/.test(rawToken) ? rawToken : null;
     const channel = (url.searchParams.get('s') ?? 'web').slice(0, 20);
     // optional sponsor placement (?p=<id>.<sig>): attributed only when the signature verifies (SEC-48); otherwise treated as absent
-    const placement = await verifyPlacement(env.PLACEMENT_SECRET, cycleId, url.searchParams.get('p'));
+    const placement = env.PAID_PLACEMENTS_ENABLED === 'true' ? await verifyPlacement(env.PLACEMENT_SECRET, cycleId, url.searchParams.get('p')) : null;
     type GoRow = { found: boolean; slug?: string; status?: string; url?: string; blocklisted?: boolean; allowed?: boolean; risk_score?: number; published_hours_ago?: number;
                    official_domain?: string | null; allowed_domains?: string[] | null };
     let state: Partial<GoRow> & { dbReachable: boolean };
@@ -216,7 +217,7 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
       allowed: state.allowed, riskScore: state.risk_score, publishedHoursAgo: state.published_hours_ago,
       // GB-F-011: the Worker re-parses the target itself against the approved host(s) the database returns (official_domain, allowed_domains)
       url: state.url, approved: { orgDomain: state.official_domain, allowedHosts: state.allowed_domains } });
-    const listing = state.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(state.slug) ? `${env.SITE_ORIGIN}/p/${state.slug}` : `${env.SITE_ORIGIN}/browse`;
+    const listing = state.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(state.slug) ? `${env.SITE_ORIGIN}/p/${state.slug}/${cycleId}` : `${env.SITE_ORIGIN}/browse`;
     switch (d.action) {
       case 'redirect': {
         const t = safeTarget(state.url, { orgDomain: state.official_domain, allowedHosts: state.allowed_domains });

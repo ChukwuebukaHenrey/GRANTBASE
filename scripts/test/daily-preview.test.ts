@@ -47,7 +47,8 @@ test('daily preview sends one labelled copy to its bound owner and ignores body 
     assert.equal(body.headers, undefined);
     return new Response(null, { status: 201 });
   });
-  const deps = { key: 'test', sender, liveEnabled: false, take: async (h: string, a: string, s: string) => {
+  const reserveDirect = t.mock.fn(async () => true);
+  const deps = { key: 'test', sender, liveEnabled: false, reserveDirect, take: async (h: string, a: string, s: string) => {
     if (!unused || h !== hash || a !== actor || s !== sender) return null;
     unused = false;
     return edition;
@@ -59,12 +60,24 @@ test('daily preview sends one labelled copy to its bound owner and ignores body 
   assert.equal((await dailyPreview(request(), deps)).status, 200);
   assert.equal((await dailyPreview(request(), deps)).status, 403);
   assert.equal(sink.mock.callCount(), 1);
+  assert.equal(reserveDirect.mock.callCount(), 1);
 });
 
 test('no qualifying edition makes no provider request', async t => {
   const sink = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected provider call'); });
-  const result = await dailyPreview(request(), { sender, key: 'test', liveEnabled: false,
+  const reserveDirect = t.mock.fn(async () => true);
+  const result = await dailyPreview(request(), { sender, key: 'test', liveEnabled: false, reserveDirect,
     take: async () => ({ empty: true }) });
   assert.equal(result.status, 409);
+  assert.equal(reserveDirect.mock.callCount(), 0);
+  assert.equal(sink.mock.callCount(), 0);
+});
+
+test('a valid daily preview with no reserved slot stays unsent', async t => {
+  const sink = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected provider call'); });
+  const result = await dailyPreview(request(), { sender, key: 'test', liveEnabled: false,
+    reserveDirect: async () => false, take: async () => edition });
+  assert.equal(result.status, 503);
+  assert.deepEqual(await result.json(), { check: 'budget unavailable' });
   assert.equal(sink.mock.callCount(), 0);
 });

@@ -47,7 +47,7 @@ test.describe('S6 /saved signed in (mocked API)', () => {
     await page.goto('/saved');
     const li = page.locator('#list li');
     await expect(li.locator('a')).toHaveText(`${d.programme_name} (${d.label})`);
-    await expect(li.locator('a')).toHaveAttribute('href', `/p/${d.programme_slug}`);
+    await expect(li.locator('a')).toHaveAttribute('href', `/p/${d.programme_slug}/${d.cycle_id}`);
     await expect(li).toContainText(/Deadline .*\d{2}:\d{2} WAT/);
     await expect(li.getByRole('button', { name: 'Remove' })).toBeVisible();
     const cal = page.locator('#cal');

@@ -62,6 +62,9 @@ begin
       (h->>'dispatch_cron_late')::boolean or not exists(select from app.operation_request q join net._http_response r on r.id=q.request_id
       where q.task='dispatch' and q.queued_at>now()-interval '12 minutes' and r.status_code=200 and r.error_msg is null
         and r.timed_out is not true and r.content like '%"buildsEnabled":true%' and r.content not like '%"paused":true%')),
+    ('release','Catalogue release unverified','Inspect the Pages build and retry verification before enabling delivery.',
+      exists(select from public.pending_versions() p join public.publication_version v on v.id=p.version_id
+        where v.build_status='failed' or v.approved_at<now()-interval '30 minutes')),
     ('delivery','Delivery queue needs attention','Inspect overdue reminders and failed outbox entries before retrying.',
       (h->>'dead')::int>0 or (h->>'urgent_overdue')::int>0),
     ('source','Hack Club refresh overdue','Check the source connection and rerun the approved Hack Club import.',

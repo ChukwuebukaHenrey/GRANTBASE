@@ -49,6 +49,7 @@ const {remindersPaused,digestPaused} = availability(Astro.site);
 </div>
 
 <script>
+  import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
   import { watchListings } from '../scripts/deadline-updates';
   import { supabase } from '../lib/supabase';
   import { consentVersion } from '../lib/auth-flow';
@@ -158,7 +159,7 @@ const {remindersPaused,digestPaused} = availability(Astro.site);
     for (const doc of eligible) {
       const row = document.createElement('li');
       const link = document.createElement('a');
-      link.href = '/p/' + encodeURIComponent(doc.programme_slug);
+      link.href = cyclePath(doc);
       link.textContent = doc.programme_name;
       const time = document.createElement('time');
       time.dateTime = doc.deadline_at;

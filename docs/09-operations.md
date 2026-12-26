@@ -10,7 +10,7 @@ Sized for a team of one to three people. Everything here is free-tier or already
 | Builds | GitHub Actions failure email | any failed `deploy` run | admin: catalogue check or build broke; old site keeps serving. `fetch-catalogue.ts` fails on an empty catalogue, a drop below 40 % of the live count, duplicate cycles, fixture or `example.*`/`.test` data, `<` in script-embedded fields, or a paged fetch whose rows do not equal the server's exact count. Deliberate cases: rerun with `ALLOW_SHRINK=1` or `ALLOW_EMPTY_CATALOGUE=1` |
 | `/go` health | Worker observability (Cloudflare dashboard) | 5xx > 1 % over 15 min, or interstitial rate > 5 % (means DB unreachable) | admin |
 | `/go` latency | Worker analytics | p95 > 400 ms from NG for a day | review topology (docs/01-runtime.md) |
-| Dispatcher | `select status, count(*) from outbox group by 1` (saved query) + Edge Function logs | any `dead` row; `pending` P0/P1 older than 30 min; `quota_exhausted` log 3 days running | admin |
+| Dispatcher | `select status, count(*) from outbox group by 1` and Edge Function logs | dead rows, pending P0/P1 older than 30 minutes, repeated HTTP 503 or disabled budget | admin |
 | Cron | `select jobname, status, return_message, end_time from cron.job_run_details order by end_time desc limit 20` | any `failed` | admin |
 | Reports queue | admin console | open scam report > 24 h, any report > 2 working days | editor on duty |
 | Re-check queue | admin console "Needs re-check" | > 20 items | editors |
@@ -67,7 +67,9 @@ Rules: secrets never in the repo (`.gitignore` covers `.env*`); a secret pasted 
 
 **Database unreachable.** `/go` shows interstitials (fail closed) and forms return 503; the static site keeps working. Nothing to do at the edge. Check Supabase status; when back, the dispatcher catches up from the outbox.
 
-**Email quota exhausted every day.** P0/P1 keep flowing via the reserve; digest stalls. Upgrade the provider plan or lower digest frequency. Do not raise `EMAIL_DAILY_CAP` above the plan.
+**Email capacity.** As database owner, run `select * from app.mail_capacity()` and compare with the remaining Brevo Free credits. The dispatcher reserves up to 275 sends per rolling day, including at most 200 digests. It leaves 25 provider credits available for mail such as Supabase Auth. For repeated shortfalls, lower `DIGEST_DAILY_CAP` first. Setting it to 0 stops new digest claims. A 503 with `mail budget unavailable` means the free balance could not be verified. Check Brevo account read access and the free plan before retrying.
+
+**Mail rollout on staging.** Apply migration 0026, then reapply `db/staging-reminder-delivery.sql`, `db/staging-digest-delivery.sql` and `db/staging-daily-digest.sql` in order before deploying the dispatcher. Delivery switches and consent are preserved. Confirm the `staging-daily-digest` cron job is active at 06:00 UTC. Route watchdog mail through the [signed relay](../ops/watchdog/README.md#owner-email-alerts).
 
 **Paystack paid but campaign not active.** Find the reference in Paystack, then `select * from payment where reference = '…'`. If missing, replay the webhook from the Paystack dashboard (recording is idempotent).
 

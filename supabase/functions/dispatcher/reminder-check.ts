@@ -11,6 +11,7 @@ export async function checkReminder(
     sender?: string;
     key?: string;
     liveEnabled: boolean;
+    reserveDirect(): Promise<boolean>;
     consume(digest: string): Promise<boolean>;
     loadCycle(id: string): Promise<CycleCtx | null>;
   },
@@ -93,6 +94,7 @@ export async function checkReminder(
           signal: AbortSignal.timeout(10000),
         }),
     );
+    if (mode !== 'sandbox' && !await deps.reserveDirect()) return Response.json({ check: 'budget unavailable' }, { status: 503 });
     const result = await send(recipient, msg);
     return Response.json({
       check: mode,

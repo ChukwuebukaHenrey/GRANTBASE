@@ -144,7 +144,7 @@ select t.ok((select days_overdue from public.sources_due(now() + interval '20 da
 update public.source set check_every_days = 7 where id = '00000000-0000-0006-0001-000000000001';
 select t.ok((select next_check_due = last_checked_at + interval '7 days' from public.source where id = '00000000-0000-0006-0001-000000000001'),
             'S14 changing the interval recomputes next_check_due from the last check');
-select t.ok((select array_agg(source_id::text order by next_check_due, source_id) from public.sources_due(now() + interval '30 days')
+select t.ok((select array_agg(source_id::text order by ordinality) from public.sources_due(now() + interval '30 days') with ordinality
              where source_id::text like '00000000-0000-0006-0001-%')
             = array['00000000-0000-0006-0001-000000000002', '00000000-0000-0006-0001-000000000001'],
             'S15 the queue is ordered most overdue first');
@@ -218,7 +218,7 @@ insert into public.programme(id, slug, org_id, name, type, disciplines, summary,
   'Duplicate entry of the Tech Futures women in STEM scholarship, created to test duplicate detection.', 'https://techfutures.org/stem');
 insert into public.cycle(id, programme_id, label, deadline_at, official_url) values
  ('00000000-0000-0006-0000-0000000000d1', '00000000-0000-0006-0000-0000000000f2', 'Cohort 2026', '2026-04-15 23:59+01', 'https://techfutures.org/stem'),
- ('00000000-0000-0006-0000-0000000000c2', '00000000-0000-0006-0000-0000000000f1', '2027 intake', '2027-03-31 23:59+01', 'https://techfutures.org/stem/2027');
+ ('00000000-0000-0006-0000-0000000000c2', '00000000-0000-0006-0000-0000000000f1', '2027 intake', ((current_date + 90) + time '23:59') at time zone 'Africa/Lagos', 'https://techfutures.org/stem/2027');
 select t.ok((select verdict = 'possible_duplicate_cycle' and cycle_id = '00000000-0000-0006-0000-0000000000c1' and score = 100
                     and reasons @> array['title_exact', 'same_organisation', 'same_intake']
              from public.duplicate_candidates(p_cycle => '00000000-0000-0006-0000-0000000000d1') where programme_id = '00000000-0000-0006-0000-0000000000f1'),
@@ -258,7 +258,7 @@ select t.ok((select count(*) from public.cycle_evidence where cycle_id = '000000
 -- the guard at publish time: a source is marked as an aggregator after its page was used as evidence
 update public.cycle set source_id = '00000000-0000-0006-0001-000000000001' where id = '00000000-0000-0006-0000-0000000000c2';
 insert into public.cycle_evidence(cycle_id, field, url, quote) values
- ('00000000-0000-0006-0000-0000000000c2', 'deadline', 'https://techfutures.org/stem/2027', 'Applications close on 31 March 2027.'),
+ ('00000000-0000-0006-0000-0000000000c2', 'deadline', 'https://techfutures.org/stem/2027', 'Applications close at 23:59 Lagos time on the date shown.'),
  ('00000000-0000-0006-0000-0000000000c2', 'benefit', 'https://news.example.com/tech-futures-2027', 'Covers tuition.');
 insert into public.source(id, name, url, kind) values ('00000000-0000-0006-0001-000000000012', 'News roundup', 'https://news.example.com', 'aggregator');
 do $$ begin perform public.publish_cycle('00000000-0000-0006-0000-0000000000c2'); raise exception 'FAIL: published with aggregator evidence';

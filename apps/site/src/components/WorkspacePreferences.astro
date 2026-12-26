@@ -84,6 +84,7 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
 </section>
 
 <script>
+  import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
   import { watchListings } from '../scripts/deadline-updates';
   import { readLocalObject, readSuggestions, matchesSuggestion } from '../lib/suggestions';
   import { rememberListing, returningVisit, restoreListing } from '../lib/workspace-return';
@@ -130,7 +131,7 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
       list.replaceChildren(...results.slice(0, 3).map(doc => {
         const row = document.createElement('li');
         const link = document.createElement('a');
-        link.href = '/p/' + encodeURIComponent(doc.programme_slug);
+        link.href = cyclePath(doc);
         link.textContent = doc.programme_name;
         rememberListing(link);
         const note = document.createElement('small');

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { safeJson } from '../../packages/catalogue/src/web.ts';
 import { eligibilityRuleProblems } from '../../packages/catalogue/src/check.ts';
-import { checkCatalogue, screenCatalogue, readVersionMeta, verifyDeploy, verifyExitCode, selectAll, liveFacts, approvedFacts, type CatalogueRow } from '../lib.ts';
+import { checkCatalogue, screenCatalogue, readVersionMeta, verifyDeploy, verifyBuild, verifyExitCode, selectAll, liveFacts, approvedFacts, type CatalogueRow } from '../lib.ts';
 
 const H = 'a'.repeat(64);
 const mk = (slug: string, over: Record<string, unknown> = {}, status: 'published' | 'closed' = 'published'): CatalogueRow =>
@@ -163,4 +163,29 @@ test('LOG-26 selectAll fails when the counts disagree, when the server caps page
   await assert.rejects(selectAll(pgServer(2500, { cap: 1000 }), 'https://x', 'k', 'v?order=n', 5000), /fetched|reports/);   // server max_rows=1000 < requested page
   await assert.rejects(selectAll(pgServer(10), 'https://x', 'k', 'v?select=a', 1000), /order=/);
   await assert.rejects(selectAll(async () => new Response('[]', { status: 200 }), 'https://x', 'k', 'v?order=n'), /exact count/);
+});
+
+test('release proof is required even with an empty queue and unchanged listing count', async () => {
+  const expected = { count: 24, built_at: '2026-04-04T00:00:00Z' };
+  const skip = async () => {};
+  for (const actual of [null, {}, { ...expected, count: 23 }, { ...expected, built_at: '2026-04-03T00:00:00Z' }])
+    await assert.rejects(verifyBuild(expected, async () => actual, skip), /does not match/);
+  await assert.rejects(verifyBuild({ count: -1, built_at: '' }, async () => null, skip), /Invalid build/);
+  let tries = 0;
+  await verifyBuild(expected, async () => {
+    if (++tries === 1) throw new Error('temporary outage');
+    return tries === 2 ? null : expected;
+  }, skip);
+  assert.equal(tries, 3);
+});
+
+test('recheck two intakes independently after an earlier mismatch', async () => {
+  const pending = [7, 8].map(version_id => ({ version_id, programme_slug: 'same/' + version_id, snapshot_hash: H }));
+  const rpc = rpcFor([], pending);
+  const first = await verifyDeploy(rpc, async path => path === 'same/7' ? page(7) : page(8, { name: 'stale' }), opts());
+  assert.deepEqual(first.map(r => r.outcome), ['live','mismatch']);
+  assert.equal(verifyExitCode(first), 2);
+  const next = await verifyDeploy(rpcFor([], pending.slice(1)), async path => path === 'same/8' ? page(8) : null, opts());
+  assert.deepEqual(next, [{version: 8, slug:'same/8', outcome:'live'}]);
+  await assert.rejects(verifyDeploy(async () => null, async () => null, opts()), /Malformed/);
 });

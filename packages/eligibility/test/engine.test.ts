@@ -120,6 +120,7 @@ test('AT-14 preferred criteria never block and are reported as advantages', () =
 
 test('AT-15 every leaf in the trace carries evidence (no claim without a source)', () => {
   const r = verdict(ngUndergrad, { citizenship: ['NG'], enrolment_status: 'undergraduate' }, ctx);
+  assert.deepEqual(r.trace.map(t => t.id).sort(), ['cit_ng', 'enrolled']);
   for (const t of r.trace) assert.ok(t.evidence?.url && t.evidence?.quote);
 });
 

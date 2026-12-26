@@ -1,4 +1,5 @@
 ---
+import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
 // The stretched title link is the only interactive element, including the visible call to action.
 import Artwork from './Artwork.astro';
 import { countdownLabel, countdownTone, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
@@ -21,7 +22,7 @@ const end = listingBoundary(doc);
     {(skeleton || row.free === true) && <span class="cost">Free to apply</span>}
     {(skeleton || facts.funding) && <span class="badge outline">{facts.funding}</span>}
   </p>
-  <H><a href={`/p/${doc.programme_slug}`}>{doc.programme_name}</a></H>
+  <H><a href={cyclePath(doc)}>{doc.programme_name}</a></H>
   {(skeleton || doc.org_name) && <p class="meta organisation">{doc.org_name}</p>}
   <p class="summary">{facts.summary}</p>
   {(skeleton || facts.context) && <p class="meta context">{facts.context}</p>}

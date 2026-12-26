@@ -92,7 +92,7 @@ select t.mk8(2095, now() + interval '36 hours');
 select t.publish8(2095);
 update public.outbox set next_attempt_at = now() + interval '1 day' where status = 'pending';
 update public.outbox set status = 'skipped'
-where channel = 'email' and (status = 'sending' or (status = 'dead' and last_error like 'delivery unknown%'));
+where channel = 'email' and (status in ('sending','sent') or (status = 'dead' and last_error like 'delivery unknown%'));
 
 create temp table staging_reminder_fixture as
 select ('00000000-0000-0095-0000-' || lpad(n::text, 12, '0'))::uuid as member_id,

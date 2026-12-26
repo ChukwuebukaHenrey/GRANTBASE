@@ -1,4 +1,5 @@
 ---
+import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
 import { availability } from '../lib/availability';
 // S1 Home (homepage contract, docs/05-screens.md). Spotlight and featured cards come only from open, published,
 // organic catalogue rows (homeSelection); fewer rows → fewer cards, never filler.
@@ -69,7 +70,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
             {spotlight.open_when_checked && <span class="meta">Open when checked</span>}
             <span class="badge" data-tone={countdownTone(listingBoundary(spotlight), now)} data-countdown={listingBoundary(spotlight) ?? ''} data-rolling={String(spotlight.rolling)} data-review-expires={reviewExpiry(spotlight)}>{spotlight.open_when_checked ? 'Deadline not listed' : countdownLabel(listingBoundary(spotlight), now, spotlight.rolling)}</span>
             {spotlight.fee_required && <span class="badge danger">Application fee</span>}</p>
-          <h3><a href={`/p/${spotlight.programme_slug}`}>{spotlight.programme_name}</a></h3>
+          <h3><a href={cyclePath(spotlight)}>{spotlight.programme_name}</a></h3>
           {spotlight.org_name && <p class="meta">{spotlight.org_name}</p>}
           <p class="spot-summary">{spotlight.benefit || spotlight.summary}</p>
           {spotContext && <p class="meta">{spotContext}</p>}

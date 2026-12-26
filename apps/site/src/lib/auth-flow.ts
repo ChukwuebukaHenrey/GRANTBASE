@@ -88,7 +88,8 @@ export async function matchingIntent(user: User, method: 'google' | 'email', nex
     if (method === 'email' && (!user.email || intent.emailTag !== await tag(user.email))) return null;
     if (intent.save) {
       const path = intent.save.path;
-      if (intent.save.expires <= Date.now() || !/^\/p\/[a-z0-9-]+$/.test(path)) return null;
+      const route = /^\/p\/[a-z0-9-]+(?:\/([0-9a-f-]{36}))?$/.exec(path);
+      if (intent.save.expires <= Date.now() || !route || (route[1] && route[1] !== intent.save.cycle)) return null;
       // Existing Supabase templates use a fixed next=/saved on email links.
       if (path !== next && !(method === 'email' && next === '/saved')) return null;
     }

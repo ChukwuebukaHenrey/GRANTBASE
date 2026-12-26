@@ -1,9 +1,7 @@
 // Touch targets >= 44x44 px (docs/05-screens.md Global rules; --tap-min). Checked at 360 and 320.
 // Exemption: links inside running prose in <main> (WCAG 2.5.8 "inline" exception). Everything else must be 44x44,
 // measured on the label for checkboxes/radios. Offenders are written to tests/e2e/artifacts/touch/.
-import { test, expect, PAGES, seedSession, isolate, known, ART } from './lib/base.ts';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { test, expect, PAGES, seedSession, isolate, known } from './lib/base.ts';
 
 async function offenders(page: any) {
   return page.evaluate(() => {
@@ -33,7 +31,6 @@ async function offenders(page: any) {
     return out;
   });
 }
-const record = (project: string, name: string, list: string[]) => { mkdirSync(path.join(ART, 'touch'), { recursive: true }); writeFileSync(path.join(ART, 'touch', `${project}-${name}.json`), JSON.stringify(list, null, 2)); };
 
 /** group:page combinations still failing on the new site (filled in after a run; QA-17 / QA-18 / QA-22 in docs/audit/QA-H2.md). */
 const STILL_OPEN = new Set<string>([]);
@@ -49,8 +46,10 @@ function check(name: string, group: Group, open: (page: any) => Promise<void>) {
     if (KNOWN[group][0] && STILL_OPEN.has(`${group}:${name}`)) known(...KNOWN[group]);
     await open(page);
     const all = await offenders(page);
-    record(info.project.name, name, all);
     const list = all.filter((x: string) => x.startsWith(group + '|'));
+    await info.attach('touch', {
+      body: JSON.stringify({ key: info.project.name + '-' + name, offenders: list }), contentType: 'application/json',
+    });
     expect(list, `targets below 44x44:\n${list.join('\n')}`).toEqual([]);
   });
 }

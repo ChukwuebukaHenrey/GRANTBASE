@@ -237,7 +237,7 @@ docs/12 (limitations).
 | Load test before launch | 50 rps for 5 minutes on staging | docs/10 | manual |
 | Publish → live | 5–12 minutes (dispatch ≤ 5 min, debounced builds per 2-minute bucket) | docs/01 | verify job |
 | Withdrawal → `/go` blocked | immediate (same transaction) | docs/01 | T09b |
-| Email | daily cap = provider plan (300 on Brevo free); reserve max(40, 15 % of cap) for P0/P1 | docs/07 | T11a–b, N-01 |
+| Email | 275 automated sends per rolling day with up to 200 daily and weekly digests combined. Reserve 25 Brevo Free credits and protect P0/P1 capacity. | docs/07 | T11a–b, N-01, MQ01–10 |
 | Pending P0/P1 older than 30 min | alert | docs/09 | saved query |
 | Browse scaling | client-side filtering up to ~1,500 live listings, then paginate/Pagefind filters | docs/12 | — |
 | Worker bundle | 19.7 KiB measured at bring-up | docs/12 | `wrangler deploy --dry-run` |

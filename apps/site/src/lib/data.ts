@@ -10,17 +10,20 @@ export const DOCS: PublicDoc[] = ROWS.map((r) => r.doc);
 // Active paid placements (v_active_placement). Optional file: until the catalogue step writes
 // src/data/placements.json, there are no sponsored slots and nothing sponsored is rendered.
 const placementFiles = import.meta.glob<{ default: Placement[] }>('../data/placements.json', { eager: true });
-export const PLACEMENTS: Placement[] = Object.values(placementFiles)[0]?.default ?? [];
+export const PAID_PLACEMENTS_ENABLED = import.meta.env.PAID_PLACEMENTS_ENABLED === 'true';
+export const PLACEMENTS: Placement[] = PAID_PLACEMENTS_ENABLED ? Object.values(placementFiles)[0]?.default ?? [] : [];
 
 /**
- * One page per programme slug: the published cycle if there is one, otherwise the most recent closed or archived one,
- * so a programme page keeps working after its cycle closes (LOG-25) for as long as the catalogue carries that cycle.
+ * Legacy programme links select the newest published intake, falling back to the last closed one.
  */
 export function bySlug(): Map<string, Row> {
   const m = new Map<string, Row>();
   for (const r of ROWS) {
     const cur = m.get(r.doc.programme_slug);
-    if (!cur || (cur.doc.status !== 'published' && (r.doc.status === 'published' || r.doc.version_id > cur.doc.version_id))) m.set(r.doc.programme_slug, r);
+    const active = r.doc.status === 'published';
+    if (!cur || (active !== (cur.doc.status === 'published') ? active : Number(r.doc.version_id) > Number(cur.doc.version_id))) {
+      m.set(r.doc.programme_slug, r);
+    }
   }
   return m;
 }

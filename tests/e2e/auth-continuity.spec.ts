@@ -2,7 +2,7 @@ import { test, expect, doc } from './lib/base.ts';
 import type { Page } from '@playwright/test';
 
 const d = doc('fixture-open-scholarship');
-const path = '/p/' + d.programme_slug;
+const path = `/p/${d.programme_slug}/${d.cycle_id}`;
 const email = 'tester@example.org';
 
 async function mock(page: Page, options: { google?: boolean; closed?: boolean; failedSave?: boolean; failConsent?: boolean } = {}) {

@@ -1,7 +1,7 @@
 import { test, expect, doc, isolate, seedSession, STAGING_URL } from './lib/base.ts';
 
 const listing = doc('fixture-fee-competition');
-const listingPath = `/p/${listing.programme_slug}`;
+const listingPath = `/p/${listing.programme_slug}/${listing.cycle_id}`;
 const reviewLabel = 'Review fee and official requirements';
 
 test('Discover opens the listing and the staging fee review stays on the listing', async ({ page }) => {

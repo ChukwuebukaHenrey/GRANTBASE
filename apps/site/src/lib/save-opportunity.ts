@@ -1,3 +1,4 @@
+import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
 import { supabase } from './supabase';
 import { isOpen } from '../../../../packages/catalogue/src/display.ts';
 import { rememberSave } from './save-intent';
@@ -21,7 +22,7 @@ export async function saveOpportunity(a: HTMLAnchorElement, expectedMember?: str
   if (error) throw error;
   const d = listing?.doc;
   if (listing?.status !== 'published' || d?.cycle_id !== cycle ||
-      '/p/' + d.programme_slug !== location.pathname.replace(/\/$/, '') || !isOpen(d, new Date().toISOString())) {
+      !['/p/' + d.programme_slug, cyclePath(d)].includes(location.pathname.replace(/\/$/, '')) || !isOpen(d, new Date().toISOString())) {
     return { saved: false, message: 'This listing is no longer open for saving.' };
   }
   // Replayed saves must never overwrite application_stage or remind_days.

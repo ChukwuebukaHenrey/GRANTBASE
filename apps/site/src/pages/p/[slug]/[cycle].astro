@@ -1,0 +1,10 @@
+---
+import Detail from '../[slug].astro';
+import { ROWS } from '../../../lib/data';
+export function getStaticPaths() {
+  return ROWS.map(row => ({
+    params: { slug: row.doc.programme_slug, cycle: row.doc.cycle_id }, props: { row }
+  }));
+}
+---
+<Detail row={Astro.props.row} />

@@ -1,6 +1,6 @@
 // WCAG 2.2 AA scan (axe-core) on every page at three viewports. Violations are written to
 // tests/e2e/artifacts/axe/<project>-<page>.json with impact; the test fails when any exist (known ones are marked).
-import { test, expect, PAGES, seedSession, isolate, known, ART } from './lib/base.ts';
+import { test, expect, AUDIT_PAGES, seedSession, isolate, known, ART } from './lib/base.ts';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -22,11 +22,12 @@ async function scan(page: any, name: string, project: string) {
 }
 const fmt = (v: any[]) => v.map((x) => `${x.impact} ${x.id} (${x.nodes}x) ${x.targets[0]}`).join('\n');
 
-for (const P of PAGES) {
+for (const P of AUDIT_PAGES) {
   test(`axe: ${P.name}`, async ({ page }, info) => {
     const k = KNOWN[P.name] ?? KNOWN[`${P.name}@${info.project.name}`];
     if (k) known(k.id, k.why);
-    await page.goto(P.path);
+    const response = await page.goto(P.path);
+    expect(response?.status(), P.path).toBe(P.name === '404' ? 404 : 200);
     await page.waitForLoadState('load');
     await page.waitForTimeout(400);
     const v = await scan(page, P.name, info.project.name);

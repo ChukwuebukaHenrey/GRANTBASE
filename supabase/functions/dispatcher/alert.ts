@@ -4,7 +4,7 @@ import { STAGING_ORIGIN } from './staging.ts';
 
 // Only a short-lived signed watchdog payload can trigger this relay. Never accept
 // recipient, links, HTML or arbitrary text from a request.
-export async function stagingAlert(req: Request, db: SupabaseClient, sender?: string, key?: string) {
+export async function stagingAlert(req: Request, db: SupabaseClient, reserveDirect: () => Promise<boolean>, sender?: string, key?: string) {
   const reject = (status=403) => Response.json({ok:false},{status});
   const ok = () => Response.json({ok:true});
   const timestamp = req.headers.get('X-Watchdog-Timestamp') ?? '';
@@ -40,6 +40,7 @@ export async function stagingAlert(req: Request, db: SupabaseClient, sender?: st
     const variant=((hash[8]&0x3f)|0x80).toString(16);
     const delivery = [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),variant+hex.slice(18,20),hex.slice(20)].join('-');
     const message=alertEmail(event.event,event,STAGING_ORIGIN+'/email/grantbase.png',event.incident);
+    if (!await reserveDirect()) return reject(503);
     const result=await fetch('https://api.brevo.com/v3/smtp/email',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(4500),
       headers:{'api-key':key,'Content-Type':'application/json',Accept:'application/json'},

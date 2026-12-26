@@ -14,7 +14,8 @@ export async function onRequest({ request, params, env }: Context) {
     let back = '/discover';
     try {
       const previous = new URL(request.headers.get('Referer') || '');
-      if (previous.origin === 'https://grantbase-staging.pages.dev' && /^\/p\/[a-z0-9-]{1,190}\/?$/.test(previous.pathname)) {
+      const route = /^\/p\/[a-z0-9-]{1,190}(?:\/([a-f0-9-]{36}))?\/?$/.exec(previous.pathname);
+      if (previous.origin === 'https://grantbase-staging.pages.dev' && route && (!route[1] || route[1] === params.cycle)) {
         back = previous.pathname;
       }
     } catch { /* A missing referrer leaves the safe Discover link. */ }

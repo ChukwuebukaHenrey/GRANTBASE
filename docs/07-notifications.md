@@ -10,7 +10,8 @@
 | `cycle_corrected` | P1 | `publish_cycle` when deadline or links change | `corrected:{member}:{cycle}:{version}` | savers | manage reminders |
 | `cycle_withdrawn` | P1 | `withdraw_cycle` | `withdrawn:{member}:{cycle}:w{latest version}` | savers | manage reminders |
 | `sponsor_report` | P2 | admin action (later: monthly job) | per campaign/period | campaign billing contact | billing notice |
-| `weekly_digest` | P3 | `build_weekly_digest` (Thu 07:00 WAT) | `digest:{subscriber}:{ISO week}` | active subscribers | one-click unsubscribe |
+| `weekly_digest` | P3 | `build_weekly_digest` (Thu 07:00 WAT) | `digest:{subscriber}:{ISO week}` | active weekly subscribers | one-click unsubscribe |
+| `daily_digest` | P3 | `app.build_staging_daily_digest` (07:00 WAT on staging) | `daily:{subscriber}:{Lagos day}` | confirmed daily subscribers | one-click unsubscribe |
 | site build | P1 (channel `build`) | `enqueue_build` | `build:{2-minute bucket}` | GitHub Actions | – |
 
 P4 is reserved for partner messages to subscribers who opted into `marketing_partner`; none are produced in v1.
@@ -49,8 +50,8 @@ Use Brevo's UTC event time in seconds (`ts_event`, or `ts` when absent). The mes
 
 ## Rules the dispatcher enforces
 
-1. **Quota with reserve.** Daily cap = provider plan (`EMAIL_DAILY_CAP`, 300 on Brevo free). P0/P1 may use all of it; P2–P4 stop when only the reserve is left. Reserve = max(40, 15 % of cap) (`reserveFor`). Day boundary = midnight Lagos. Within P0/P1, other P0 mail is claimed first, then P1 safety mail (reminders, withdrawal warnings), then subscribe confirmations, so a confirmation flood can't starve P1.
-2. **Atomic claims.** `outbox_claim` uses `FOR UPDATE SKIP LOCKED`; claims are exclusive (C1: 12 parallel claimers, 300 rows, no duplicates).
+1. **Quota with reserve.** `EMAIL_DAILY_CAP` allows up to 275 automated sends per rolling 24 hours. `DIGEST_DAILY_CAP` limits daily and weekly digests together to 200 of those slots. Keep at least 25 Brevo credits available for other mail. P2–P4 also leave the larger of 40 slots or 15% of the configured cap for P0/P1, rounded up and bounded by the cap. General dispatch prioritises other P0 mail, then P1 safety mail, then confirmations.
+2. **Atomic claims.** `claim_budgeted_email` and `reserve_direct_email` hold a shared transaction lock while checking usage and reserving slots. Count in-flight sends, recent successes, unknown deliveries and direct staging checks or alerts. `FOR UPDATE SKIP LOCKED` prevents duplicate claims. C1 checks 12 dispatchers claiming exactly 200 of 300 digests. MQ10 checks a concurrent completion and two competing dispatchers.
 3. **Suppression.** Hard bounces, invalid addresses, blocks and complaints (`/webhooks/email`, mapped by `record_bounce`) suppress the address for everything except P0. Marketing (P3/P4) goes only to `active` subscribers.
 4. **Compliance gate.** Every P3/P4 email must contain an unsubscribe link, `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers, and the "never charge" line, or it is not sent (D-03).
 5. **Stale messages are skipped, not sent.** A reminder for a cycle that is no longer published, whose deadline changed or has passed, a correction for a listing that is no longer public, or a digest whose items were all withdrawn, is marked `skipped` (D-07, T18, E-04, E-07, E-11, E-12).
@@ -68,7 +69,7 @@ The digest is not sent if fewer than 5 distinct items are new or closing that we
 
 ## Provider
 
-Brevo transactional API (`brevoSender`). Verify the request shape against Brevo's current API reference before go-live. Sender domain `mail.grantbase.ng` with SPF, DKIM and DMARC (`p=quarantine` after two clean weeks). Free plan limits (300/day, Brevo branding) are acceptable until the digest list passes ~250 active subscribers; then move to the lowest paid tier or a second provider for P3.
+The Brevo transactional API key needs account read and transactional send access. The dispatcher reads `GET /v3/account` before claiming mail. An unavailable or ambiguous balance or a plan other than Free stops delivery. The database limit still applies if the provider balance is stale. Supabase Auth SMTP shares the provider balance and runs outside the database lock. Keep the account dedicated to GrantBase and reduce the dispatch cap if sign-ins consume the reserve. Verify the sender before delivery and configure SPF, DKIM and DMARC before using a custom domain.
 
 ## WhatsApp and Telegram
 

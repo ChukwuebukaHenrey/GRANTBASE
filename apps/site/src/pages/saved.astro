@@ -55,6 +55,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
   </section>
   </div>
   <script>
+  import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
     import { watchListings } from '../scripts/deadline-updates';
     import { watchViewer } from '../lib/viewer';
     import { shortlist, type SavedItem } from '../lib/shortlist';
@@ -170,7 +171,7 @@ const calendarPaused = Astro.site?.hostname === 'grantbase-staging.pages.dev' &&
           const progress = stage === 'preparing' ? 'Preparing' : stage === 'submitted' ? 'Submitted' : '';
           label.textContent = (TYPE_LABEL[d.type] ?? d.type) + (progress ? ' · ' + progress : '');
           const link = document.createElement('a');
-          link.href = '/p/' + d.programme_slug;
+          link.href = cyclePath(d);
           rememberListing(link, () => active);
           link.textContent = d.programme_name + ' (' + d.label + ')';
           const meta = document.createElement('p');

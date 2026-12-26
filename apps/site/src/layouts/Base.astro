@@ -12,14 +12,14 @@ import NavIcon from '../components/NavIcon.astro';
 import Arrow from '../components/Arrow.astro';
 import { canonicalPath } from '../../../../packages/catalogue/src/web.ts';
 import { isPreview } from '../../../../packages/catalogue/src/search-index.ts';
-interface Props { title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean }
+interface Props { canonicalPathname?: string; title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean }
 const { title, description = 'Verified scholarships, internships, fellowships and competitions for Nigerian students. Free, always.', noindex = false,
   current = '', workspace = false } = Astro.props;
 const {digestPaused} = availability(Astro.site);
 const path = canonicalPath(Astro.url.pathname);
 
 const staff = path === '/admin' || path.startsWith('/admin/');
-const canonical = new URL(path, Astro.site).href;
+const canonical = new URL(Astro.props.canonicalPathname ?? path, Astro.site).href;
 const ogImage = new URL('/social-share.png?v=c0f2e4fe', Astro.site).href;
 const ogImageAlt = 'Grantbase — Find your next opportunity. Verified scholarships, grants, internships and fellowships for Nigerian students.';
 const fullTitle = `${title} · Grantbase`;

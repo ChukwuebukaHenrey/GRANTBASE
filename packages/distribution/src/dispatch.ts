@@ -12,8 +12,7 @@ export interface Rendered { subject: string; html: string; text: string; headers
 export interface SendResult { ok: boolean; error?: string }
 export interface DispatchDeps {
   dailyCap: number; reserve: number; batch: number;
-  sentToday(): Promise<number>;
-  claim(channel: string, remaining: number, reserve: number, limit: number): Promise<OutboxRow[]>;
+  claim(channel: string, ceiling: number, reserve: number, limit: number): Promise<OutboxRow[]>;
   complete(id: number, ok: boolean, error?: string): Promise<string>;
   skip(id: number, reason: string): Promise<void>;
   /** outbox_handoff: called right before the provider call; false = the row was cancelled meanwhile (account deleted,
@@ -39,13 +38,13 @@ export async function dispatchOnce(d: DispatchDeps): Promise<{ sent: number; fai
     let r: SendResult;
     try { r = await d.triggerBuild(String(row.payload.reason ?? 'unspecified')); }
     catch { r = { ok: false, error: 'build request failed' }; }
-    await complete(row.id, r);
-    if (r.ok) builds++; else failed++;
+    const state = await complete(row.id, r);
+    if (r.ok && state === 'sent') builds++; else failed++;
   }
   // 2) email within the provider's daily quota, keeping the P0/P1 reserve
-  const remaining = Math.max(0, d.dailyCap - (await d.sentToday()));
-  if (remaining === 0) { d.log('quota_exhausted', { dailyCap: d.dailyCap }); return { sent, failed, builds }; }
-  for (const row of await d.claim('email', remaining, d.reserve, d.batch)) {
+  const ceiling = Math.min(275, d.dailyCap);
+  if (!Number.isInteger(ceiling) || ceiling <= 0) { d.log('quota_exhausted', { dailyCap: d.dailyCap }); return { sent, failed, builds }; }
+  for (const row of await d.claim('email', ceiling, d.reserve, d.batch)) {
     let msg: Rendered;
     try {
       if (!row.recipient) throw new Error('no recipient');

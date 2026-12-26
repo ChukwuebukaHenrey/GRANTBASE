@@ -21,7 +21,8 @@ test('a filtered 1,000-item catalogue keeps the last result reachable and focuse
   const catalogue = await (await page.request.get(SPONSORED_URL + '/discover-catalogue.json')).json();
   const last = catalogue.find((row: {programme_slug: string}) => row.programme_slug === 'fixture-page-8');
   const rows = Array.from({length:999}, (_,i) => ({
-    ...last, cycle_id: 'row-'+i, programme_slug:'sample-'+i, programme_name:'Sample '+(i+1),
+    ...last, cycle_id: '10000000-0000-4000-8000-'+String(i).padStart(12,'0'),
+    programme_slug:'sample-'+i, programme_name:'Sample '+(i+1),
   }));
   rows.push(last);
   await page.route('**/discover-catalogue.json', route => route.fulfill({json:rows}));
@@ -33,7 +34,7 @@ test('a filtered 1,000-item catalogue keeps the last result reachable and focuse
   const result = page.locator('#results h3 a').last();
   await expect(result).toHaveText(last.programme_name);
   await result.click();
-  await page.waitForURL('**/p/fixture-page-8');
+  await page.waitForURL('**/p/fixture-page-8/' + last.cycle_id);
   await page.goBack();
   await expect(page).toHaveURL(/\/discover\?type=training&page=42$/);
   await expect(page.locator('input[name=type][value=training]')).toBeChecked();
@@ -43,17 +44,20 @@ test('a filtered 1,000-item catalogue keeps the last result reachable and focuse
 });
 
 test('Back waits for a result found by the full-text index alone', async ({page}) => {
+  const catalogue = await (await page.request.get(SPONSORED_URL + '/discover-catalogue.json')).json();
+  const hit = catalogue.find((row: {programme_slug: string}) => row.programme_slug === 'fixture-page-8');
+  const path = '/p/fixture-page-8/' + hit.cycle_id;
   await page.route('**/pagefind/pagefind.js', route => route.fulfill({
     contentType: 'text/javascript',
     body: `export async function search() {
-      return { results: [{ data: async () => ({url:'/p/fixture-page-8'}) }] };
+      return { results: [{ data: async () => ({url:${JSON.stringify(path)}}) }] };
     }`,
   }));
   await page.goto(SPONSORED_URL + '/discover?q=fulltextonly');
   const result = page.locator('#results h3 a');
   await expect(result).toHaveCount(1);
   await result.click();
-  await page.waitForURL('**/p/fixture-page-8');
+  await page.waitForURL('**' + path);
   await page.goBack();
   await expect(page.locator('#q')).toHaveValue('fulltextonly');
   await expect(result).toBeFocused();

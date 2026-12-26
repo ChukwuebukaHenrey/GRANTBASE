@@ -1,3 +1,4 @@
+import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
 import { listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
 import type { DirectoryRow } from '../lib/directory';
 import { cardFacts } from '../lib/card-facts';
@@ -22,7 +23,7 @@ export function resultCard(template: HTMLTemplateElement, doc: DirectoryRow, art
   text('.cost', doc.free ? 'Free to apply' : null);
   text('.outline', facts.funding);
   text('h3 a', doc.programme_name);
-  card.querySelector('h3 a')!.setAttribute('href', '/p/' + encodeURIComponent(doc.programme_slug));
+  card.querySelector('h3 a')!.setAttribute('href', cyclePath(doc));
   text('.organisation', doc.org_name);
   text('.summary', facts.summary);
   text('.context', facts.context);

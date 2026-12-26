@@ -9,6 +9,18 @@ begin
   perform set_config('request.jwt.claims', case when p_sub is null then '' else json_build_object('sub', p_sub)::text end, false);
   execute format('set role %I', p_role);
 end $$;
+-- Match both the SQLSTATE and the application error code from the statement under test.
+create or replace function t.expect_publish_error(q text, code text, msg text, expected_state text default 'P0001') returns void language plpgsql as $$
+begin
+  begin
+    execute q;
+  exception when raise_exception or insufficient_privilege then
+    if sqlstate <> expected_state or split_part(sqlerrm, ' ', 1) <> code then raise; end if;
+    raise notice 'ok - %', msg;
+    return;
+  end;
+  raise exception 'FAIL: % (expected %)', msg, code;
+end $$;
 grant usage on schema t to anon, authenticated, service_role;
 grant execute on all functions in schema t to anon, authenticated, service_role;
 
@@ -30,7 +42,7 @@ insert into public.cycle(id, programme_id, label, deadline_at, official_url, app
  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000f1', '2027 intake', now() + interval '20 days',
   'https://example.org/scholarship', 'https://apply.example.org/form', '{NG}', '{200L,300L,400L}'),
  ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000f1', '2028 intake', now() + interval '380 days',
-  'https://example.org/scholarship', 'https://evil.example.net/phish', '{NG}', '{200L}');
+  'https://example.org/scholarship', 'https://apply.example.org/form', '{NG}', '{200L}');
 insert into public.cycle_evidence(cycle_id, field, url, quote) values
  ('00000000-0000-0000-0000-0000000000c1', 'deadline', 'https://example.org/scholarship', 'Applications close on the date shown.');
 
@@ -48,10 +60,10 @@ do $$ begin update public.cycle set status = 'published' where id = '00000000-00
 reset role;
 
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
-do $$ begin update public.cycle set status = 'published' where id = '00000000-0000-0000-0000-0000000000c1'; raise exception 'FAIL: direct publish allowed';
-exception when raise_exception then raise notice 'ok - T03 editors cannot bypass publish_cycle() with a direct status update'; end $$;
-do $$ begin perform public.publish_cycle('00000000-0000-0000-0000-0000000000c2'); raise exception 'FAIL: published without evidence';
-exception when raise_exception then raise notice 'ok - T04a publishing without evidence is refused'; end $$;
+select t.expect_publish_error($q$update public.cycle set status = 'published' where id = '00000000-0000-0000-0000-0000000000c1'$q$,
+  'GB010', 'T03 editors cannot bypass publish_cycle() with a direct status update');
+select t.expect_publish_error($q$select public.publish_cycle('00000000-0000-0000-0000-0000000000c2')$q$,
+  'GB023', 'T04a publishing without evidence is refused');
 select t.ok((public.publish_cycle('00000000-0000-0000-0000-0000000000c1') ->> 'version_id') is not null, 'T04b editor publishes with evidence');
 -- an unpublished edit must not leak to the public catalogue
 update public.cycle set benefit = 'SECRET DRAFT EDIT' where id = '00000000-0000-0000-0000-0000000000c1';
@@ -120,11 +132,11 @@ select t.ok((select filter_reason from public.click where token = 'tok4') = 'bur
 reset role;
 
 -- ------------------------------------------------------------------ T20 publish-time link and quarantine rules
-reset role;
+update public.cycle set apply_url='https://evil.example.net/phish' where id = '00000000-0000-0000-0000-0000000000c2';
 insert into public.cycle_evidence(cycle_id, field, url, quote) values ('00000000-0000-0000-0000-0000000000c2', 'deadline', 'https://example.org/scholarship', 'Closes in 2028.');
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
-do $$ begin perform public.publish_cycle('00000000-0000-0000-0000-0000000000c2'); raise exception 'FAIL: editor published an off-domain apply link';
-exception when insufficient_privilege then raise notice 'ok - T20a an editor cannot publish an off-domain apply link'; end $$;
+select t.expect_publish_error($q$select public.publish_cycle('00000000-0000-0000-0000-0000000000c2')$q$,
+  'GB031', 'T20a an editor cannot publish an off-domain apply link', '42501');
 reset role;
 delete from public.cycle_evidence where cycle_id = '00000000-0000-0000-0000-0000000000c2';
 
@@ -140,17 +152,19 @@ update public.cycle set apply_url = (select snapshot ->> 'apply_url' from public
   allowed_domains = '{}' where id = '00000000-0000-0000-0000-0000000000c1';
 
 -- ------------------------------------------------------------------ T09 withdrawal blocks /go immediately and notifies savers
+-- Clear the fixture build debounce bucket so this assertion must observe the withdrawal itself.
+delete from public.outbox where channel='build';
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
 select t.ok((public.withdraw_cycle('00000000-0000-0000-0000-0000000000c1', 'organiser cancelled') ->> 'notified')::int = 2, 'T09a both savers get a withdrawal notice');
 reset role;
 select t.as_user('service_role', null);
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c1', null, 'ip9', 'browser', false, 'web') ->> 'blocklisted')::boolean, 'T09b /go sees the block before any rebuild');
-select t.ok(exists (select 1 from public.outbox where channel = 'build'), 'T09c a site rebuild is queued');
+select t.ok(exists (select 1 from public.outbox where channel = 'build' and payload->>'reason' = 'withdraw 00000000-0000-0000-0000-0000000000c1'), 'T09c a site rebuild is queued');
 reset role;
 -- republish for later tests
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000a1');
-do $$ begin perform public.publish_cycle('00000000-0000-0000-0000-0000000000c1'); raise exception 'FAIL: republished withdrawn';
-exception when raise_exception then raise notice 'ok - T09d a withdrawn cycle cannot be silently republished'; end $$;
+select t.expect_publish_error($q$select public.publish_cycle('00000000-0000-0000-0000-0000000000c1')$q$,
+  'GB022', 'T09d a withdrawn cycle cannot be silently republished');
 reset role;
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
 do $$ begin perform public.reinstate_cycle('00000000-0000-0000-0000-0000000000c1', 'x'); raise exception 'FAIL: editor reinstated';
@@ -171,8 +185,8 @@ select t.ok((public.submit_report('00000000-0000-0000-0000-0000000000c1', 'scam'
 select t.ok((public.go_resolve('00000000-0000-0000-0000-0000000000c1', null, 'ip10', 'browser', false, 'web') ->> 'blocklisted')::boolean, 'T10d quarantined cycle is blocked at /go');
 reset role;
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
-do $$ begin perform public.publish_cycle('00000000-0000-0000-0000-0000000000c1'); raise exception 'FAIL: editor cleared a quarantine';
-exception when insufficient_privilege then raise notice 'ok - T20b an editor cannot republish a quarantined cycle'; end $$;
+select t.expect_publish_error($q$select public.publish_cycle('00000000-0000-0000-0000-0000000000c1')$q$,
+  'GB032', 'T20b an editor cannot republish a quarantined cycle', '42501');
 reset role;
 select t.as_user('service_role', null);
 reset role;
@@ -189,7 +203,7 @@ insert into public.outbox(channel, priority, recipient, template, dedupe_key) va
 select t.as_user('service_role', null);
 create temp table claimed as select * from public.outbox_claim('email', 300, 45, 1000);
 select t.ok((select count(*) from claimed where priority in ('P0','P1')) = 3, 'T11a all urgent messages claimed under quota pressure');
-select t.ok((select count(*) from claimed where priority = 'P3') = 252, 'T11b digests limited to quota minus reserve (300 - 3 - reserveFor(300) = 45)');
+select t.ok((select count(*) from claimed where priority = 'P3') = 200, 'T11b the digest subcap holds even with a larger requested budget');
 reset role;
 insert into public.suppression(email, reason) values ('bounced@example.test', 'hard_bounce');
 insert into public.outbox(channel, priority, recipient, template, dedupe_key) values
@@ -216,15 +230,21 @@ select t.ok(public.subscribe_request('bounced@example.test', '{digest_email}', '
 reset role;
 
 -- ------------------------------------------------------------------ T13 publication verification (ADR-14)
+select app.set_status('00000000-0000-0000-0000-0000000000c1', 'published');
 select t.as_user('service_role', null);
-select t.ok(public.mark_version_live((select max(id) from public.publication_version where cycle_id = '00000000-0000-0000-0000-0000000000c1'), 'wrong') = 'mismatch', 'T13a hash mismatch marks the version failed');
-select t.ok(public.mark_version_live((select max(id) from public.publication_version where cycle_id = '00000000-0000-0000-0000-0000000000c1'),
-            (select snapshot_hash from public.publication_version where cycle_id = '00000000-0000-0000-0000-0000000000c1' order by id desc limit 1)) = 'live', 'T13b matching hash marks it live');
+select version_id, snapshot_hash from public.pending_versions()
+ where programme_slug='example-undergrad-scholarship/00000000-0000-0000-0000-0000000000c1' \gset
+select t.ok(public.mark_version_live(:version_id, 'wrong') = 'mismatch', 'T13a hash mismatch marks the version failed');
+select t.ok((select build_status='failed' from public.publication_version where id=:version_id)
+            and exists (select from public.pending_versions() where version_id=:version_id and snapshot_hash=:'snapshot_hash'),
+            'T13b failed current version remains in the verification queue');
+select t.ok((select public.mark_version_live(version_id, snapshot_hash)
+             from public.pending_versions() where version_id=:version_id)='live', 'T13c retry processes the failed version');
+select t.ok(not exists (select from public.pending_versions() where version_id=:version_id)
+            and (select build_status='live' from public.publication_version where id=:version_id), 'T13d verified version leaves the queue');
 reset role;
 
 -- ------------------------------------------------------------------ T14 placements never change the organic catalogue (ADR-15)
-update public.edge_blocklist set reason = reason; -- no-op
-select app.set_status('00000000-0000-0000-0000-0000000000c1', 'published');
 create temp table before_pl as select doc from public.v_public_cycle order by cycle_id;
 insert into public.campaign(id, product, price_ngn, status) values ('00000000-0000-0000-0000-0000000000d1', 'sponsored_listing', 12000, 'active');
 insert into public.placement(campaign_id, cycle_id, slot, starts_at, ends_at)
@@ -281,7 +301,7 @@ select t.as_user('service_role', null);
 select t.ok(public.build_weekly_digest(now(), 5) = 0, 'T17a a thin week (fewer than 5 items) sends no digest');
 select t.ok(public.build_weekly_digest(now(), 1) = (select count(*) from public.subscriber where status = 'active'), 'T17b one digest per active subscriber');
 select t.ok(public.build_weekly_digest(now(), 1) = 0, 'T17c digest is idempotent within the ISO week');
-select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ->> 'page_url') like 'https://%/p/example-undergrad-scholarship', 'T17d email context exposes public fields and links');
+select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ->> 'page_url') like 'https://%/p/example-undergrad-scholarship/00000000-0000-0000-0000-0000000000c1', 'T17d email context exposes public fields and links');
 select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ? 'risk_score') = false, 'T17e email context does not leak internal fields');
 reset role;
 -- c1 still carries the T10 'reports:' block, so only an admin may republish it (GB-F-010 / LOG-02; was an editor before 0007)
@@ -289,7 +309,7 @@ select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000a1');
 select public.publish_cycle('00000000-0000-0000-0000-0000000000c1');
 reset role;
 select t.as_user('service_role', null);
-select t.ok((select count(*) from public.pending_versions() where programme_slug = 'example-undergrad-scholarship') = 1, 'T17f a new publication waits in the verification queue until the deployed page matches');
+select t.ok((select count(*) from public.pending_versions() where programme_slug = 'example-undergrad-scholarship/00000000-0000-0000-0000-0000000000c1') = 1, 'T17f a new publication waits in the verification queue until the deployed page matches');
 reset role;
 
 select t.as_user('service_role', null);
@@ -313,8 +333,8 @@ insert into public.cycle_evidence(cycle_id, field, url, quote) values ('00000000
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000e1');
 do $$ begin update public.cycle set risk_score = 0 where id = '00000000-0000-0000-0000-0000000000c3'; raise exception 'FAIL: editor lowered risk';
 exception when insufficient_privilege then raise notice 'ok - T22a an editor cannot lower a risk score'; end $$;
-do $$ begin perform public.publish_cycle('00000000-0000-0000-0000-0000000000c3'); raise exception 'FAIL: fee cycle published by editor';
-exception when insufficient_privilege then raise notice 'ok - T22b a fee-charging cycle needs an admin even if the editor scored it low'; end $$;
+select t.expect_publish_error($q$select public.publish_cycle('00000000-0000-0000-0000-0000000000c3')$q$,
+  'GB025', 'T22b a fee-charging cycle needs an admin even if the editor scored it low', '42501');
 reset role;
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000a1');
 select t.ok((public.publish_cycle('00000000-0000-0000-0000-0000000000c3') ->> 'version_id') is not null, 'T22c an admin can publish it');

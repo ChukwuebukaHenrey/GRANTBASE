@@ -8,7 +8,8 @@ import Base from '../../layouts/Base.astro';
 import Arrow from '../../components/Arrow.astro';
 import { freeToApply, listingBoundary, reviewExpiry, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
 import { levelsText, statesText, fundingText, deadlineText, shortDate, closedNotice, listingJsonLd, isOpen } from '../../../../../packages/catalogue/src/display.ts';
-import { safeJson } from '../../../../../packages/catalogue/src/web.ts';
+import { cyclePath } from '../../../../../packages/catalogue/src/routes.ts';
+import { canonicalPath, safeJson } from '../../../../../packages/catalogue/src/web.ts';
 import { safeTarget } from '../../../../../packages/platform/src/index.ts';
 import { bySlug, TYPE_LABEL, type Row } from '../../lib/data';
 import { needsStagingFeeReview } from '../../lib/staging-listing';
@@ -22,7 +23,7 @@ const officialSource = feeReview ? safeTarget(d.official_url, approved) : null;
 const requirementsUrl = officialSource ? (officialSource.ok ? officialSource.href : null) : d.official_url;
 const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
 const quoted = new Set(evidence.map((e) => e.field.split('.')[0]));
-const pageUrl = new URL(`/p/${d.programme_slug}`, Astro.site).href;
+const pageUrl = new URL(cyclePath(d), Astro.site).href;
 const jsonLd = listingJsonLd(d, pageUrl);
 const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
 const canAssess = !!d.eligibility?.verified && !!d.eligibility.rule && !d.eligibility.source_conflict;
@@ -32,12 +33,12 @@ const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
 const {formsPaused: reportPaused, digestPaused, remindersPaused} = availability(Astro.site);
 const destination = host(d.apply_url ?? d.official_url);
-const saveHref = `/account?next=${encodeURIComponent(`/p/${d.programme_slug}`)}&save=${d.cycle_id}`;
+const saveHref = `/account?next=${encodeURIComponent(canonicalPath(Astro.url.pathname))}&save=${d.cycle_id}`;
 const statusBadge = closed
   ? (d.status === 'published' && d.open_when_checked ? 'Registration needs rechecking' : 'Closed')
   : (d.open_when_checked ? 'Open when checked' : 'Open');
 ---
-<Base title={`${d.programme_name} (${d.label})`} description={d.summary} noindex={closed}>
+<Base canonicalPathname={cyclePath(d)} title={`${d.programme_name} (${d.label})`} description={d.summary} noindex={closed}>
   <Fragment slot="head">
     <link rel="preload" href="/listing-return.js" as="script" />
     <meta name="gb-version" content={String(d.version_id)} />
@@ -48,7 +49,7 @@ const statusBadge = closed
   <script is:inline src="/listing-return.js"></script>
   {notice && <p class="card closed-banner" role="status"><strong>{notice.title}</strong> {notice.body}{!digestPaused && <> <a href="/subscribe">Get the weekly digest</a> to hear about new opportunities like this one.</>}</p>}
 
-  <div data-pagefind-body data-pagefind-filter={`type:${d.type}`}>
+  <div data-pagefind-body={Astro.params.cycle ? true : undefined} data-pagefind-filter={`type:${d.type}`}>
     <section class="detail-head" data-type={d.type} data-cycle={d.cycle_id}>
       <div class="overview">
       <div class="heading-art"><Artwork kind={d.type} /></div>

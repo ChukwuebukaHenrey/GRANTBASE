@@ -1,4 +1,3 @@
-import { alertEmail } from './alert-email.mjs';
 import { fetchRecovery } from './recovery.mjs';
 
 const INTERVAL_MS = 15 * 60 * 1000;
@@ -8,8 +7,6 @@ const TIMEOUT_MS = 6000;
 const JSON_LIMIT = 4096;
 const STATE_KEY = 'watchdog-v1';
 const PAGES = 'https://grantbase-staging.pages.dev';
-const BREVO = 'https://api.brevo.com/v3/smtp/email';
-const ALERT_LOGO_URL = `${PAGES}/email/grantbase.png`;
 const ALERT_RECEIPT_TTL_SECONDS = 7 * 24 * 60 * 60;
 const ALERT_WINDOW_MS = 2 * 60 * 60 * 1000;
 const ALERT_ATTEMPTS_PER_WINDOW = 4;
@@ -149,22 +146,8 @@ function alertProvider(env) {
       return null;
     }
   }
-  if (!env.ALERT_BREVO_API_KEY) return null;
-  const sender = env.ALERT_FROM_EMAIL ?? '';
-  const recipient = env.ALERT_TO_EMAIL ?? '';
-  if (!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(sender)
-    || !/^[a-z0-9.+]+@gmail\.com$/i.test(recipient)) {
-    log('watchdog_alert_failed', { reason: 'invalid_mail_binding' });
-    return null;
-  }
-  return {
-    name: 'brevo',
-    url: BREVO,
-    apiKey: env.ALERT_BREVO_API_KEY,
-    sender: { email: sender, name: env.ALERT_FROM_NAME || 'GrantBase Watchdog' },
-    recipient,
-    brandLogo: env.ALERT_BRAND_LOGO_URL ?? ALERT_LOGO_URL,
-  };
+  // Direct provider sends bypass the database reservation and are disabled.
+  return null;
 }
 
 async function deliveryUuid(id) {
@@ -190,39 +173,23 @@ async function signWebhook(token, body) {
 async function alertTransition(provider, alert) {
   const deliveryId = await deliveryUuid(alert.id);
   const headers = { 'Content-Type': 'application/json' };
-  let body;
-  if (provider.name === 'brevo') {
-    headers['api-key'] = provider.apiKey;
-    body = JSON.stringify({
-      sender: provider.sender,
-      to: [{ email: provider.recipient }],
-      ...alertEmail(alert.event, alert.snapshot, provider.brandLogo, alert.incident),
-      headers: { idempotencyKey: deliveryId },
-      tags: ['grantbase-staging-watchdog'],
-    });
-  } else {
-    body = JSON.stringify({
-      source: 'grantbase-staging-watchdog',
-      ...alert.snapshot,
-      event: alert.event,
-      id: alert.id,
-      incident: alert.incident ?? undefined,
-    });
-    headers['Idempotency-Key'] = alert.id;
-    if (provider.token) {
-      headers['X-Watchdog-Delivery-Id'] = deliveryId;
-      Object.assign(headers, await signWebhook(provider.token, body));
-    }
+  const body = JSON.stringify({
+    source: 'grantbase-staging-watchdog',
+    ...alert.snapshot,
+    event: alert.event,
+    id: alert.id,
+    incident: alert.incident ?? undefined,
+  });
+  headers['Idempotency-Key'] = alert.id;
+  if (provider.token) {
+    headers['X-Watchdog-Delivery-Id'] = deliveryId;
+    Object.assign(headers, await signWebhook(provider.token, body));
   }
 
   const outcome = await withResponse(provider.url, {
     method: 'POST', headers, body,
   }, async (response) => {
     if (response.ok) return { ok: true };
-    if (provider.name === 'brevo' && response.status === 400) {
-      const { value } = await readJson(response);
-      if (value?.code === 'duplicate_parameter') return { ok: true };
-    }
     return { ok: false, reason: 'http_error', httpStatus: response.status };
   });
   if (!outcome.ok) {

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, isolate, seedSession } from './lib/base.ts';
+import { test, expect, isolate, seedSession, STAGING_URL } from './lib/base.ts';
 
 async function openDraft(page: Page, mode: 'admin'|'editor'|'conflict'|'mismatch') {
   await isolate(page, true);
@@ -32,9 +32,8 @@ async function openDraft(page: Page, mode: 'admin'|'editor'|'conflict'|'mismatch
     };
     return route.fulfill({json:tables[key] ?? []});
   });
-  await page.goto('/admin');
-  // The local fixture build normally uses localhost. Exercise its staging-specific requirement.
-  await page.locator('#org-review').evaluate(node => { node.dataset.required='true'; });
+  await page.goto(STAGING_URL + '/admin');
+  await expect(page.locator('#org-review')).toHaveAttribute('data-required', 'true');
   await expect(page.locator('#app')).toBeVisible();
   if (await page.locator('#queue-picker').isVisible()) await page.locator('#queue-picker').selectOption('draft');
   else await page.locator('[data-q=draft]').click();

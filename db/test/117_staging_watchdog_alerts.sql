@@ -15,11 +15,14 @@ select u.email as owner from auth.users u join public.staff s on u.id=s.user_id
   where role='admin' and email_confirmed_at is not null limit 1 \gset
 select floor(extract(epoch from now()))::bigint as stamp,
   '{"source":"grantbase-staging-watchdog","id":"grantbase-staging-watchdog-test-fixture1","event":"test"}' as body \gset
-select encode(extensions.hmac(:'stamp'||'.'||:'body',repeat('x',64),'sha256'),'hex') as sig \gset
+select encode(extensions.hmac(:'stamp'||'.'||:'body',repeat('x',64),'sha256'),'hex') as sig,
+  encode(extensions.hmac((:stamp-600)::text||'.'||:'body',repeat('x',64),'sha256'),'hex') as stale_sig \gset
 set local role service_role;
 select t.ok(public.reserve_staging_alert(:stamp,:'sig',:'body'||' ',:'owner')='deny'
   and public.reserve_staging_alert(:stamp,:'sig',:'body','other@example.invalid')='deny'
-  and public.reserve_staging_alert(:stamp-600,:'sig',:'body',:'owner')='deny','WA02 bad body, wrong inbox and stale signature fail closed');
+  and public.reserve_staging_alert(:stamp,repeat('0',64),:'body',:'owner')='deny','WA02a invalid body, wrong inbox and bad signature fail closed');
+select t.ok(public.reserve_staging_alert(:stamp-600,:'stale_sig',:'body',:'owner')='deny',
+  'WA02b a properly signed stale request fails closed');
 select t.ok(public.reserve_staging_alert(:stamp,:'sig',:'body',:'owner')='send','WA03 verified request');
 select t.ok(public.reserve_staging_alert(:stamp,:'sig',:'body',:'owner')='busy','WA04 in-flight replay');
 select t.ok(public.complete_staging_alert('grantbase-staging-watchdog-test-fixture1'),'WA05 receipt recorded');

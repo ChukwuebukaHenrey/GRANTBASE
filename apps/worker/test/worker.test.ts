@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, verifyPaystack, verifyTurnstile, redactRoute, type Env, type Db } from '../src/index.ts';
 import { buildIcs } from '../src/ics.ts';
+import { createHmac } from 'node:crypto';
 import { placementSig } from '../../../packages/platform/src/index.ts';
 
 const env: Env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_KEY: 'svc', TURNSTILE_SECRET: 'ts', IP_HASH_SECRET: 'ih', UNSUBSCRIBE_SECRET: 'us',
@@ -23,10 +24,16 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 test('W-01 /go redirects a healthy published listing', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const db = fakeDb({ go_resolve: { found: true, status: 'published', url: 'https://apply.example.org/f', official_domain: 'example.org', allowed_domains: ['apply.example.org'], blocklisted: false, allowed: true, risk_score: 0, published_hours_ago: 200 } }, calls);
-  const r = await handle(req(`/go/${CY}?t=tok&s=email`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile' } }), env, { db });
+  const before = new Date().toISOString().slice(0, 10);
+  const r = await handle(req(`/go/${CY}?t=tok&s=email`, { headers: { 'User-Agent': 'Mozilla/5.0 Chrome/120 Mobile', 'CF-Connecting-IP': '102.89.1.1' } }), env, { db });
+  const days = new Set([before, new Date().toISOString().slice(0, 10)]);
   assert.equal(r.status, 302); assert.equal(r.headers.get('Location'), 'https://apply.example.org/f');
   assert.equal(calls[0][1].p_ua_class, 'browser'); assert.equal(calls[0][1].p_token, 'tok');
-  assert.ok(!String(calls[0][1].p_ip_hash).includes('102'));
+  for (const [key, value] of [['p_ip_hash', '102.89.1.1'], ['p_net', 'v4/24:102.89.1']]) {
+    const expected = [...days].map(day => createHmac('sha256', env.IP_HASH_SECRET + ':' + day)
+      .update(value).digest().subarray(0, 12).toString('base64url'));
+    assert.ok(expected.includes(String(calls[0][1][key])), key);
+  }
 });
 test('W-02 /go fails closed when the database is unreachable (no Location header)', async () => {
   const r = await handle(req(`/go/${CY}`), env, { db: fakeDb({ go_resolve: new Error('timeout') }) });
@@ -118,12 +125,14 @@ test('production only accepts weekly digest signups', async () => {
 });
 test('W-06a a subscription request requires a valid weekly consent version before verifying the form', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
-  const fetcher: typeof fetch = async () => assert.fail('Turnstile was called');
+  let fetches = 0;
+  const fetcher: typeof fetch = async () => { fetches++; return Response.json({ success: false }); };
   for (const version of [' ', 'digest-daily-v1']) {
     const r = await handle(post('/api/subscribe', { email: 'a@b.co', consent: true, turnstile: 'x' }),
       { ...env, CONSENT_TEXT_VERSION: version }, { db: fakeDb({}, calls), fetcher });
     assert.equal(r.status, 503);
   }
+  assert.equal(fetches, 0, 'Turnstile must not be called');
   assert.deepEqual(calls, []);
 });
 test('W-06b IPv6 subscriber requests share a /64 quota and preserve the delivery address', async () => {
@@ -361,7 +370,7 @@ test('W-15 /go redirects a canonical target (uppercase host normalised; explicit
 test('W-16 /go: prefetch is filtered; a placement id is sent only when its signature verifies (SEC-48)', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const db = fakeDb({ go_resolve: goRow({}) }, calls);
-  const penv: Env = { ...env, PLACEMENT_SECRET: 'p-secret' };
+  const penv: Env = { ...env, PAID_PLACEMENTS_ENABLED: 'true', PLACEMENT_SECRET: 'p-secret' };
   const ua = 'Mozilla/5.0 (Linux; Android 11; CUBOT P50) Chrome/120 Mobile Safari/537.36';
   await handle(req(`/go/${CY}`, { headers: { 'User-Agent': ua, 'Sec-Purpose': 'prefetch' } }), penv, { db });
   assert.equal(calls[0][1].p_ua_class, 'preview'); assert.equal(calls[0][1].p_placement, null);
@@ -370,9 +379,11 @@ test('W-16 /go: prefetch is filtered; a placement id is sent only when its signa
   assert.equal(calls[1][1].p_ua_class, 'browser'); assert.equal(calls[1][1].p_placement, 17);
   await handle(req(`/go/${CY}?p=17`, { headers: { 'User-Agent': ua } }), penv, { db });           // unsigned
   await handle(req(`/go/${CY}?p=17.${'A'.repeat(16)}`, { headers: { 'User-Agent': ua } }), penv, { db });   // forged
-  await handle(req(`/go/${CY}?p=17.${sig}`, { headers: { 'User-Agent': ua } }), env, { db });     // no PLACEMENT_SECRET configured
+  await handle(req(`/go/${CY}?p=17.${sig}`, { headers: { 'User-Agent': ua } }), { ...env, PAID_PLACEMENTS_ENABLED: 'true' }, { db });     // no PLACEMENT_SECRET configured
   await handle(req(`/go/${CY}?p=abc`), penv, { db });
-  for (const i of [2, 3, 4, 5]) assert.equal(calls[i][1].p_placement, null, `call ${i}`);
+  await handle(req(`/go/${CY}?p=17.${sig}`), { ...penv, PAID_PLACEMENTS_ENABLED: undefined }, { db });
+  await handle(req(`/go/${CY}?p=17.${sig}`), { ...penv, PAID_PLACEMENTS_ENABLED: 'false' }, { db });
+  for (const i of [2, 3, 4, 5, 6, 7]) assert.equal(calls[i][1].p_placement, null, `call ${i}`);
 });
 test('W-16c /go: the network key is sent; IPv6 addresses of one /64 share an ip_hash (SEC-47)', async () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
@@ -519,8 +530,10 @@ test('W-21 rate limiter: missing binding or a failing limiter fails closed for p
 });
 test('W-22 an unexpected exception becomes a plain 500 with no internals', async () => {
   const boom: Db = { async rpc() { throw new Error('secret detail'); } };
-  const r = await handle(req(`/go/${CY}`), env, { db: { rpc: async () => { throw new Error('x'); } } });
-  assert.equal(r.status, 200);   // /go fails closed to the interstitial, not an error
+  const broken = { ...env, get SITE_ORIGIN(): string { throw new Error('secret detail'); } };
+  const r = await handle(req('/confirm'), broken);
+  assert.equal(r.status, 500);
+  assert.deepEqual(await r.json(), { error: { code: 'internal', message: 'Something went wrong. Please try again shortly.' } });
   const r2 = await handle(post('/api/enquiry', { org_name: 'o', contact_name: 'n', contact_email: 'a@b.co', product: 'other', turnstile: 'x' }), env, { db: boom, fetcher: turnstileOk });
   assert.equal(r2.status, 503); assert.ok(!(await r2.text()).includes('secret detail'));
 });

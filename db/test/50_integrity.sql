@@ -153,7 +153,7 @@ select t.refused($q$update public.programme set official_home_url = 'https://evi
 select t.refused($q$update public.cycle set allowed_domains = '{Forms.Partner.com}' where id = t.c7(3)$q$, 'GB042', 'I14c an allowed domain must be a lowercase host');
 select t.refused($q$update public.cycle set allowed_domains = '{forms.partner.com:443}' where id = t.c7(3)$q$, 'GB042', 'I14d an allowed domain cannot carry a port');
 update public.cycle set allowed_domains = '{forms.partner.com}' where id = t.c7(3);
-select t.ok(true, 'I14e a plain allowed domain is accepted');
+select t.ok((select allowed_domains = '{forms.partner.com}' from public.cycle where id = t.c7(3)), 'I14e a plain allowed domain is accepted');
 select t.as_owner();   -- app.* risk helpers are not granted to API roles
 select t.ok(app.snapshot_risk('{"apply_url":"https://integritytrust.org:x@bit.ly/abc","official_domain":"integritytrust.org"}') >= 45,
             'I15 structural risk sees where a browser really goes (userinfo hiding bit.ly: off-domain + shortener)');
@@ -517,7 +517,7 @@ do $$ declare u text; begin
                       'I54a a source cannot be registered on a public suffix: ' || u);
   end loop; end $$;
 insert into public.source(name, url, kind) values ('Unilag scholarships', 'https://unilag.edu.ng/integrity-test', 'portal');
-select t.ok(true, 'I54b a host under a public suffix is accepted (SEC-22)');
+select t.ok(exists (select from public.source where url='https://unilag.edu.ng/integrity-test' and kind='portal'), 'I54b a host under a public suffix is accepted (SEC-22)');
 -- SEC-23: a former editor's account can be erased; their check log stays, pseudonymous
 select t.as_user('authenticated', '00000000-0000-0007-0000-0000000000e3');
 insert into public.source(id, name, url, kind) values ('00000000-0000-0007-0001-000000000003', 'E3 portal', 'https://e3portal.example.org/', 'portal');
@@ -532,6 +532,17 @@ select t.ok((select count(*) = 1 and bool_and(checked_by is null) from public.so
             'I55b their check log row remains with no link to the erased account');
 select t.refused($q$update public.source_check set note = 'rewritten' where source_id = '00000000-0000-0007-0001-000000000003'$q$, '42501',
                  'I55c the check log is still append-only for any other change');
+
+-- A published approval must retain its author. Removing staff access is
+-- independent of the foreign key that guards the publication history.
+begin;
+delete from public.staff where user_id = '00000000-0000-0007-0000-0000000000e1';
+select t.ok(not exists(select from public.staff where user_id='00000000-0000-0007-0000-0000000000e1')
+  and exists(select from public.publication_version where cycle_id=t.c7(1) and approved_by='00000000-0000-0007-0000-0000000000e1'),
+  'I55d revoking publishing access preserves the existing approval');
+select t.refused($q$delete from auth.users where id='00000000-0000-0007-0000-0000000000e1'$q$, '23503',
+  'I55e a referenced publisher cannot be erased without a history migration');
+rollback;
 
 -- ================================================================== VII. SEC-10b saves point only at public cycles
 select t.as_user('authenticated', '00000000-0000-0007-0000-0000000000b1');

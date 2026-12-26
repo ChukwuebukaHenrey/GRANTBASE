@@ -25,7 +25,7 @@ select t.ok((select bool_and(not has_function_privilege('anon', fn, 'execute')
 
 -- Isolate the quota from earlier tests.
 update public.outbox set next_attempt_at = now() + interval '1 day' where status = 'pending';
-update public.outbox set status = 'skipped' where channel = 'email' and status in ('sending','dead');
+update public.outbox set status = 'skipped' where channel = 'email' and status in ('sending','dead','sent');
 
 select public.subscribe_request('dg-confirm@example.invalid','{digest_email}', 'v1','dg105','unused','dg-opt-out');
 insert into public.subscriber(email,status,confirmed_at,unsubscribe_token_hash)
