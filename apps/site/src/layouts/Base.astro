@@ -20,7 +20,8 @@ const path = canonicalPath(Astro.url.pathname);
 
 const staff = path === '/admin' || path.startsWith('/admin/');
 const canonical = new URL(path, Astro.site).href;
-const ogImage = new URL('/social-share.png', Astro.site).href;
+const ogImage = new URL('/social-share.png?v=c0f2e4fe', Astro.site).href;
+const ogImageAlt = 'Grantbase — Find your next opportunity. Verified scholarships, grants, internships and fellowships for Nigerian students.';
 const fullTitle = `${title} · Grantbase`;
 const nav = [
   { href: '/discover', label: 'Discover', key: 'discover' },
@@ -51,9 +52,13 @@ const year = new Date().getFullYear();
   <meta property="og:description" content={description} />
   <meta property="og:url" content={canonical} />
   <meta property="og:image" content={ogImage} />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:alt" content={ogImageAlt} />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content={ogImage} />
+  <meta name="twitter:image:alt" content={ogImageAlt} />
   <meta name="theme-color" content="#142C25" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon-48.png" type="image/png" sizes="48x48" />
