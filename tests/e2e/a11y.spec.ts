@@ -95,8 +95,14 @@ test('axe: detail with fit panel open and report form', async ({ page }, info) =
 test('axe: account signed in', async ({ page }, info) => {
   const k = KNOWN['account-signed-in@' + info.project.name] ?? KNOWN['account-signed-in']; if (k) known(k.id, k.why);
   await isolate(page, true); await seedSession(page);
+  await page.route('**/rest/v1/rpc/my_settings', r => r.fulfill({ status: 400, json: { message: 'Settings unavailable' } }));
+  // Scan the first frame of the error message, even on slow runners.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('rem-msg')!.style.animationPlayState = 'paused';
+  }));
   await page.goto('/account');
   await page.locator('#who').waitFor();
+  await expect(page.locator('#rem-msg')).toContainText('Could not load preferences');
   const v = await scan(page, 'account-signed-in', info.project.name);
   expect(v, fmt(v)).toEqual([]);
 });
