@@ -136,5 +136,6 @@ revoke all on function app.daily_ops_items() from public,anon,authenticated,serv
 -- A second pass only retries incomplete work. No duplicate HTTP checks or verified copies.
 select cron.schedule('staging-links','5,25 5 * * *',$job$select app.enqueue_staging_operation('links')$job$);
 select cron.schedule('staging-backup','5,25 3 * * *',$job$select app.enqueue_staging_operation('backup')$job$);
-select cron.schedule('staging-operations','3-58/5 * * * *','select app.refresh_staging_operations()');
+-- Allow the probe's one-minute pending window to expire before evaluating it.
+select cron.schedule('staging-operations','4-59/5 * * * *','select app.refresh_staging_operations()');
 notify pgrst,'reload schema';

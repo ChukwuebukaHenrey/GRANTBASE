@@ -16,8 +16,8 @@ Sign in as a GrantBase administrator. Resolve urgent service and link alerts, ch
 | 06:18 | Check [CNCF, Microsoft and GitHub Skills](13-sources.md#staging-opportunity-apis) | Review Source feeds for failures and Collected leads for new items |
 | 06:35 | Capture today's review counts | Open Daily approvals for current items |
 | 07:00 | Daily digest for confirmed daily subscribers, skipped if empty | Inspect planner history and outbox counts |
-| Every 15 minutes | Expire passed deadlines and stale seven-day registrations, probe the live catalogue | Review expiry history and the external status page |
-| Every 5 minutes | Dispatch and check operations | Confirm both the queue run and its HTTP response |
+| Every 15 minutes | Expire passed deadlines and stale seven-day registrations | Review expiry history and the external status page |
+| Every 5 minutes | Dispatch on the five-minute mark, sample the live catalogue two minutes later and check operations four minutes after dispatch | Confirm both the queue run and its HTTP response |
 
 The feed is deduplicated against existing listings. Other feeds remain subject to their existing permissions. Restricted sites are excluded. Add new approved pages to the exact URL list in `link-checks.ts` only after permission review. No redirects are followed. Missing pages and possible quote changes need review. A separate application URL needs a manual check. Inconclusive responses surface after two consecutive failures.
 
