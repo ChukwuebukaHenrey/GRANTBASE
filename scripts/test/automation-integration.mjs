@@ -99,6 +99,44 @@ try {
   assert.equal(await sql(`select count(*) from public.publication_version where cycle_id='${cycle_id}' and build_status='pending';`),'1');
   assert.equal(await sql(`select count(*) from public.outbox where channel='build' and status='pending' and payload->>'reason'='publish ${cycle_id}';`),'1');
   console.log('PASS: cron ticket → HTML → Telegram card → approval → one publication, canonical URL and build despite replay');
+  // Use the same local Postgres transaction and real Edge router. Fake only the clock and provider HTTP.
+  await sql(`\\i db/staging-research.sql
+    create or replace function app.research_now() returns timestamp language sql stable as $$
+      select current_setting('test.research_time')::timestamp
+    $$;
+    set local test.research_time='2031-03-01 06:05';`);
+  assert.equal(await sql("select app.submit_chatgpt_research('2031-03-01','[]');"),'t');
+  assert.equal(await sql("set local test.research_time='2031-03-01 06:30'; select app.enqueue_research_tick() is null;"),'t');
+  const lead = {title:'Test Scholarship',url:'https://education.gov.ng/test-scholarship',evidence:'Test Scholarship applications open to Nigerians.'};
+  const env = { TAVILY_API_KEY: nonce(), TAVILY_FREE_TIER_ENABLED:'true', GEMINI_API_KEY: nonce(),
+    GEMINI_FREE_TIER_ENABLED:'true', DEEPSEEK_API_KEY: nonce(), AI_MONTHLY_BUDGET_USD:'0.0032' };
+  const calls=[];
+  const transport = async url => {
+    const host = new URL(url).hostname;
+    calls.push(host);
+    if (host==='api.tavily.com') return Response.json({results:[{...lead,content:lead.evidence}]});
+    if (host==='api.deepseek.com') return new Response(null,{status:429});
+    if (host==='generativelanguage.googleapis.com') return Response.json({candidates:[
+      {finishReason:'STOP',content:{parts:[{text:JSON.stringify({leads:[lead]})}]}}]});
+    throw Error('Unknown provider');
+  };
+  for(const day of ['02','03']) {
+    const request=JSON.parse(await sql(`set local test.research_time='2031-03-${day} 06:30';
+      select app.enqueue_research_tick() as rid \\gset
+      select to_jsonb(r) from pg_temp.requests r where id=:rid;`));
+    const invoke=()=>automation(new Request(request.url,{method:'POST',headers:request.headers}),
+      {...cfg,enabled:false,research:name=>env[name]??''},rpc,transport);
+    const result=await invoke();
+    assert.equal(result.status,200);
+    assert.deepEqual(await result.json(),{processed:1,provider:'gemini',leads:1});
+    assert.equal((await invoke()).status,403);
+  }
+  assert.deepEqual(calls,['api.tavily.com','api.deepseek.com','generativelanguage.googleapis.com',
+    'api.tavily.com','generativelanguage.googleapis.com']);
+  assert.equal(await sql("select count(*) from app.research_lead;"),'1');
+  assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'1');
+  assert.equal(await sql("select app.research_status()->>'monthly_micros';"),'3200');
+  console.log('PASS: ChatGPT empty receipt, fallback after silence, DeepSeek 429, Gemini, budget, duplicate and replay');
 } finally {
   pg.stdin.end('rollback;\n\\q\n');
 }

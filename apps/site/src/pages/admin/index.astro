@@ -4,7 +4,7 @@
 // Screen spec: docs/05-screens.md §A1–A4.
 import Stamp from '../../components/Stamp.astro';
 import Base from '../../layouts/Base.astro';
-const dailyEnabled = Astro.site?.hostname === 'grantbase-staging.pages.dev' ||
+const stagingQueuesEnabled = Astro.site?.hostname === 'grantbase-staging.pages.dev' ||
   (Astro.site?.hostname === '127.0.0.1' && import.meta.env.PUBLIC_SUPABASE_URL === 'https://fixture-test.supabase.co');
 const reviewFields = [
   ['source', 'Official source', 'official_url'],
@@ -37,7 +37,8 @@ const confirmations = [
       </div>
       <nav aria-label="Queues" class="queues">
       <label class="mobile-queues"><span class="visually-hidden">Choose queue</span><select id="queue-picker"></select></label>
-      {dailyEnabled && <button class="btn secondary" data-q="daily" data-admin-only hidden>Daily approvals</button>}
+      {stagingQueuesEnabled && <button class="btn secondary" data-q="daily" data-admin-only hidden>Daily approvals</button>}
+      {stagingQueuesEnabled && <button class="btn secondary" data-q="research">Research</button>}
       <button class="btn secondary" data-q="catalogue">Catalogue review</button>
       <button class="btn secondary" data-q="draft">Drafts</button>
       <button class="btn secondary" data-q="in_review">In review</button>
@@ -57,7 +58,7 @@ const confirmations = [
     <div class="workspace-main">
     <header class="workspace-heading">
       <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p>
-        {dailyEnabled && <a id="daily-queue-link" href="/admin?queue=daily" class="btn small" hidden>Daily approvals</a>}
+        {stagingQueuesEnabled && <a id="daily-queue-link" href="/admin?queue=daily" class="btn small" hidden>Daily approvals</a>}
         <p id="quarantine-incident" class="quarantine-incident" role="status" hidden><span id="quarantine-incident-copy"></span> <a id="quarantine-incident-link" href="#quarantined" hidden>Review quarantined listings</a> <button type="button" id="quarantine-incident-retry" class="btn secondary small" hidden>Try again</button></p>
       </div>
       <Stamp kind="file" />
@@ -73,6 +74,28 @@ const confirmations = [
         <button type="button" class="btn secondary small" hidden>Refresh</button>
       </div>
     </template>
+    {stagingQueuesEnabled && <template id="research-intro">
+      <div class="research-intro">
+        <div><h2>Scholarship leads</h2><p>Verify eligibility, funding and deadlines on the organiser’s page before adding a listing.</p>
+          <p data-research-run aria-live="polite">Checking today’s research run…</p></div>
+        <div><span role="status" tabindex="-1">Loading research leads…</span>
+          <button type="button" class="btn secondary small" hidden>Refresh</button></div>
+      </div>
+      <ul class="research-items" aria-label="Scholarship leads"></ul>
+    </template>}
+    {stagingQueuesEnabled && <template id="research-item">
+      <li class="research-item">
+        <p class="research-meta"><span></span> · Found <time></time></p>
+        <h3></h3>
+        <blockquote></blockquote>
+        <div class="research-actions">
+          <a target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer"></a>
+          <button type="button" class="btn secondary small" data-action="draft">Start draft</button>
+          <button type="button" class="btn secondary small" data-action="dismiss">Dismiss</button>
+        </div>
+        <p class="research-notice" role="alert"></p>
+      </li>
+    </template>}
     <template id="review-filter">
       <div class="review-filter">
         <label>Search queue <input type="search" placeholder="Programme or cycle" autocomplete="off" /></label>
@@ -254,6 +277,7 @@ const confirmations = [
     import { safeTarget } from '../../../../../packages/platform/src/index.ts';
     import { eligibilityPanel } from '../../lib/editorEligibility';
     import { readDailyReview, renderDailyReview } from '../../lib/dailyReview';
+    import { showResearchQueue } from '../../lib/researchQueue';
     import { queueTiming, reviewGroups, weeklyGroups, type QueueRow } from '../../lib/editorQueue';
     import { deadlineTimer } from '../../scripts/deadline-updates';
     import type { RuleProblem } from '../../../../../packages/eligibility/src/engine.ts';
@@ -262,6 +286,7 @@ const confirmations = [
     const main = document.getElementById('main')!;
     const $ = <T extends HTMLElement = HTMLElement>(s: string) => main.querySelector<T>(s)!;
     const dailyLink = main.querySelector<HTMLAnchorElement>('#daily-queue-link');
+    const researchIntro = main.querySelector<HTMLTemplateElement>('#research-intro');
     const devpostLeadAdvice = 'Review this event manually. Write original text and link to the official event page. Avoid copying Devpost content, using its branding or implying affiliation. Keep the listing in draft until you have separate, verified organiser evidence.';
     function showDevpostLeadOrigin(link: HTMLAnchorElement) {
       const origin = $('#lead-origin');
@@ -280,16 +305,16 @@ const confirmations = [
       button.onclick = retry;
       box.replaceChildren(warning, button);
     }
-    // A standalone daily link and the existing cycle links are safe sign-in destinations.
+    // Preserve recognised staff queue and cycle links across sign-in.
     type LinkedQueue = 'draft' | 'in_review' | 'published';
     type ReviewStatus = LinkedQueue | 'quarantined';
-    type QueueView = LinkedQueue | 'catalogue' | 'daily';
+    type QueueView = LinkedQueue | 'catalogue' | 'daily' | 'research';
     type StaffLink = {queue: QueueView; cycle?: undefined} | {queue: LinkedQueue; cycle: string};
     function canLink(q: string): q is LinkedQueue {
       return q === 'draft' || q === 'in_review' || q === 'published';
     }
     function canBrowse(q: string): q is QueueView {
-      return q === 'catalogue' || q === 'daily' && !!dailyLink || canLink(q);
+      return q === 'catalogue' || q === 'daily' && !!dailyLink || q === 'research' && !!researchIntro || canLink(q);
     }
     function reviewLink(id: string, q: LinkedQueue) {
       return '/admin?cycle=' + encodeURIComponent(id) + (q === 'published' ? '' : '&queue=' + q);
@@ -310,8 +335,10 @@ const confirmations = [
     const params = new URLSearchParams(location.search);
     const linked = readStaffLink(params);
     const { data: u, error: authError } = await supabase.auth.getUser();
-    const activeViewer = u.user ? protectView(u.user.id, () => dailyLink && new URLSearchParams(location.search).get('queue') === 'daily'
-      ? queueLink('daily') : location.pathname) : () => false;
+    const activeViewer = u.user ? protectView(u.user.id, () => {
+      const link = readStaffLink(new URLSearchParams(location.search));
+      return link?.queue === 'daily' || link?.queue === 'research' ? queueLink(link.queue) : location.pathname;
+    }) : () => false;
     const { data: me, error: roleError } = u.user ? await supabase.from('staff').select('role').eq('user_id', u.user.id).maybeSingle() : { data: null, error: null };
     if (roleError || (authError && authError.name !== 'AuthSessionMissingError')) {
       return failed($('#gate-status'), 'Could not confirm your access.', () => location.reload());
@@ -1158,7 +1185,7 @@ const confirmations = [
     };
     $('#close-editor').onclick = () => show(lastQueue.key, true, lastQueue.page, lastQueue.accepted, lastQueue.eventId);
     async function show(q: string, fromNav = false, page = 0, accepted = false, eventId?: string): Promise<void> {
-      if (!activeViewer() || (q === 'daily' && !dailyLink) || (!isAdmin && (q === 'daily' || q === 'published' || q === 'registrations'))) return;
+      if (!activeViewer() || (q === 'daily' && !dailyLink) || (q === 'research' && !researchIntro) || (!isAdmin && (q === 'daily' || q === 'published' || q === 'registrations'))) return;
       if (!canLeave()) { picker.value = active; return; }
       if (fromNav) history.replaceState(history.state, '', canBrowse(q) ? queueLink(q) : '/admin');
       schedule(Infinity);
@@ -1169,9 +1196,10 @@ const confirmations = [
       if (q !== 'new') lastQueue = { key:q, page, accepted, eventId };
       picker.value = q;
       if (dailyLink) dailyLink.hidden = !isAdmin || q === 'daily';
-      incident.hidden = q === 'daily';
-      $('.coverage').hidden = q === 'daily';
-      shortcuts.hidden = !canBrowse(q) || q === 'daily';
+      const hideCatalogueDetails = q === 'daily' || q === 'research';
+      incident.hidden = hideCatalogueDetails;
+      $('.coverage').hidden = hideCatalogueDetails;
+      shortcuts.hidden = !canBrowse(q) || hideCatalogueDetails;
       for (const link of shortcuts.querySelectorAll('a')) link.hidden = link.dataset.shortcut === q;
       rules.fresh();
       markDirty(false);
@@ -1209,12 +1237,28 @@ const confirmations = [
         title.focus({ preventScroll:true });
         title.scrollIntoView({ block:'nearest' });
       }
+      if (q === 'research' && researchIntro) {
+        return showResearchQueue(box, researchIntro, $<HTMLTemplateElement>('#research-item'), {
+          active: activeViewer, reload: () => void show('research', true),
+          draft: async (title, url) => {
+            await show('new');
+            if (!activeViewer() || active !== 'new') return;
+            field('name').value = title.slice(0, 160);
+            field('official_url').value = url;
+            field('name').dispatchEvent(new Event('input', { bubbles: true }));
+            const origin = $('#lead-origin');
+            origin.textContent = 'Unsaved research lead. Check the organiser’s page and add verified evidence.';
+            origin.hidden = false;
+          },
+        });
+      }
       if (q === 'daily') return showDailyApprovals(box);
       if (q === 'source_feeds') return showSourceFeeds(box);
       if (q === 'source_leads') return showCollectedLeads(box, accepted, page);
       if (q === 'hackathons') return showHackathons(box, eventId);
       if (q === 'new') {
-        $('#close-editor').textContent = lastQueue.key === 'daily' ? '← Back to daily approvals' : '← Back to queue';
+        $('#close-editor').textContent = lastQueue.key === 'daily' ? '← Back to daily approvals' :
+          lastQueue.key === 'research' ? '← Back to research' : '← Back to queue';
         $('#publish').textContent = 'Publish';
         current = {}; f.reset(); loadFields([]); $('#withdraw').hidden = true; $('#slug-preview').textContent = '';
         $('#evidence').replaceChildren(); addEvidence();
@@ -1354,7 +1398,7 @@ const confirmations = [
     async function refreshQuarantineIncident() {
       if (!activeViewer()) return;
       const request = ++incidentRequest;
-      incident.hidden = active === 'daily';
+      incident.hidden = active === 'daily' || active === 'research';
       incidentCopy.textContent = 'Checking for quarantined listings…';
       incidentLink.hidden = true;
       incidentRetry.hidden = true;
@@ -1383,7 +1427,7 @@ const confirmations = [
       if (b.hidden) continue;
       const key = b.dataset.q!;
       if (key !== 'new') picker.add(new Option(b.textContent!, key));
-      if (canBrowse(key) && key !== 'daily') {
+      if (canBrowse(key) && key !== 'daily' && key !== 'research') {
         const link = document.createElement('a');
         link.className = 'btn secondary small';
         link.dataset.shortcut = key;
@@ -1449,6 +1493,23 @@ const confirmations = [
   .ws-title {font-size:1rem;margin:0 0 6px;font-weight:500;letter-spacing:0}
   #queue-title {scroll-margin-block:6rem 2rem;font-size:clamp(1.75rem,3.45vw,3.2rem);line-height:1.07;letter-spacing:-.05em;font-weight:600;margin:0;text-wrap:balance}
   #queue {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);justify-items:start}
+  .research-intro,.research-items {width:100%}
+  .research-intro {display:grid;gap:12px;padding:16px;border-radius:16px;background:var(--color-panel)}
+  .research-intro h2,.research-intro p,.research-item h3,.research-item p {margin:0}
+  .research-intro h2 {font-size:1.25rem}
+  .research-intro p {margin-top:4px}
+  .research-intro>div:last-child,.research-actions {display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+  .research-intro>div:last-child {justify-content:space-between}
+  .research-intro [role=status],.research-intro [data-research-run],.research-meta {color:var(--color-text-muted);font-size:.9rem}
+  .research-items {display:grid;gap:10px;list-style:none;margin:0;padding:0}
+  .research-item {display:grid;gap:8px;padding:clamp(14px,2.2vw,22px);border:1px solid var(--color-border);border-radius:16px;background:var(--color-surface);overflow-wrap:anywhere}
+  .research-item h3 {font-size:1.15rem;line-height:1.35}
+  .research-item blockquote {margin:0;padding-inline-start:12px;border-inline-start:3px solid var(--color-border)}
+  .research-actions {margin-top:3px}
+  .research-actions a {display:inline-flex;align-items:center;min-height:44px}
+  .research-actions .btn,.research-intro .btn {min-height:44px}
+  .research-item .research-notice {color:var(--color-danger)}
+  .research-notice:empty {display:none}
   .daily-intro {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;width:100%;padding:12px 16px;background:var(--color-panel);border-radius:16px}
   .daily-intro p {margin:0;font-size:.95rem}
   #queue :global(.daily-group) {width:100%;margin-top:14px}

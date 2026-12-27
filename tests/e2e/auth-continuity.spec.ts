@@ -87,6 +87,23 @@ test('a save failure offers an explicit retry',async ({page})=>{
   await expect(page.locator('[data-save]')).toHaveClass(/is-saved/);
   expect(calls.saves).toBe(2);
 });
+test('the sign-in button waits for the callback script on a slow connection', async ({page})=>{
+  await mock(page);
+  let resume!: () => void;
+  const loading = new Promise<void>(resolve => { resume = resolve; });
+  await page.route(url => url.pathname.startsWith('/_astro/') && url.pathname.endsWith('.js'), async route => {
+    await loading;
+    await route.continue();
+  });
+  await page.goto('/auth/callback?token_hash=abc&type=email&next=/saved', {waitUntil:'commit'});
+  const signIn = page.getByRole('button', {name:'Sign me in'});
+  try {
+    await expect(signIn).toBeVisible();
+    await expect(signIn).toBeDisabled();
+  } finally { resume(); }
+  await signIn.click();
+  await expect(page.locator('#continue')).toBeVisible();
+});
 test('an email link opened in another tab requires Continue before consent or save', async ({page})=>{
   await mock(page);await start(page);await page.check('input[name=reminders]');await requestCode(page);
   const other=await page.context().newPage();

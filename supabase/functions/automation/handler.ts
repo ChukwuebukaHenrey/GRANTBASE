@@ -1,7 +1,8 @@
 import { discover, type Source } from './extract.ts';
+import { runResearch, type ResearchEnv } from './research.ts';
 import { callback, card, nonce, sha, telegramClient, validSettings, type Rpc, type Settings, type Card } from './telegram.ts';
 
-type Config = Settings & { enabled:boolean; ai?:{account:string;token:string} };
+type Config = Settings & { enabled:boolean; ai?:{account:string;token:string}; research?:ResearchEnv };
 type Task = {id:number; lease:string} & (
   {kind:'card';payload:Card} | {kind:'scan';payload:Source & {kind:string}} | {kind:'alert';payload:string}
 );
@@ -43,6 +44,11 @@ export function hints(config:Config['ai'],rpc:Rpc,fetcher:typeof fetch) {
 export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof fetch) {
   const path = new URL(req.url).pathname.replace(/^\/functions\/v1\//,'/');
   const fail = () => new Response('Temporarily unavailable',{status:503});
+  if (path==='/automation/research' && cfg.research) {
+    if (req.method!=='POST') return new Response('POST required',{status:405});
+    try { return await runResearch(req,cfg.research,rpc,fetcher); }
+    catch { return fail(); }
+  }
   if (path!=='/automation/tick' && path!=='/automation/telegram') return new Response('Not found',{status:404});
   if (req.method!=='POST') return new Response('POST required',{status:405});
   if (!cfg.enabled || !validSettings(cfg)) return fail();

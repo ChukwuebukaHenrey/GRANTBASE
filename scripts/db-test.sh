@@ -79,3 +79,4 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/124_cycle_routes.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/125_scholarship_approval.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/126_digest_rotation.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/127_automation.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/128_staging_research.sql

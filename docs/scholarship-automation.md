@@ -1,6 +1,6 @@
 # GrantBase scholarship automation
 
-This branch stacks on PR #10. Review both before rollout. The grant catalogue stays usable while automation is disabled. No paid plan, OpenAI key, Firecrawl credits, hosted AI agent or extra queue is required.
+For the separate ChatGPT and model fallback queue, see [staging research](research-handoff.md). The grant catalogue stays usable while automation is disabled. No paid plan, OpenAI key, Firecrawl credits, hosted AI agent or extra queue is required.
 
 ## Staging setup
 

@@ -12,7 +12,7 @@ import Base from '../../layouts/Base.astro';
     <h1>Finish signing in</h1>
     <p id="msg" role="status">Tap the button to sign in to Grantbase.</p>
   <p class="actions">
-    <button class="btn cta" id="go" type="button">Sign me in</button>
+    <button class="btn cta" id="go" type="button" disabled>Sign me in</button>
     <a class="btn" id="continue" href="/saved" hidden>Continue</a>
     <button class="btn secondary" id="notme" type="button" hidden>This isn't me – sign out</button>
   </p>
@@ -97,6 +97,7 @@ import Base from '../../layouts/Base.astro';
         history.replaceState(null, '', location.pathname);
         await showSession(data.user, true);
       };
+      signIn.disabled = false;
     }
 
     signOut.onclick = async () => {
