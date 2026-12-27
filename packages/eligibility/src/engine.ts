@@ -5,8 +5,9 @@
 // reason, never a definite T/F and never a throw. Spec: docs/06-eligibility.md. Pinned by engine.test.ts and
 // engine.property.test.ts. `validateRule` lets publishers refuse a malformed rule before it reaches users.
 import {
-  CMP_OPS, DISCIPLINES, EDU_LEVELS, GRADE_CLASSES, NG_STATES, NODE_KINDS, PRED_FIELDS, SET_FIELDS, STUDY_LEVELS, normEdu,
+  CMP_OPS, DISCIPLINES, EDU_LEVELS, GRADE_CLASSES, NG_STATES, NODE_KINDS, PRED_FIELDS, SET_FIELDS, STUDY_LEVELS, enrolmentCode, graduateOverlap, normEdu,
 } from './vocab.ts';
+import { isCountryCode, profileCountryCode } from './countries.ts';
 
 export type Tri = 'T' | 'F' | 'U';
 export const T: Tri = 'T', F: Tri = 'F', U: Tri = 'U';
@@ -128,6 +129,19 @@ const NUMERIC_LEVEL = /^\d{3}L$/;
 function evalSet(p: Extract<Pred, { field: SetField }>, profile: Profile): PredResult {
   const raw = profile[p.field];
   const have = raw == null ? null : Array.isArray(raw) ? raw : [raw];
+  if (p.field === 'citizenship' || p.field === 'residence_country') {
+    if (!Array.isArray(p.value) || !p.value.length || !Array.from(p.value).every(isCountryCode)) return why(U, REASON.UNKNOWN_OP, `${p.field}: invalid rule country code`);
+    const q = p.quantifier === undefined ? 'any' : p.quantifier;
+    if (q !== 'any' && q !== 'none') return why(U, REASON.UNKNOWN_OP, 'invalid country quantifier');
+    if (!have || !have.length) return why(U, REASON.MISSING_PROFILE, p.field);
+    if ((p.field === 'citizenship' && !Array.isArray(raw)) || (p.field === 'residence_country' && typeof raw !== 'string'))
+      return why(U, REASON.PARTIAL_PROFILE, p.field);
+    const codes = Array.from(have, profileCountryCode);
+    const hit = codes.find((code) => code !== null && p.value.includes(code));
+    if (hit) return q === 'any' ? why(T, null, `matches ${hit}`) : why(F, null, `holds excluded ${hit}`);
+    if (codes.includes(null)) return why(U, REASON.PARTIAL_PROFILE, p.field);
+    return q === 'any' ? why(F, null, 'no listed country held') : why(T, null, 'no excluded country held');
+  }
   if (!have || have.length === 0) return why(U, REASON.MISSING_PROFILE, p.field);
   if (!isStrArr(p.value)) return why(U, REASON.UNKNOWN_OP, `${p.field}: rule value is not a list of codes`);
   const q = p.quantifier ?? 'any';
@@ -146,6 +160,8 @@ function evalSet(p: Extract<Pred, { field: SetField }>, profile: Profile): PredR
   const badProfile = vocab ? have.filter((h) => !vocab.has(h)) : [];
   if (badProfile.length) return why(U, REASON.PARTIAL_PROFILE, `${p.field}: unrecognised profile value ${badProfile.join(',')}`);
   if (p.field === 'level') {
+    if (have.some(h => p.value.some(v => graduateOverlap(h, v))))
+      return why(U, REASON.EQUIVALENCE, 'Confirm which graduate stages the organiser accepts');
     // "final_year" is a position within 100L-600L, not a level of its own: it neither matches nor excludes numeric levels.
     const ruleNumeric = p.value.some((v) => NUMERIC_LEVEL.test(v));
     const haveNumeric = have.some((h) => NUMERIC_LEVEL.test(h));
@@ -199,8 +215,12 @@ function evalPred(p: Pred, profile: Profile, ctx: Ctx): PredResult {
     }
     case 'enrolment_status': {
       if (!isStrArr(p.value)) return why(U, REASON.UNKNOWN_OP, 'enrolment_status: rule value is not a list');
+      const allowed = p.value.map(enrolmentCode);
+      if (allowed.includes(undefined)) return why(U, REASON.UNKNOWN_OP, 'Unrecognised enrolment requirement');
       if (!profile.enrolment_status) return why(U, REASON.MISSING_PROFILE, 'enrolment_status');
-      return why(p.value.includes(profile.enrolment_status) ? T : F, null, profile.enrolment_status);
+      const status = enrolmentCode(profile.enrolment_status);
+      if (!status) return why(U, REASON.PARTIAL_PROFILE, 'enrolment_status');
+      return why(allowed.includes(status) ? T : F, null, status);
     }
     case 'grade_class': {
       if (typeof p.value !== 'string' || !Object.hasOwn(GRADE_CLASSES, p.value)) return why(U, REASON.UNKNOWN_OP, `unknown grade class ${String(p.value)}`);
@@ -227,20 +247,26 @@ export interface EvalOptions { strictUnverified?: boolean }
 
 const isPreferred = (r: Rule): boolean => r.kind === 'pred' && r.strength === 'preferred';
 
-/** The rule with every preferred leaf removed. A group, NOT or IF that loses a child is neutral and is removed too
- *  (a preferred criterion has no value to negate or condition on). Returns null when nothing required is left. */
-function stripPreferred(r: Rule): Rule | null {
-  if (r == null || typeof r !== 'object') return r;
+// Only the internal tree can have a missing IF operand. Keep the other operand in place:
+// IF(U, B) is U or B, and IF(A, U) is (not A) or U. Neither depends on a preference.
+type RequiredRule = undefined | Extract<Rule, { kind: 'pred' }> |
+  { kind: Exclude<Rule['kind'], 'pred'>; children: (RequiredRule | null)[] };
+
+/** Remove preferences, returning null for any subtree with no required criteria. */
+function stripPreferred(r: Rule): RequiredRule | null {
+  // Reserve null for preferences. An invalid node (including a literal null) must still evaluate to U.
+  if (r == null || typeof r !== 'object') return undefined;
   if (r.kind === 'pred') return isPreferred(r) ? null : r;
   if (!Array.isArray(r.children)) return r;
   if ((r.kind === 'all' || r.kind === 'any') && r.children.length === 0) return r;
-  const kids = r.children.map((c) => stripPreferred(c));
+  const kids = Array.from(r.children, stripPreferred);
   if (r.kind === 'all' || r.kind === 'any') {
-    const kept = kids.filter((k): k is Rule => k !== null);
+    const kept = kids.filter((k) => k !== null);
     return kept.length ? { ...r, children: kept } : null;
   }
-  if (kids.some((k) => k === null)) return r.kind === 'not' || r.kind === 'if' ? null : r;
-  return { ...r, children: kids } as Rule;
+  if (r.kind === 'not' && kids.length === 1 && kids[0] === null) return null;
+  if (r.kind === 'if' && kids.length === 2 && kids.every((k) => k === null)) return null;
+  return { ...r, children: kids };
 }
 function preferredLeaves(r: Rule, out: Array<Extract<Rule, { kind: 'pred' }>> = []): Array<Extract<Rule, { kind: 'pred' }>> {
   if (r == null || typeof r !== 'object') return out;
@@ -262,7 +288,7 @@ function evalLeaf(rule: Extract<Rule, { kind: 'pred' }>, run: Run, force?: 'pref
   if (status === F && rule.verified === false) { status = U; reason = REASON.UNVERIFIED; }
   return { id: String(rule.id), label: rule.label, status, reason, detail: r.detail, evidence: rule.evidence, strength: force ?? 'required' };
 }
-function evalNode(rule: Rule, run: Run): Tri {
+function evalNode(rule: RequiredRule, run: Run): Tri {
   let status: Tri;
   if (rule == null || typeof rule !== 'object') return structural(run, 'rule_structure', 'rule node is not an object');
   if (rule.kind === 'pred') {
@@ -270,13 +296,14 @@ function evalNode(rule: Rule, run: Run): Tri {
     run.trace.push(leaf); run.leaf.set(rule, leaf);
     status = leaf.status;
   } else {
-    const kind = (rule as { kind?: unknown }).kind;
-    const kids = (rule as { children?: unknown }).children;
-    if (!NODE_KINDS.includes(kind as never) || !Array.isArray(kids)) return structural(run, 'rule_structure', `unsupported rule node "${String(kind)}"`);
+    const { kind, children: kids } = rule;
+    if (!NODE_KINDS.includes(kind) || !Array.isArray(kids)) return structural(run, 'rule_structure', `unsupported rule node "${String(kind)}"`);
     const arity = kind === 'not' ? 1 : kind === 'if' ? 2 : 0;
     if (kids.length === 0 || (arity && kids.length !== arity))
       return structural(run, 'rule_structure', kids.length === 0 ? `empty ${String(kind)} group` : `${String(kind)} needs ${arity} child(ren)`);
-    const vals = (kids as Rule[]).map((c) => evalNode(c, run));
+    const vals = kids.map((c) => c === null
+      ? structural(run, 'rule_structure', 'IF operand contains no required criteria')
+      : evalNode(c, run));
     switch (kind) {
       case 'all': status = and3(vals); break;
       case 'any': status = or3(vals); break;
@@ -303,11 +330,11 @@ export function evaluate(rule: Rule, profile: Profile, ctx: Ctx, trace: TraceLea
 
 /** Leaves responsible for `node` having value `want` (F or T), following polarity through NOT and IF.
  *  A NOT that fails because its child is true names that child: it is the requirement the user trips over. */
-function culprits(node: Rule, want: 'T' | 'F', run: Run, out: Set<TraceLeaf>): void {
+function culprits(node: RequiredRule | null, want: 'T' | 'F', run: Run, out: Set<TraceLeaf>): void {
   if (node == null || typeof node !== 'object') return;
   if (node.kind === 'pred') { const l = run.leaf.get(node); if (l) out.add(l); return; }
-  const kids = node.children as Rule[];
-  const val = (c: Rule) => run.status.get(c);
+  const kids = node.children;
+  const val = (c: RequiredRule | null) => c == null ? U : run.status.get(c);
   switch (node.kind) {
     case 'all': kids.forEach((c) => { if (want === 'F' ? val(c) === F : true) culprits(c, want, run, out); }); break;
     case 'any': kids.forEach((c) => { if (want === 'T' ? val(c) === T : true) culprits(c, want, run, out); }); break;
@@ -403,7 +430,7 @@ export function validateRule(rule: unknown): RuleProblem[] {
   const vocabCheck = (path: string, field: string, vals: string[]) => {
     const vocab = SET_VOCAB[field]; const wild = WILDCARD[field];
     for (const v of vals) if (vocab && !vocab.has(v)) add(path, 'unknown_value', `"${v}" is not a ${field} code in the taxonomy`);
-    if (field === 'citizenship' || field === 'residence_country') for (const v of vals) if (!/^[A-Z]{2}$/.test(v)) add(path, 'unknown_value', `"${v}" is not an ISO 3166-1 alpha-2 country code`);
+    if (field === 'citizenship' || field === 'residence_country') for (const v of vals) if (!isCountryCode(v)) add(path, 'unknown_value', `"${v}" is not an ISO 3166-1 alpha-2 country code`);
     return wild;
   };
   const checkPred = (p: Record<string, unknown>, path: string) => {
@@ -438,6 +465,7 @@ export function validateRule(rule: unknown): RuleProblem[] {
         return;
       case 'enrolment_status':
         if (!isStrArr(p.value)) add(pp + '.value', 'bad_value', 'enrolment_status needs a non-empty list');
+        else if (p.value.some(value => !enrolmentCode(value))) add(pp + '.value', 'unknown_value', 'Use undergraduate, postgraduate or graduate for enrolment status');
         return;
       case 'grade_class':
         if (typeof p.value !== 'string' || !Object.hasOwn(GRADE_CLASSES, p.value)) add(pp + '.value', 'unknown_value', `grade class must be one of ${Object.keys(GRADE_CLASSES).join(', ')}`);
@@ -446,7 +474,7 @@ export function validateRule(rule: unknown): RuleProblem[] {
       default: add(pp + '.field', 'unknown_field', `unsupported field ${String(p.field)} (known: ${PRED_FIELDS.join(', ')})`);
     }
   };
-  const walk = (r: unknown, path: string, negated: boolean) => {
+  const walk = (r: unknown, path: string, context?: 'not' | 'if') => {
     if (r == null || typeof r !== 'object' || Array.isArray(r)) { add(path, 'not_an_object', 'rule node must be an object'); return; }
     const n = r as Record<string, unknown>;
     if (n.kind === 'pred') {
@@ -454,8 +482,10 @@ export function validateRule(rule: unknown): RuleProblem[] {
       else if (ids.has(n.id)) add(path + '.id', 'duplicate_id', `duplicate leaf id "${n.id}"`);
       else ids.add(n.id);
       if (n.strength !== undefined && n.strength !== 'required' && n.strength !== 'preferred') add(path + '.strength', 'unknown_strength', 'strength must be "required" or "preferred"');
-      if (n.strength === 'preferred') { if (negated) add(path, 'preferred_in_negation', 'a preferred criterion cannot sit under NOT or IF: it is ignored and removes the whole node', 'warning'); }
-      else required++;
+      if (n.strength === 'preferred') {
+        if (context === 'if') add(path, 'preferred_in_negation', 'move the preferred criterion outside IF so both sides express required criteria');
+        else if (context === 'not') add(path, 'preferred_in_negation', 'a preferred criterion under NOT is ignored', 'warning');
+      } else required++;
       if (n.pred == null || typeof n.pred !== 'object') add(path + '.pred', 'missing_pred', 'leaf has no predicate');
       else checkPred(n.pred as Record<string, unknown>, path);
       if (n.verified !== false) {
@@ -469,10 +499,11 @@ export function validateRule(rule: unknown): RuleProblem[] {
     if (n.children.length === 0) { add(path, 'empty_group', `empty ${String(n.kind)} group`); return; }
     const arity = n.kind === 'not' ? 1 : n.kind === 'if' ? 2 : 0;
     if (arity && n.children.length !== arity) add(path + '.children', 'bad_arity', `${String(n.kind)} needs exactly ${arity} child(ren)`);
-    n.children.forEach((c, i) => walk(c, `${path}.children[${i}]`, negated || n.kind === 'not' || n.kind === 'if'));
+    const childContext = n.kind === 'if' || context === 'if' ? 'if' : n.kind === 'not' ? 'not' : context;
+    n.children.forEach((c, i) => walk(c, `${path}.children[${i}]`, childContext));
   };
   try {
-    walk(rule, '$', false);
+    walk(rule, '$');
     if (!out.some((p) => p.severity === 'error') && required === 0) add('$', 'no_required_criteria', 'the rule lists no required criteria');
   } catch (e) { add('$', 'not_an_object', 'rule could not be inspected'); }
   return out;

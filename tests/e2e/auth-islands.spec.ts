@@ -323,3 +323,32 @@ test('a first-time Google user must finish signup before account settings appear
   await expect(page).toHaveURL(/\/saved\/?$/);
   expect(adult).toBe(true);
 });
+
+test('the optional enrolment field stays local, survives edits and clears without losing citizenship', async ({ page }) => {
+  await isolate(page, true);
+  await seedSession(page);
+  await page.goto('/account#profile');
+  const status = page.getByLabel('Enrolment status (optional)');
+  const country = page.locator('#pf input[name=citizenship]');
+  const save = page.getByRole('button', { name: 'Save profile on this device' });
+  await expect(status).toHaveValue('');
+  await expect(country).toHaveValue('');
+  await status.selectOption('postgraduate');
+  await country.fill('Nigeria');
+  await save.click();
+  await expect(page.locator('#pf-msg')).toHaveText('Saved on this device.');
+  await page.reload();
+  await expect(status).toHaveValue('postgraduate');
+  await expect(country).toHaveValue('NG');
+  await country.fill('ZZ');
+  await save.click();
+  await expect(page.locator('#pf-msg')).toContainText('two-letter country code');
+  await page.reload();
+  await expect(country).toHaveValue('NG');
+  await status.selectOption('');
+  await save.click();
+  await expect(page.locator('#pf-msg')).toHaveText('Saved on this device.');
+  await page.reload();
+  await expect(status).toHaveValue('');
+  await expect(country).toHaveValue('NG');
+});

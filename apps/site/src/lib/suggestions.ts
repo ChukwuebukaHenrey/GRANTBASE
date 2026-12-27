@@ -1,3 +1,6 @@
+import { isCountryCode, profileCountryCode } from '../../../../packages/eligibility/src/countries.ts';
+import { graduateOverlap } from '../../../../packages/eligibility/src/vocab.ts';
+
 // The preview and Discover must match the same open records. Profile fields
 // stay on this device. ?suggested=1 signals a *mode*, never a public profile.
 export type PreferenceChoices = {
@@ -31,7 +34,8 @@ export function readSuggestions(): PreferenceChoices {
       discipline: field(discovery.discipline),
       level: field(profile.level),
       state_of_origin: field(profile.state_of_origin),
-      citizenship: strings(profile.citizenship),
+      // Keep unresolved entries visible for correction in Preferences.
+      citizenship: strings(profile.citizenship).map(value => profileCountryCode(value) ?? value),
     };
   } catch {
     return { types: [], citizenship: [] };
@@ -39,9 +43,12 @@ export function readSuggestions(): PreferenceChoices {
 }
 
 export function matchesSuggestion(doc: SuggestionRecord, selected: PreferenceChoices): boolean {
+  const { level, citizenship } = selected;
   return (!selected.types.length || selected.types.includes(doc.type)) &&
     (!selected.discipline || !doc.disciplines.length || doc.disciplines.includes('general') || doc.disciplines.includes(selected.discipline)) &&
-    (!selected.level || !doc.levels.length || doc.levels.includes('any') || doc.levels.includes(selected.level)) &&
+    (!level || !doc.levels.length || doc.levels.includes('any') ||
+      doc.levels.some(code => code === level || graduateOverlap(code, level))) &&
     (!selected.state_of_origin || !doc.eligible_states.length || doc.eligible_states.includes(selected.state_of_origin)) &&
-    (!selected.citizenship.length || !doc.eligible_nationalities.length || selected.citizenship.some(code => doc.eligible_nationalities.includes(code)));
+    (!citizenship.length || !doc.eligible_nationalities.length || !doc.eligible_nationalities.every(isCountryCode) ||
+      citizenship.some(code => !isCountryCode(code) || doc.eligible_nationalities.includes(code)));
 }

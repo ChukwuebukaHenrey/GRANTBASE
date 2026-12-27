@@ -53,9 +53,9 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
             </select>
           </label>
           <label class="field"><span>Citizenship</span>
-            <input name="citizenship" type="text" placeholder="e.g. NG, GH" autocapitalize="characters" spellcheck="false"
+            <input name="citizenship" type="text" placeholder="e.g. Nigeria, GH" spellcheck="false"
               aria-describedby="prefs-codes" maxlength="90" />
-            <small id="prefs-codes">Two-letter country codes, separated by commas.</small>
+            <small id="prefs-codes">English country names or two-letter codes, separated by commas.</small>
           </label>
         </div>
       </fieldset>
@@ -84,6 +84,7 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
 </section>
 
 <script>
+  import { parseCitizenship } from '../../../../packages/eligibility/src/countries.ts';
   import { cyclePath } from '../../../../packages/catalogue/src/routes.ts';
   import { watchListings } from '../scripts/deadline-updates';
   import { readLocalObject, readSuggestions, matchesSuggestion } from '../lib/suggestions';
@@ -110,15 +111,14 @@ const remaining = ['hackathon', ...Object.keys(TYPE_LABEL).filter(type => type !
     let changed = false;
 
     function choices() {
-      const codes = citizenship.value.trim().toUpperCase();
-      citizenship.setCustomValidity(!codes || /^[A-Z]{2}(?:\s*,\s*[A-Z]{2})*$/.test(codes)
-        ? '' : 'Use two-letter country codes separated by commas, for example NG, GH.');
+      const codes = parseCitizenship(citizenship.value);
+      citizenship.setCustomValidity(codes ? '' : 'Enter an English country name or a two-letter country code for each citizenship.');
       return {
         types: checks.filter(box => box.checked).map(box => box.value),
         discipline: field('discipline').value || undefined,
         level: field('level').value || undefined,
         state_of_origin: field('state_of_origin').value || undefined,
-        citizenship: codes && citizenship.validity.valid ? [...new Set(codes.split(/\s*,\s*/))] : [],
+        citizenship: codes ?? [],
       };
     }
 

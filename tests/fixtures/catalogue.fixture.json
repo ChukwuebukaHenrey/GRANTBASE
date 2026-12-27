@@ -338,16 +338,45 @@
         "200L"
       ],
       "eligible_states": [],
-      "eligible_nationalities": [],
+      "eligible_nationalities": [
+        "NG"
+      ],
       "participation_mode": null,
       "official_url": "https://fixture-organic-listing.example.org/programme",
       "apply_url": "https://apply.fixture-organic-listing.example.org/form",
       "last_checked_at": null,
       "status": "published",
       "version_id": 108,
-      "eligibility": null,
+      "eligibility": {
+        "rule": {
+          "kind": "pred",
+          "id": "nigerian-citizenship",
+          "pred": {
+            "field": "citizenship",
+            "value": [
+              "NG"
+            ]
+          },
+          "evidence": {
+            "url": "https://fixture-organic-listing.example.org/programme",
+            "quote": "Applicants must be Nigerian citizens (fictional quote).",
+            "retrieved_at": "2026-11-28T10:00:00Z"
+          }
+        },
+        "verified": true,
+        "source_conflict": false,
+        "version": 1
+      },
       "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
-      "evidence": [],
+      "evidence": [
+        {
+          "field": "eligibility.citizenship",
+          "url": "https://fixture-organic-listing.example.org/programme",
+          "quote": "Applicants must be Nigerian citizens (fictional quote).",
+          "retrieved_at": "2026-11-28T10:00:00Z"
+        }
+      ],
+      "completeness": "partial",
       "_fixture": {
         "deadline_days": 14,
         "deadline_time": "23:59",

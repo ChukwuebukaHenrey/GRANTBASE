@@ -1,4 +1,4 @@
-> **DRAFT for review by a Nigerian lawyer — not yet in force.** Last edited 1 December 2026.
+> **DRAFT for review by a Nigerian lawyer — not yet in force.** Last edited 27 December 2026.
 
 # Privacy notice
 
@@ -30,7 +30,7 @@ We do not collect your BVN, NIN, bank details, photos, location or contacts, and
 
 ### Profile and "Check my fit"
 
-Your profile (level, state and citizenship) and your preferences for subjects and opportunity types are stored **in your browser only**. The fit check runs in your browser. We do not receive it. The result is an aid, not a decision: it never stops you from viewing or applying to anything. [Counsel: confirm no NDPA s.37 automated-decision obligations arise.]
+Your profile (study level, optional enrolment status, state and citizenship) and your preferences for subjects and opportunity types are stored **in your browser only**. The fit check runs in your browser. We do not receive it. The result is an aid, not a decision: it never stops you from viewing or applying to anything. [Counsel: confirm no NDPA s.37 automated-decision obligations arise.]
 
 ## Who we share data with
 
