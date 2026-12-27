@@ -139,4 +139,31 @@ revoke all on function public.take_scholarship_job(text,text),public.finish_scho
 grant execute on function public.take_scholarship_job(text,text),public.finish_scholarship_job(bigint,uuid,boolean),
   public.reserve_scholarship_ai() to service_role;
 select cron.schedule('scholarship-automation','3-58/5 * * * *','select app.enqueue_scholarship_tick()');
+
+-- Only approved public snapshots drive the expiry warning. A draft edit cannot
+-- postpone it. No source text, applicant data or approval buttons leave the DB.
+create or replace function app.queue_review_reminder() returns void
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare d date:=(now() at time zone 'Africa/Lagos')::date; leads int:=0; due int;
+begin
+  if not exists(select from cron.job where jobname='scholarship-automation' and active) then return; end if;
+  if to_regclass('app.research_lead') is not null then
+    select count(*) into leads from app.research_lead
+      where not dismissed and created_at>now()-interval '24 hours' and created_at<=now();
+  end if;
+  select count(*) into due from public.v_public_cycle
+    where status='published' and doc->>'open_when_checked'='true'
+      and (doc->>'last_checked_at')::timestamptz>now()-interval '168 hours'
+      and (doc->>'last_checked_at')::timestamptz<=now()-interval '120 hours';
+  if leads=0 and due=0 then return; end if;
+  insert into app.scholarship_job(job_key,kind,summary)
+    values('review-reminder:'||d,'alert',concat_ws(E'\n',
+      case when leads>0 then leads||' new research '||case when leads=1 then 'lead' else 'leads' end||
+        ' to review. https://grantbase-staging.pages.dev/admin?queue=research' end,
+      case when due>0 then due||' '||case when due=1 then 'registration needs' else 'registrations need' end||
+        ' a fresh check within 48 hours to stay visible.' end))
+    on conflict(job_key) do nothing;
+end $$;
+revoke all on function app.queue_review_reminder() from public,anon,authenticated,service_role;
+select cron.schedule('staging-review-reminder','10 6 * * *','select app.queue_review_reminder()');
 notify pgrst,'reload schema';
