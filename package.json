@@ -14,6 +14,8 @@
     "test:db": "bash scripts/db-test.sh",
     "test:backup": "bash scripts/test/backup-recovery.sh",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "channel": "node scripts/whatsapp.ts",
+    "test:channel": "node scripts/test/channel-e2e.mjs",
     "emails:preview": "node scripts/render-email-previews.ts",
     "test:e2e:build": "node tests/e2e/scripts/build-site.mjs",
     "test:e2e": "node tests/e2e/scripts/build-site.mjs && playwright test --trace off",

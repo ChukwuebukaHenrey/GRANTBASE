@@ -15,3 +15,5 @@ apps/site/src/data/catalogue.json.e2e-backup
 
 tests/e2e/.site-dist-empty/
 tests/e2e/.site-dist-sponsored/
+
+.channel/
