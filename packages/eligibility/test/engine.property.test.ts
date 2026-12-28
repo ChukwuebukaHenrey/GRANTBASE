@@ -33,11 +33,11 @@ const pick = <X>(r: () => number, xs: readonly X[]): X => xs[Math.floor(r() * xs
 const DOMAIN = {
   citizenship: [['NG'], ['GH'], ['NG', 'GB']],
   residence_country: ['NG', 'GB'],
-  level: ['200L', '400L', 'graduate', 'final_year'],
+  level: ['200L', '400L', 'graduate', 'final_year', 'nysc', 'masters', 'phd'],
   state_of_origin: ['IM', 'LA'],
   field_of_study: [['law'], ['engineering'], ['law', 'engineering']],
   experience_years: [0, 2, 5],
-  enrolment_status: ['undergraduate', 'graduate'],
+  enrolment_status: ['undergraduate', 'graduate', 'postgraduate'],
   date_of_birth: ['1990-06-01', '2000-01-01', '2005-03-03'],
   highest_credential: [{ type: 'secondary' }, { type: 'bachelor' }, { type: 'hnd' }, { type: 'pgd' }, { type: 'masters' }],
   grade: [{ class: 'first' }, { class: 'third' }, { scale: 4, value: 3 }],
@@ -215,8 +215,24 @@ test('P-05 preferred criteria are neutral: rewriting every preferred leaf never 
   assert.ok(exercised > 300, `exercised=${exercised}`);
 });
 
+test('every original required predicate survives preferred filtering in nested rules', () => {
+  const r = prng(27);
+  let mixed = 0;
+  for (let i = 0; i < 1500; i++) {
+    const tree = randTree(r, { preferred: true });
+    const leaves = leavesOf(tree);
+    const required = leaves.filter(l => l.strength === 'required').map(l => l.id);
+    if (!required.length || required.length === leaves.length) continue;
+    const { trace } = engine.evaluate(tree, randPartialProfile(r), ctx);
+    const actual = trace.filter(t => t.strength === 'required' && t.id !== 'rule_structure');
+    assert.deepEqual(actual.map(t => t.id), required);
+    mixed++;
+  }
+  assert.ok(mixed > 300);
+});
+
 // Replacement leaves the engine cannot understand: each must behave exactly like an unknown ("team") leaf.
-const CORRUPT: Array<() => Rule> = [
+const CORRUPT_LEAVES: Array<() => Rule> = [
   () => ({ kind: 'pred', id: 'c', pred: { field: 'gender', value: ['female'] } as never }),
   () => ({ kind: 'pred', id: 'c', pred: { field: 'age', op: 'eq', value: [20] } as never }),
   () => ({ kind: 'pred', id: 'c', pred: { field: 'age', op: 'between', value: [18], as_of: '2027-01-01' } }),
@@ -227,7 +243,13 @@ const CORRUPT: Array<() => Rule> = [
   () => ({ kind: 'pred', id: 'c', pred: { field: 'state_of_origin', value: ['XX'] } }),
   () => ({ kind: 'pred', id: 'c', pred: { field: 'field_of_study', value: ['medicine'] } }),
   () => ({ kind: 'pred', id: 'c', pred: { field: 'citizenship', value: ['NG'], quantifier: 'sometimes' as never } }),
+  () => ({ kind: 'pred', id: 'c', pred: { field: 'citizenship', value: ['NGA'] } }),
+  () => ({ kind: 'pred', id: 'c', pred: { field: 'residence_country', value: ['ng'] } }),
+  () => ({ kind: 'pred', id: 'c', pred: { field: 'enrolment_status', value: ['undergradute'] } }),
   () => ({ kind: 'pred', id: 'c', pred: undefined as never }),
+];
+const CORRUPT: Array<() => Rule> = [
+  ...CORRUPT_LEAVES,
   () => ({ kind: 'xor', children: [] } as unknown as Rule),
   () => ({ kind: 'all', children: [] }),
   () => ({ kind: 'any', children: [] }),
@@ -245,7 +267,7 @@ test('P-06 unknown vocabulary behaves as "unknown": a corrupted leaf equals a te
       if (!sub.has(l.id)) sub.set(l.id, r() < 0.4);
       return sub.get(l.id) ? to(l) : l;
     });
-    const corrupted = swap((l) => ({ ...pick(r, l.strength === 'preferred' ? CORRUPT.slice(0, 11) : CORRUPT)(), id: l.id, strength: l.strength, verified: true } as Rule));
+    const corrupted = swap((l) => ({ ...pick(r, l.strength === 'preferred' ? CORRUPT_LEAVES : CORRUPT)(), id: l.id, strength: l.strength, verified: true } as Rule));
     const unknownLeaf = mapLeaves(tree, (l) => (sub.get(l.id) ? { ...TEAM_LEAF, id: l.id, strength: l.strength } as Rule : l));
     assert.equal(engine.evaluate(corrupted, p, ctx).status, engine.evaluate(unknownLeaf, p, ctx).status);
     neverThrew++;
@@ -262,7 +284,7 @@ test('P-06 unknown vocabulary behaves as "unknown": a corrupted leaf equals a te
 // ---------- Negative controls: deliberately broken engines MUST be caught ----------
 const here = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(here, '..', 'src', 'engine.ts'), 'utf8');
-const vocabPath = join(here, '..', 'src', 'vocab.ts');
+const sourceDir = join(here, '..', 'src');
 type Edit = [from: string, to: string];
 const MUTANTS: Record<string, Edit | Edit[]> = {
   'AND treats unknown as false': ["const and3 = (vals: Tri[]): Tri => vals.includes(F) ? F : vals.includes(U) ? U : T;", "const and3 = (vals: Tri[]): Tri => vals.includes(F) || vals.includes(U) ? F : T;"],
@@ -282,7 +304,8 @@ for (const [name, spec] of Object.entries(MUTANTS)) {
     const pairs: Edit[] = Array.isArray(spec[0]) ? (spec as Edit[]) : [spec as Edit];
     let mutated = src;
     for (const [from, to] of pairs) { assert.ok(mutated.includes(from), `mutation anchor missing for ${name}`); mutated = mutated.replace(from, to); }
-    mutated = mutated.replaceAll("'./vocab.ts'", JSON.stringify(vocabPath));   // the copy lives in a temp dir
+    // Each mutated engine runs in isolation with the same real dependencies.
+    mutated = mutated.replace(/from '([.][/]\w+[.]ts)'/g, (_, path) => 'from ' + JSON.stringify(join(sourceDir, path)));
     const file = join(dir, name.replace(/\W+/g, '_') + '.ts');
     writeFileSync(file, mutated);
     const mod: EngineModule = await import(file);

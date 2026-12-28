@@ -5,6 +5,7 @@ import { availability } from '../lib/availability';
 import Stamp from '../components/Stamp.astro';
 import WorkspaceNav from "../components/WorkspaceNav.astro";
 import Base from '../layouts/Base.astro';
+import { ENROLMENT_STATUS } from '../../../../packages/eligibility/src/vocab.ts';
 import { LEVEL_LABEL, STATE_LABEL } from '../../../../packages/catalogue/src/display.ts';
 const { remindersPaused: paused, digestPaused } = availability(Astro.site);
 const levels = Object.keys(LEVEL_LABEL).filter((l) => l !== 'any');
@@ -79,8 +80,13 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
         <p class="muted">Saved on this device only. We use it to tell you which listed requirements you match. It is never shared with organisers.</p>
         <form id="pf">
           <label class="field"><span>Level</span><select name="level"><option value="">Not set</option>{levels.map((l) => <option value={l}>{LEVEL_LABEL[l]}</option>)}</select></label>
+          <label class="field"><span>Enrolment status (optional)</span>
+            <select name="enrolment_status"><option value="">Not set</option>
+              {Object.entries(ENROLMENT_STATUS).map(([code, label]) => <option value={code}>{label}</option>)}
+            </select>
+          </label>
           <label class="field"><span>State of origin</span><select name="state_of_origin"><option value="">Not set</option>{states.map(([c, n]) => <option value={c}>{n}</option>)}</select></label>
-          <label class="field"><span>Citizenship (country codes, comma separated)</span><input name="citizenship" placeholder="NG" value="NG" autocapitalize="characters" /></label>
+          <label class="field"><span>Citizenship (country names or two-letter codes, comma separated)</span><input name="citizenship" placeholder="Nigeria, GH" /></label>
           <button class="btn secondary" type="submit">Save profile on this device</button>
           <p id="pf-msg" class="form-msg muted" role="status"></p>
         </form>
@@ -102,8 +108,11 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   <script>
     import { protectView } from '../lib/viewer';
     import { supabase } from '../lib/supabase';
+    import { enrolmentCode } from '../../../../packages/eligibility/src/vocab.ts';
+    import { parseCitizenship } from '../../../../packages/eligibility/src/countries.ts';
     import { safeNextPath } from '../../../../packages/catalogue/src/web.ts';
     import { bindPreferences, cancelIntent, clearPreferences, consentVersion, finishIntent, googleAvailable, memberState, rememberIntent } from '../lib/auth-flow';
+    import { readLocalObject } from '../lib/suggestions';
     import { pendingSave } from '../lib/save-intent';
     window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
     const next = safeNextPath(new URLSearchParams(location.search).get('next'), '/saved');
@@ -300,20 +309,50 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
           } finally { rem.disabled = false; }
         };
         const pf = document.getElementById('pf') as HTMLFormElement;
-        try { const p = JSON.parse(localStorage.getItem('gb.profile') ?? '{}'); for (const k of ['level', 'state_of_origin']) if (p[k]) (pf.elements.namedItem(k) as HTMLInputElement).value = p[k];
-          if (Array.isArray(p.citizenship) && p.citizenship.length) (pf.elements.namedItem('citizenship') as HTMLInputElement).value = p.citizenship.join(', '); } catch { /* ignore */ }
-        pf.onsubmit = (e) => { e.preventDefault(); const f = new FormData(pf);
+        const profileMessage = document.getElementById('pf-msg')!;
+        const citizenship = pf.elements.namedItem('citizenship') as HTMLInputElement;
+        const enrolment = pf.elements.namedItem('enrolment_status') as HTMLSelectElement;
+        function readProfile() {
+          try { return readLocalObject('gb.profile'); }
+          catch (error) {
+            // An invalid old profile can be replaced by the next explicit save.
+            if (error instanceof SyntaxError) return {};
+            throw error;
+          }
+        }
+        try {
+          const saved = readProfile();
+          for (const key of ['level', 'state_of_origin']) {
+            const value = saved[key];
+            if (typeof value === 'string') (pf.elements.namedItem(key) as HTMLSelectElement).value = value;
+          }
+          enrolment.value = enrolmentCode(saved.enrolment_status) ?? '';
+          if (Array.isArray(saved.citizenship)) citizenship.value = saved.citizenship.join(', ');
+        } catch { profileMessage.textContent = 'Your browser is blocking access to this profile.'; }
+        pf.onsubmit = event => {
+          event.preventDefault();
+          const countries = parseCitizenship(citizenship.value);
+          if (!countries) {
+            profileMessage.textContent = 'Enter an English country name or a two-letter country code for each citizenship.';
+            citizenship.focus();
+            return;
+          }
+          const form = new FormData(pf);
           try {
-            localStorage.setItem('gb.profile', JSON.stringify({ level: f.get('level') || undefined, state_of_origin: String(f.get('state_of_origin') || '').toUpperCase() || undefined,
-              citizenship: String(f.get('citizenship') || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) }));
-            document.getElementById('pf-msg')!.textContent = 'Saved on this device.';
-          } catch { document.getElementById('pf-msg')!.textContent = 'Your browser is blocking storage on this device, so the profile could not be saved.'; } };
+            localStorage.setItem('gb.profile', JSON.stringify({
+              ...readProfile(), level: form.get('level') || undefined, state_of_origin: form.get('state_of_origin') || undefined,
+              enrolment_status: enrolmentCode(enrolment.value), citizenship: countries,
+            }));
+            citizenship.value = countries.join(', ');
+            profileMessage.textContent = 'Saved on this device.';
+          } catch { profileMessage.textContent = 'Your browser is blocking storage on this device, so the profile could not be saved.'; }
+        };
         const deviceMsg = document.getElementById('device-msg')!;
         document.getElementById('clear-device')!.onclick = () => {
           clearPreferences();
           bindPreferences(user.id);
           pf.reset();
-          document.getElementById('pf-msg')!.textContent = '';
+          profileMessage.textContent = '';
           deviceMsg.textContent = 'Profile and discovery preferences cleared from this browser.';
         };
         document.getElementById('out')!.onclick = async () => {
@@ -359,8 +398,8 @@ const states = Object.entries(STATE_LABEL).sort((a, b) => a[1].localeCompare(b[1
   .auth-options p::after,.auth-options p::before {content:"";height:1px;background:#d3ddd7;flex:1}
   .service-head p {overflow-wrap:anywhere;margin:12px auto}
   @media (prefers-reduced-motion:no-preference) {
-    #me .service-head {animation-name:account-heading-in}
-    @keyframes account-heading-in {from {translate:0 12px}}
+    #me .service-head, #me .form-msg:not(:empty) {animation-name:account-in}
+    @keyframes account-in {from {translate:0 12px}}
   }
   #me .service-head .btn {margin:4px}
   .acct-grid {display:grid;gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);max-width:1000px;margin:auto;align-items:start}

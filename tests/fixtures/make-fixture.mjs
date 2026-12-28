@@ -19,9 +19,10 @@ function add(o) {
     org_name: o.org ?? 'Fixture Foundation (TEST)', label: o.label ?? '2027 intake',
     deadline_at: null, rolling: !!o.rolling, opens_at: null, benefit: o.benefit ?? null, funding_level: o.funding ?? null,
     fee_required: !!o.fee, fee_note: o.fee ? (o.feeNote ?? '₦5,000 processing fee (TEST)') : null,
-    levels: o.levels ?? [], eligible_states: o.states ?? [], eligible_nationalities: [], participation_mode: null,
+    levels: o.levels ?? [], eligible_states: o.states ?? [], eligible_nationalities: o.nationalities ?? [], participation_mode: null,
     official_url: `https://${slug}.example.org/programme`, apply_url: o.apply ?? null, last_checked_at: null,
     status: o.status ?? 'published', version_id: 100 + n, eligibility: o.elig ?? null, fixture_marker: MARKER, evidence: o.evidence ?? [], ...(o.recurring ? { recurring: o.recurring } : {}),
+    ...(o.completeness ? { completeness: o.completeness } : {}),
     _fixture: { deadline_days: o.days ?? null, deadline_time: o.time ?? '23:59', checked_days_ago: 2 },
   };
   rows.push({ doc, snapshot_hash: createHash('sha256').update(MARKER + slug).digest('hex') });
@@ -38,7 +39,12 @@ add({ slug: 'fixture-closing-in-three-days', name: 'Fixture Three Day Fellowship
 add({ slug: 'fixture-rolling-training', name: 'Fixture Rolling Training (TEST)', type: 'training', rolling: true, disciplines: ['computing'], levels: ['any'], benefit: 'Free online course.' });
 add({ slug: 'fixture-closed-grant', name: 'Fixture Closed Research Grant (TEST)', type: 'grant', status: 'closed', days: -10, disciplines: ['sciences'], funding: 'full', benefit: 'US$5,000 research grant (fictional).', levels: ['masters', 'phd'] });
 add({ slug: 'fixture-fee-competition', name: 'Fixture Fee Charging Competition (TEST)', type: 'competition', days: 10, fee: true, feeNote: '₦5,000 entry fee, stated on the organiser page (TEST)', disciplines: ['arts'], levels: ['any'] });
-add({ slug: 'fixture-organic-listing', name: 'Fixture Organic Listing With No Sponsor (TEST)', type: 'bootcamp', days: 14, disciplines: ['computing'], levels: ['100L', '200L'], apply: 'https://apply.fixture-organic-listing.example.org/form' });
+const citizenshipQuote = { url: 'https://fixture-organic-listing.example.org/programme',
+  quote: 'Applicants must be Nigerian citizens (fictional quote).', retrieved_at: '2026-11-28T10:00:00Z' };
+add({ slug: 'fixture-organic-listing', name: 'Fixture Organic Listing With No Sponsor (TEST)', type: 'bootcamp', days: 14, disciplines: ['computing'], levels: ['100L', '200L'], apply: 'https://apply.fixture-organic-listing.example.org/form',
+  nationalities: ['NG'], completeness: 'partial', evidence: [{ field: 'eligibility.citizenship', ...citizenshipQuote }],
+  elig: { rule: { kind: 'pred', id: 'nigerian-citizenship', pred: { field: 'citizenship', value: ['NG'] }, evidence: citizenshipQuote },
+    verified: true, source_conflict: false, version: 1 } });
 add({ slug: 'fixture-multi-everything', name: 'Fixture Multi Discipline Hackathon (TEST)', type: 'hackathon', days: 6, disciplines: ['computing', 'engineering', 'business', 'arts', 'health'],
   levels: ['100L', '200L', '300L', '400L', '500L', 'graduate'], states: ['LA', 'AB', 'KN'], funding: 'partial', benefit: 'Prizes of ₦1,000,000 and US$2,000 (fictional).' });
 add({ slug: 'fixture-long-title', name: 'Fixture Extraordinarily Long Titled International Postgraduate Research Fellowship For Emerging Scholars In Sub-Saharan African Universities Across Engineering Medicine And Agriculture (TEST)',

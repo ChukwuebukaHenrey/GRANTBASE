@@ -22,6 +22,25 @@ export const DISCIPLINES: ReadonlySet<string> = new Set(DISCIPLINE_CODES);
 export const STUDY_LEVELS: ReadonlySet<string> = new Set(STUDY_LEVEL_CODES);
 export const NG_STATES: ReadonlySet<string> = new Set(NG_STATE_CODES);
 
+// These are separate categories in the published enrolment rules. A study level
+// alone cannot tell us whether someone is currently enrolled.
+export const ENROLMENT_STATUS = {
+  undergraduate: 'Undergraduate student',
+  postgraduate: 'Postgraduate student',
+  graduate: 'Graduate (no longer enrolled)',
+} as const;
+export function enrolmentCode(value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  const code = value.trim().toLowerCase();
+  return Object.hasOwn(ENROLMENT_STATUS, code) ? code : undefined;
+}
+
+const graduateStages = new Set(['nysc', 'masters', 'phd', 'postdoc']);
+/** A single study-level choice cannot resolve whether the organiser includes this group. */
+export function graduateOverlap(a: string, b: string): boolean {
+  return (a === 'graduate' && graduateStages.has(b)) || (b === 'graduate' && graduateStages.has(a));
+}
+
 /** Qualification ladder used by `education_level` rules and `highest_credential.type` profile values.
  *  `secondary`, `masters` and `phd` are also study_level codes; `phd` is stored as `doctorate` here. */
 export const EDU_LEVELS: Record<string, number> = { secondary: 1, ond: 2, nce: 2, hnd: 3, bachelor: 4, pgd: 4.5, masters: 5, doctorate: 6 };

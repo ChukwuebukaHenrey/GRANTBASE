@@ -209,7 +209,7 @@ Signed out — H1 "Sign in or create an account". The form asks for the 18+ conf
 
 Signed in — "Signed in as {email}". Cards:
 1. **Deadline reminders** toggle: "Email me 7 days and 2 days before a saved opportunity closes" → "Reminders on." / "Reminders off. We will not email you about deadlines."
-2. **Your profile (for "Check my fit")**: "Saved on this device only. We use it to tell you which listed requirements you match. It is never shared with organisers." Level · State of origin · Citizenship · [Save profile on this device] → "Saved on this device."
+2. **Your profile (for "Check my fit")**: "Saved on this device only. We use it to tell you which listed requirements you match. It is never shared with organisers." Level · Enrolment status (optional) · State of origin · Citizenship · [Save profile on this device] → "Saved on this device."
 3. **Sign out or delete**: [Sign out] · ▸ Delete my account: "This deletes your account, saved list and calendar link straight away. We keep a record that you agreed to and withdrew consent, as the law requires. It cannot be undone." [Delete my account permanently] → confirm dialog "Delete your Grantbase account permanently?" → home with "Your account has been deleted."
 
 ## S8 Finish signing in

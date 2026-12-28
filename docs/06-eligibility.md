@@ -1,6 +1,6 @@
 # 06 · Eligibility engine
 
-Code: `packages/eligibility/src/engine.ts` (logic) and `src/ui.ts` (snapshot bridge + user-facing copy). Shared vocabulary: `src/vocab.ts` (copied from `db/migrations/0004_seed_taxonomy.sql`, test V-TAX asserts equality). Tests: acceptance tests AT-01…19, property tests P-01…P-06 over random rule trees covering every predicate kind (including preferred and corrupted leaves) with 9 mutants killed, a 9-row decision table, regression tests R3-* for audit findings LOG-06…LOG-10, and UI tests.
+Code: `packages/eligibility/src/engine.ts` (logic) and `src/ui.ts` (snapshot bridge + user-facing copy). The shared vocabulary in `src/vocab.ts` includes study levels, states and disciplines from `db/migrations/0004_seed_taxonomy.sql` (test V-TAX). Country names and assigned ISO codes are in `src/countries.ts`. Tests: acceptance tests AT-01…19, property tests P-01…P-06 over random rule trees covering every predicate kind (including preferred and corrupted leaves) with 9 mutants killed, a 9-row decision table, regression tests R3-* for audit findings LOG-06…LOG-10, and UI tests.
 
 ## Principles
 
@@ -10,7 +10,7 @@ Code: `packages/eligibility/src/engine.ts` (logic) and `src/ui.ts` (snapshot bri
 4. **Unverified evidence can't exclude anyone.** If a "not eligible" result depends on a rule leaf that is not verified, the verdict becomes "check the official page" (found by property test P-03; fixed with a strict re-evaluation).
 5. **Money can't move a verdict.** Sponsorship and payment are not inputs (invariant I2). P-04 feeds opportunities that differ only in commercial fields (root, eligibility block, every rule node) through the engine and the snapshot bridge and requires identical output; a mutant that lets `sponsored` change a verdict is killed.
 6. **A lookup miss is U, never T/F and never a throw.** Unknown field, operator, node kind or taxonomy value, an unparseable grade (`2:1`), an unmapped credential, `between` without two ordered bounds, a profile `final_year` against numeric levels, and empty or malformed groups all evaluate to U with reason `unsupported_rule` (or a user reason when the profile value is the problem). A rule with no required criteria is U, so it can never say "meets the listed criteria".
-7. **Preferred criteria never affect the verdict.** Preferred leaves are removed before evaluation (a NOT/IF/group that loses a child is neutral and removed too; if nothing required is left the rule is U). They are evaluated separately and reported only as `advantages`.
+7. **Preferred criteria never decide a verdict.** The engine evaluates them separately for `advantages`. Removing every preference from one side of an IF leaves that side unknown. The other side still contributes its required criteria and trace. A wholly preferred group contributes no requirement. A rule with no required criteria returns U.
 8. **Dates are Africa/Lagos.** Age is measured on `pred.as_of`, else `ctx.as_of` (the cycle deadline; a timestamp is converted to its WAT date), else `ctx.today`. `ctx.today` must be the WAT calendar date: use `todayWAT(new Date())`, never `toISOString().slice(0, 10)` (UTC). An age rule without `as_of` is still evaluated, but verdicts then depend on the day of the check when the listing has no deadline; `validateRule` warns (`age_without_as_of`).
 
 ## Rule format (stored in `eligibility_spec.rule`, published inside the snapshot)
@@ -51,8 +51,10 @@ Exact copy: `VERDICT_COPY` in `src/ui.ts`; test U-02 forbids "you are eligible",
 
 | Topic | Rule |
 |---|---|
-| Citizenship vs residence | Separate fields; never inferred from one another (AT-04). |
-| Multiple citizenships | Any listed citizenship can satisfy an any-of rule; `quantifier: 'none'` blocks if any matches (AT-03). |
+| Citizenship and residence | Each rule value must be an assigned uppercase ISO 3166-1 alpha-2 code. Any invalid rule code makes the requirement unknown. Profile input accepts case-insensitive codes and unambiguous English country names, including Nigeria. Citizenship and residence are independent. |
+| Multiple citizenships | Any known match satisfies an inclusion and blocks an exclusion. With no match, an unresolved citizenship leaves the result unknown. A blank field clears the setting. |
+| Enrolment | The supported statuses are `undergraduate`, `graduate` and `postgraduate`. Values are trimmed and compared without regard to case. Unrecognised rule values require a source check. Unknown profile values request clarification. |
+| Graduate study levels | A single choice of NYSC, master’s, PhD or postdoc can overlap with a graduate requirement, and vice versa. Without an explicit match both inclusion and exclusion remain unknown. Suggestions keep these opportunities visible. |
 | HND vs bachelor's | Contested equivalence → U unless the organiser lists HND as accepted (AT-05). |
 | Grades | 5-point CGPA mapped to class (4.5 first, 3.5 upper second, 2.4 lower second, 1.5 third). Unknown scale → U, never guessed (AT-08). |
 | Age with birth year only | Decides only when the answer is the same for every possible birthday that year (AT-13). |
@@ -68,13 +70,15 @@ Exported from `src/engine.ts`. Pure, never throws, accepts any input. Returns `[
 interface RuleProblem { path: string /* e.g. $.children[1].pred.value */; code: string; message: string; severity: 'error' | 'warning' }
 ```
 
-Codes: `not_an_object`, `unknown_kind`, `empty_group`, `bad_arity` (NOT needs 1 child, IF needs 2), `missing_id`, `duplicate_id`, `missing_pred`, `unknown_field`, `unknown_op`, `bad_value` (shape, bounds, quantifier), `unknown_value` (code not in the taxonomy: study_level, ng_state, discipline, education level, grade class, ISO country), `bad_date`, `missing_evidence` (any leaf not marked `verified: false` needs `evidence.url` and `evidence.quote`), `unknown_strength`, `no_required_criteria` (error: only preferred leaves), plus warnings `preferred_in_negation` and `age_without_as_of`.
+Codes: `not_an_object`, `unknown_kind`, `empty_group`, `bad_arity` (NOT needs 1 child, IF needs 2), `missing_id`, `duplicate_id`, `missing_pred`, `unknown_field`, `unknown_op`, `bad_value` (shape, bounds, quantifier), `unknown_value` (code not in the taxonomy: study_level, ng_state, discipline, education level, grade class, ISO country), `bad_date`, `missing_evidence` (any leaf not marked `verified: false` needs `evidence.url` and `evidence.quote`), `unknown_strength`, `no_required_criteria` (error: only preferred leaves), and the warning `age_without_as_of`.
+
+The validator reports `preferred_in_negation` as an error for preferences anywhere inside IF. Move the preference outside the conditional before publishing. A preferred criterion under NOT outside IF produces a warning.
 
 Contract for callers (admin console, catalogue check): refuse to publish or verify a rule when any problem has `severity: 'error'`; show warnings to the editor. The engine remains safe on invalid rules (they give U), so validation is a quality gate, not a safety dependency.
 
 ## Where it runs
 
-In the browser on `/p/{slug}` ("Check my fit"), against a profile stored in `localStorage` (`gb.profile`). Nothing is sent to the server. Server-side matching (for "opportunities that fit you" emails) needs the `profile_matching` consent, the server-side `profile` table and an NDPA s.37 review of automated decision-making; it is a later phase.
+“Check my fit” runs on both programme and cycle-specific pages. The browser reads the on-device profile from `gb.profile`. Students can add an optional enrolment status in Account and remove it by choosing “Not set”. GrantBase receives no profile data from this check. Server-side matching would require `profile_matching` consent, the server-side `profile` table and an NDPA s.37 review.
 
 ## Editor workflow (later phase; schema ready)
 
