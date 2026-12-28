@@ -1,0 +1,8 @@
+{
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/whatsapp.ts", "scripts/test/channel-e2e.mjs", "tests/channel-fixture.mjs", "packages/channel/test/*.test.ts"],
+      "project": ["packages/channel/**/*.ts", "scripts/whatsapp.ts", "scripts/test/channel-e2e.mjs", "tests/channel-fixture.mjs"]
+    }
+  }
+}

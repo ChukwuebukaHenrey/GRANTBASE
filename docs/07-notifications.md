@@ -73,4 +73,4 @@ The Brevo transactional API key needs account read and transactional send access
 
 ## WhatsApp and Telegram
 
-Not automated in v1. WhatsApp Business messages outside a 24-hour customer-service window are paid templates, and in-window replies are no longer free either, so WhatsApp stays a manual broadcast of the weekly digest link by campus ambassadors. A Telegram channel post (one per week, bot API, free) can reuse the digest content; the `outbox.channel = 'telegram'` value is reserved for it.
+The [WhatsApp Channel desk](../WHATSAPP_CHANNEL_REPORT.md) prepares scholarship drops, deadline reminders and roundups from public staging records. An operator reviews each package and the Channel admin shares it manually. This workflow is separate from Brevo mail and the Telegram approval bot. The `outbox.channel = 'telegram'` value remains reserved for a student broadcast.

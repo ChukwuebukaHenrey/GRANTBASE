@@ -58,6 +58,9 @@ jobs:
         with: { node-version-file: .nvmrc }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Verify Channel rendering and approval handoff offline
+        if: matrix.shard == 1
+        run: npm run test:channel
       - run: npm run test:e2e:build
       - run: npm run test:e2e:strict -- --shard=${{ matrix.shard }}/4 --grep-invert 'slow 4G:'
       - name: Measure throttled pages without competing browsers
