@@ -133,6 +133,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     import { resultCard } from '../scripts/directory-card';
     import { deadlineTimer } from '../scripts/deadline-updates';
     import { refreshCountdowns } from '../scripts/countdown';
+    import { recordDiscoverSearch } from '../scripts/usage';
 
     const form = document.getElementById('filters') as HTMLFormElement;
     const list = document.getElementById('results')!;
@@ -278,7 +279,7 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     const marks = [...document.querySelectorAll<HTMLTemplateElement>('template[data-mark]')];
     const original = mark.firstElementChild!;
     function apply(s: DiscoverState, requested: number) {
-      if (!rows) return;
+      if (!rows) return 0;
       if ((mark.dataset.type ?? '') !== s.type) {
         const icon = marks.find((m) => m.dataset.mark === s.type);
         mark.dataset.type = s.type;
@@ -359,15 +360,28 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
       detail.textContent = ' applied';
       badge.replaceChildren('(' + n, detail, ')');
       history.replaceState(null, '', url(s, currentPage));
+      return shown;
     }
 
     let request = 0;
     let timer: number | undefined;
     let retryPage = 1;
+    let lastSearch = '';
+    let settledSearch: { query: string; found: boolean } | undefined;
+    function reportSearch() {
+      if (settledSearch && settledSearch.query !== lastSearch && recordDiscoverSearch(settledSearch.found)) {
+        lastSearch = settledSearch.query;
+      }
+    }
+    document.addEventListener('visibilitychange', reportSearch);
+
     async function update(delay = 0, requested = 1, move = false) {
       const id = ++request;
       window.clearTimeout(timer);
       const s = read();
+      const query = s.q.toLowerCase().replace(/\s+/g, ' ');
+      settledSearch = undefined;
+      if (!query) lastSearch = '';
       searchHits = null;
       showFilters(s);
       error.hidden = true;
@@ -388,21 +402,29 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
         if (id !== request) return;
       }
       list.hidden = false;
-      apply(s, requested);
+      let shown = apply(s, requested);
       if (move) {
         const heading = document.getElementById('results-h')!;
         heading.focus({ preventScroll: true });
         heading.scrollIntoView({ block: 'start' });
       }
-      if (s.q && prepareSearch(s.q).allowPagefind) {
-        const search = async () => {
-          const hits = await pagefindSlugs(s.q);
-          if (hits && id === request) { searchHits = hits; apply(s, requested); }
+      if (query) {
+        const settle = async () => {
+          if (prepareSearch(s.q).allowPagefind) {
+            const hits = await pagefindSlugs(s.q);
+            if (id !== request) return;
+            if (hits) {
+              searchHits = hits;
+              shown = apply(s, requested);
+            }
+          }
+          settledSearch = { query, found: shown > 0 };
+          reportSearch();
         };
         // Debounce typing, but wait for full-text-only results on Back before
         // restoring their focus. A newer search always wins.
-        if (delay) timer = window.setTimeout(search, delay);
-        else await search();
+        if (delay) timer = window.setTimeout(settle, delay);
+        else await settle();
       }
       return id === request;
     }

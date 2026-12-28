@@ -38,7 +38,7 @@ const statusBadge = closed
   ? (d.status === 'published' && d.open_when_checked ? 'Registration needs rechecking' : 'Closed')
   : (d.open_when_checked ? 'Open when checked' : 'Open');
 ---
-<Base canonicalPathname={cyclePath(d)} title={`${d.programme_name} (${d.label})`} description={d.summary} noindex={closed}>
+<Base canonicalPathname={cyclePath(d)} title={`${d.programme_name} (${d.label})`} description={d.summary} noindex={closed} usageCycle={d.cycle_id}>
   <Fragment slot="head">
     <link rel="preload" href="/listing-return.js" as="script" />
     <meta name="gb-version" content={String(d.version_id)} />

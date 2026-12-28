@@ -62,6 +62,43 @@ paths:
         '302': { description: Redirect }
         '200': { description: Interstitial }
         '410': { description: Blocked or closed }
+  /api/usage:
+    post:
+      summary: Count a page view, settled search or Apply click
+      description: Same-origin JSON only, 512 bytes maximum. Listing events require a public cycle. WhatsApp referrals replace ordinary listing views. No query strings or personal identifiers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, page]
+              additionalProperties: false
+              properties:
+                event: { type: string, enum: [view, wa_drop_view, wa_deadline_view, wa_roundup_view, search, empty_search, apply] }
+                page: { type: string, enum: [home, discover, listing, saved, tracker, calendar, notifications, preferences, submit, subscribe, advertise, verification, advertising_policy, privacy, terms] }
+                cycle: { type: string, format: uuid }
+              oneOf:
+                - required: [cycle]
+                  properties:
+                    page: { const: listing }
+                    event: { enum: [view, wa_drop_view, wa_deadline_view, wa_roundup_view, apply] }
+                - not: { required: [cycle] }
+                  properties:
+                    page: { const: discover }
+                    event: { enum: [view, search, empty_search] }
+                - not: { required: [cycle] }
+                  properties:
+                    page: { not: { enum: [listing, discover] } }
+                    event: { const: view }
+      responses:
+        '204': { description: Counted or ignored due to privacy settings or automated traffic }
+        '400': { description: Invalid payload or URL }
+        '403': { description: Origin mismatch }
+        '415': { description: Requires JSON }
+        '422': { description: Unsupported event or unavailable listing }
+        '429': { description: Rate limited }
+        '503': { description: Counter unavailable }
   /api/report:
     post:
       tags: [forms]
@@ -259,6 +296,21 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   # ---------------------------------------------------------------- Data server (PostgREST). Paths are relative to /rest/v1.
+  /rpc/admin_usage:
+    servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
+    post:
+      tags: [staff]
+      summary: Get aggregated usage for a Grantbase admin
+      security: [ { staffJwt: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [p_days], properties: { p_days: { type: integer, enum: [1, 7, 30] } } }
+      responses:
+        '200': { description: Daily WAT totals, pages, top ten listings, new accounts and retained saves }
+        '400': { description: Unsupported range }
+        '403': { description: Admin access required }
   /rpc/publish_cycle:
     servers: [ { url: 'https://{ref}.supabase.co/rest/v1', variables: { ref: { default: project-ref } } } ]
     post:

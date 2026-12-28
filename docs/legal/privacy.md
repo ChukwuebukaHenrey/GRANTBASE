@@ -1,4 +1,4 @@
-> **DRAFT for review by a Nigerian lawyer — not yet in force.** Last edited 27 December 2026.
+> **DRAFT for review by a Nigerian lawyer — not yet in force.** Last edited 28 December 2026.
 
 # Privacy notice
 
@@ -6,7 +6,7 @@ This notice explains what personal data Grantbase collects, why, how long we kee
 
 ## The short version
 
-- You can browse, search and check your fit **without giving us anything**. "Check my fit" runs on your device; your profile stays there.
+- You can browse, search and check your fit **without an account**. "Check my fit" runs on your device; your profile stays there.
 - If you create an account (18+ only) we keep your email address and the opportunities you save, so we can remind you before deadlines.
 - If you subscribe to the weekly digest we keep your email address and your consent.
 - We **never sell** your data and never give organisers or advertisers your contact details.
@@ -23,10 +23,15 @@ This notice explains what personal data Grantbase collects, why, how long we kee
 | Email address and digest consent | You subscribe | To send the weekly digest | Consent (withdraw any time) |
 | Reports and submissions you send, and the email you give | You use those forms | To check listings and reply to you | Legitimate interest (keeping listings accurate and safe) |
 | Partner enquiries (name, work email, organisation) | You contact us about advertising | To reply and, if agreed, contract with you | Legitimate interest / contract |
+| Site usage counts by page category, public listing, WhatsApp campaign type, searches with or without results and Apply clicks | You browse with JavaScript enabled | Understand which opportunities people use and where searches fail | Legitimate interest [counsel to confirm] |
 | Outbound clicks: which listing, when, channel, browser type, and a **daily-changing code derived from your IP address** (not the IP itself) | You click "Apply on the official site" | To count real interest, filter out bots and link scanners, and report anonymised totals to partners | Legitimate interest [counsel: confirm; LIA to be completed] |
 | Payment records (reference, amount, campaign) | An organisation pays us | Accounting and tax | Contract / legal obligation |
 
 We do not collect your BVN, NIN, bank details, photos, location or contacts, and we will never ask for them.
+
+### Site usage
+
+We count activity without tracking cookies. The usage counters receive no names, account IDs, search terms, profile details or referring URLs. Our server uses a daily-changing code derived from your network address to limit repeated requests. We keep this code out of the counters. We skip usage counts when your browser signals Do Not Track or Global Privacy Control. The separate official-link safety checks still apply. Admins can also see totals for new accounts and saves based on existing records.
 
 ### Profile and "Check my fit"
 
@@ -54,6 +59,7 @@ We share **aggregate, anonymous** numbers with advertisers (for example "312 fil
 |---|---|
 | Account, saves, calendar link | Until you delete your account |
 | Link between a click and your account or email | 90 days, then removed |
+| Daily usage totals | The latest 30 days. Older counters are removed when new activity arrives |
 | Click records (anonymous) | 13 months |
 | Emails waiting to be sent, and their logs | 30 days after sending |
 | Digest subscription | Until you unsubscribe; then only the address on a do-not-email list, if you asked us to stop or the address bounced |

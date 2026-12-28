@@ -63,6 +63,10 @@ const EMAIL = /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$/;
 const PAYSTACK_REF = /^[A-Za-z0-9._=-]{1,100}$/;
 const EMAIL_LINK_TOKEN = /^[A-Za-z0-9_-]{22}$/;
 const STAGING_ORIGIN = 'https://grantbase-staging.pages.dev';
+const USAGE_PAGES = new Set([
+  'home', 'discover', 'listing', 'saved', 'tracker', 'calendar', 'notifications', 'preferences',
+  'submit', 'subscribe', 'advertise', 'verification', 'advertising_policy', 'privacy', 'terms',
+]);
 const DAILY_DIGEST_CONSENT_VERSION = 'digest-daily-v1';
 const EMAIL_SUPPRESSION_REASONS = new Map([
   ['hard_bounce', 'hard_bounce'], ['hardBounce', 'hard_bounce'],
@@ -142,6 +146,49 @@ async function readJson(req: Request, maxBytes = 8_192): Promise<unknown> {
   try { return text === null ? null : JSON.parse(text); } catch { return null; }
 }
 
+async function recordUsage(req: Request, url: URL, ip: string, env: Env, db: Db): Promise<Response> {
+  if (url.href !== `${url.origin}${url.pathname}`) return err(400, 'invalid_url', 'Send usage events to /api/usage without a query string.');
+  const fetchSite = req.headers.get('Sec-Fetch-Site');
+  if (url.origin !== env.SITE_ORIGIN || req.headers.get('Origin') !== env.SITE_ORIGIN ||
+      (fetchSite !== null && fetchSite !== 'same-origin')) {
+    return err(403, 'invalid_origin', 'Usage events must come from this site.');
+  }
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type') ?? '')) {
+    return err(415, 'unsupported_media_type', 'Send usage events as JSON.');
+  }
+  const noContent = () => new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, 'Cache-Control': 'no-store' } });
+  if (req.headers.get('DNT') === '1' || req.headers.get('Sec-GPC') === '1' ||
+      classifyRequest(req.headers.get('User-Agent'), req.headers) !== 'browser') return noContent();
+
+  const body = await readJson(req, 512);
+  if (!isJsonObject(body)) return err(400, 'invalid_body', 'Send a valid usage event.');
+  const { event, page, cycle } = body;
+  const cycleId = typeof cycle === 'string' && UUID.test(cycle) ? cycle : null;
+  const listingEvent = event === 'apply' || event === 'wa_drop_view' ||
+    event === 'wa_deadline_view' || event === 'wa_roundup_view';
+  if (Object.keys(body).some(key => key !== 'event' && key !== 'page' && key !== 'cycle') ||
+      typeof page !== 'string' || !USAGE_PAGES.has(page) ||
+      (page === 'listing' ? cycleId === null : Object.hasOwn(body, 'cycle')) ||
+      (event !== 'view' && !(listingEvent && page === 'listing') &&
+        !((event === 'search' || event === 'empty_search') && page === 'discover'))) {
+    return err(422, 'validation', 'Send a supported usage event.');
+  }
+
+  const unavailable = () => err(503, 'unavailable', 'Usage events are temporarily unavailable.');
+  if (!env.RATE_LIMITER || !env.IP_HASH_SECRET?.trim() || !env.SUPABASE_URL?.trim() || !env.SUPABASE_SERVICE_KEY?.trim()) return unavailable();
+  try {
+    // Only the limiter sees this short-lived key. The database receives the event dimensions below.
+    const source = await ipHash(`usage:${ipKeys(ip).src}`, env.IP_HASH_SECRET, today());
+    const { success } = await env.RATE_LIMITER.limit({ key: `usage:${source}` });
+    if (success === false) return json(429, { error: { code: 'rate_limited' } }, { 'Retry-After': '60' });
+    if (success !== true) return unavailable();
+    const counted = await db.rpc<boolean>('record_usage', { p_event: event, p_page: page, p_cycle: cycleId });
+    if (counted === true) return noContent();
+    if (counted === false) return err(422, 'validation', 'This usage event could not be counted.');
+    return unavailable();
+  } catch { return unavailable(); }
+}
+
 // A suggestion is only a lead. Verify the shape here, leave ownership checks to the editor.
 function listingUrl(value: string) {
   if (!/^https:\/\/[^/\\?#]/.test(value) || /[\\\s]/.test(value)) return false;
@@ -181,6 +228,8 @@ async function handleRoute(req: Request, env: Env, deps: { db?: Db; fetcher?: ty
   const ip = req.headers.get('CF-Connecting-IP') ?? '0.0.0.0';
   const path = url.pathname;
   const staging = env.SITE_ORIGIN === STAGING_ORIGIN;
+
+  if (req.method === 'POST' && path === '/api/usage') return recordUsage(req, url, ip, env, db);
 
   // ------------------------------------------------------------------ GET|HEAD /go/{cycle}
   const go = /^\/go\/([0-9a-f-]{36})$/i.exec(path);

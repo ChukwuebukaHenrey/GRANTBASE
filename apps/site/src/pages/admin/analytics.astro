@@ -1,0 +1,250 @@
+---
+import Base from '../../layouts/Base.astro';
+import Stamp from '../../components/Stamp.astro';
+---
+<Base title="Analytics" noindex workspace>
+  <section class="usage" aria-labelledby="analytics-title">
+    <a class="back" href="/admin">← Editor console</a>
+    <header class="heading">
+      <h1 id="analytics-title">Analytics</h1>
+      <div id="period" role="group" aria-label="Reporting period" hidden>
+        <button value="1" aria-pressed="false">Today</button>
+        <button value="7" aria-pressed="true">7 days</button>
+        <button value="30" aria-pressed="false">30 days</button>
+      </div>
+    </header>
+    <noscript>Enable JavaScript to view the dashboard.</noscript>
+    <p id="status" role="status">Checking admin access…</p>
+    <a id="login" class="btn" href="/account?next=%2Fadmin%2Fanalytics" hidden>Sign in</a>
+    <button id="retry" class="btn secondary" hidden>Try again</button>
+    <div id="metrics" hidden>
+      <div class="overview">
+        <section class="trend">
+          <div class="total">
+            <div>
+              <h2>Page views</h2>
+              <strong id="views"></strong>
+              <p class="referrals"><strong id="whatsapp"></strong> from WhatsApp</p>
+            </div>
+            <Stamp kind="eye" />
+          </div>
+          <div id="bars" aria-hidden="true"></div>
+          <div id="dates" aria-hidden="true"></div>
+          <p id="no-views" hidden>No page views recorded in this period.</p>
+        </section>
+        <dl>
+          <div><dt>Apply clicks</dt><dd id="applies"></dd></div>
+          <div><dt>New accounts</dt><dd id="signups"></dd></div>
+          <div><dt>Searches</dt><dd id="searches"></dd></div>
+          <div><dt>New saves</dt><dd id="saves"></dd></div>
+          <div class="misses"><dt>Searches with no results</dt><dd id="misses"></dd></div>
+        </dl>
+      </div>
+      <div class="breakdown">
+        <section>
+          <h2>Top listings</h2>
+          <table id="listings">
+            <thead><tr><th scope="col">Opportunity</th><th scope="col">Views</th><th scope="col">Apply clicks</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p id="no-listings" hidden>No listing activity recorded yet.</p>
+        </section>
+        <section>
+          <h2>Views by page</h2>
+          <ol id="pages"></ol>
+          <p id="no-pages" hidden>No page views recorded yet.</p>
+        </section>
+      </div>
+      <details>
+        <summary>Daily breakdown</summary>
+        <table id="daily">
+          <thead><tr><th scope="col">Date</th><th scope="col">Views</th><th scope="col">From WhatsApp</th><th scope="col">Searches</th><th scope="col">No results</th><th scope="col">Apply clicks</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </details>
+      <p class="notes">Page views include repeat visits. Apply clicks measure interest in the official link. Grantbase cannot see completed applications. New accounts and saves count those created in this period that still exist.</p>
+      <p class="notes">Browser counts start when tracking goes live. Privacy preferences, blockers and rate limits can reduce totals. <a href="/privacy">Privacy notice</a></p>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { supabase } from '../../lib/supabase';
+  import { protectView } from '../../lib/viewer';
+
+  type Day = { day: string; views: number; whatsapp: number; searches: number; empty_searches: number; applies: number };
+  type Report = {
+    days: Day[]; saves: number; signups: number;
+    pages: { page: string; views: number }[];
+    listings: { title: string; label: string | null; views: number; applies: number }[];
+  };
+  const $ = (id: string) => document.getElementById(id)!;
+  const summary = $('metrics');
+  const status = $('status');
+  const period = $('period');
+  const retry = $('retry');
+  const count = (n: number) => n.toLocaleString('en-NG');
+  const date = (day: string) => new Date(day+'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric',month:'short',timeZone:'UTC'});
+  const names: Record<string,string> = {
+    listing: 'Opportunity details', tracker: 'Application tracker', submit: 'Submit an opportunity',
+    advertising_policy: 'Advertising policy', verification: 'How we check listings',
+  };
+
+  function row(title: string, values: number[]) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.scope = 'row';
+    th.textContent = title;
+    tr.append(th);
+    for (const n of values) tr.insertCell().textContent = count(n);
+    return tr;
+  }
+
+  function render(data: Report) {
+    const {days, pages, listings} = data;
+    const sum = (key: Exclude<keyof Day,'day'>) => days.reduce((total, d) => total + d[key], 0);
+    const start = date(days[0].day);
+    const end = date(days[days.length-1].day);
+    const views = sum('views'), searches = sum('searches'), misses = sum('empty_searches');
+    $('views').textContent = count(views);
+    $('whatsapp').textContent = count(sum('whatsapp'));
+    $('applies').textContent = count(sum('applies'));
+    $('searches').textContent = count(searches);
+    $('misses').textContent = searches ? count(misses) + ' · ' + Math.round(misses / searches * 100) + '%' : '—';
+    $('signups').textContent = count(data.signups);
+    $('saves').textContent = count(data.saves);
+
+    const peak = Math.max(1, ...days.map(d => d.views));
+    $('bars').replaceChildren(...days.map(d => {
+      const bar = document.createElement('span');
+      bar.style.height = d.views ? 'max(5px, '+d.views/peak*100+'%)' : '2px';
+      bar.title = date(d.day) + ' · ' + count(d.views) + ' views · ' + count(d.whatsapp) + ' from WhatsApp';
+      if (d.whatsapp > 0) {
+        const referrals = document.createElement('span');
+        referrals.className = 'referral-bar';
+        referrals.style.height = d.whatsapp / d.views * 100 + '%';
+        bar.append(referrals);
+      }
+      return bar;
+    }));
+    $('dates').replaceChildren(...[start,end].map(text => Object.assign(document.createElement('span'),{textContent:text})));
+    $('bars').hidden = $('dates').hidden = !views || days.length === 1;
+    $('no-views').hidden = !!views;
+    const labels = Array.from($('daily').querySelectorAll('thead th'), th => th.textContent!);
+    $('daily').querySelector('tbody')!.replaceChildren(...days.map(d => {
+      const tr = row(date(d.day), [d.views,d.whatsapp,d.searches,d.empty_searches,d.applies]);
+      for (const cell of tr.cells) cell.dataset.label = labels[cell.cellIndex];
+      return tr;
+    }));
+    $('pages').replaceChildren(...pages.map(({page,views}) => {
+      const item = document.createElement('li');
+      const number = document.createElement('strong');
+      number.textContent = count(views);
+      item.append(names[page] ?? page.charAt(0).toUpperCase()+page.slice(1), number);
+      return item;
+    }));
+    $('listings').querySelector('tbody')!.replaceChildren(...listings.map(l =>
+      row([l.title,l.label].filter(Boolean).join(' · '),[l.views,l.applies])));
+    $('listings').hidden = !listings.length;
+    $('no-listings').hidden = !!listings.length;
+    $('no-pages').hidden = !!pages.length;
+    status.textContent = (days.length === 1 ? end : start + ' – ' + end) + ' · West Africa Time · Includes today so far';
+  }
+
+  async function dashboard() {
+    const { data: {user}, error } = await supabase.auth.getUser();
+    if (!user) {
+      if (error && error.name !== 'AuthSessionMissingError') throw error;
+      status.textContent = 'Sign in with your Grantbase admin account.';
+      $('login').hidden = false;
+      return;
+    }
+    const active = protectView(user.id);
+    let request = 0;
+    async function load(days: number) {
+      const version = ++request;
+      status.textContent = 'Loading analytics…';
+      retry.hidden = summary.hidden = true;
+      period.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.value) === days)));
+      try {
+        const {data, error} = await supabase.rpc('admin_usage', {p_days:days});
+        if (!active() || version !== request) return;
+        if (error?.code === '42501') {
+          period.hidden = true;
+          status.textContent = 'Only Grantbase admins can view analytics.';
+          return;
+        }
+        if (error || data?.days?.length !== days) throw new Error('No report');
+        render(data);
+        summary.hidden = period.hidden = false;
+      } catch {
+        if (!active() || version !== request) return;
+        status.textContent = 'Analytics are unavailable right now.';
+        retry.hidden = false;
+        retry.onclick = () => load(days);
+      }
+    }
+    period.querySelectorAll('button').forEach(btn => btn.onclick = () => load(Number(btn.value)));
+    await load(7);
+  }
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+  dashboard().catch(() => {
+    status.textContent = 'Could not check admin access.';
+    retry.hidden = false;
+    retry.onclick = () => location.reload();
+  });
+</script>
+
+<style>
+  .usage {margin:clamp(16px,3vw,42px) auto 48px;max-width:67rem;font-variant-numeric:tabular-nums}
+  .back {display:inline-flex;align-items:center;min-height:44px}
+  .heading,.total,#dates,#pages :global(li),.misses {display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .heading {flex-wrap:wrap;margin:10px 0 12px}
+  h1 {font-size:var(--text-h2);margin:0}
+  #period {display:flex;gap:2px;padding:4px;border-radius:100px;background:var(--color-panel)}
+  #period button {border:0;color:inherit;background:transparent;font:inherit;font-size:.95rem;min-height:44px;padding:0 clamp(12px,2vw,20px);border-radius:100px;cursor:pointer}
+  #period [aria-pressed=true] {background:var(--color-action);color:var(--color-action-text)}
+  #status,.notes {color:var(--muted);font-size:.94rem}
+  #status {margin-bottom:22px}
+  .overview,.breakdown,dl {display:grid;gap:14px}
+  .overview {grid-template-columns:1.12fr 1fr}
+  .breakdown {grid-template-columns:1.45fr 1fr;margin:14px auto}
+  .overview>section,.breakdown>section,details {background:var(--color-surface);padding:clamp(17px,2.6vw,30px);border-radius:var(--radius-lg);min-width:0}
+  .overview .trend {display:flex;flex-direction:column;justify-content:center;background:var(--forest);color:white}
+  .trend h2 {color:white;margin:0}
+  #views {display:block;color:var(--citron);font-size:clamp(2.7rem,5.5vw,4.5rem);letter-spacing:-.05em;line-height:1.2;overflow-wrap:anywhere}
+  .referrals {margin:4px 0 0;font-size:.94rem}
+  .referrals strong {color:#9fe4ce}
+  .total :global(.stamp) {width:25%;max-width:110px}
+  #bars {display:flex;gap:clamp(2px,.45vw,7px);align-items:end;height:108px;margin:28px 0 6px;border-bottom:1px solid #628277}
+  #bars > :global(span) {display:flex;align-items:end;flex:1;overflow:hidden;background:#9fe4ce;border-radius:6px 6px 0 0}
+  #bars > :global(span:last-child) {background:var(--citron)}
+  #bars :global(.referral-bar) {width:100%;background:#50a58c}
+  #dates {font-size:.85rem}
+  dl {margin:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+  dl>div {padding:16px 18px;background:var(--color-panel);border-radius:20px}
+  dt {font-size:.95rem}
+  dd {margin:0;font-size:clamp(1.55rem,3vw,2.4rem);font-weight:600;letter-spacing:-.045em;line-height:1.25}
+  .misses {grid-column:1/-1;background:var(--tint-blue,#d9edff)}
+  .misses dd {white-space:nowrap;font-size:1.1rem}
+  table {width:100%;font-size:.95rem}
+  table :global(:is(th,td)),#pages :global(li) {padding:12px 0;border-bottom:1px solid var(--color-border);text-align:right}
+  table :global(th:first-child) {text-align:left;overflow-wrap:anywhere}
+  table :global(tbody th) {font-weight:400}
+  table :global(:is(th,td):not(:first-child)) {padding-left:12px}
+  #pages {list-style:none;padding:0;margin:0;font-size:.95rem}
+  details {margin:0 0 20px}
+  summary {cursor:pointer;font-weight:600;min-height:44px;line-height:44px}
+  @media(max-width:750px) {
+    .overview,.breakdown {grid-template-columns:1fr}
+    dl,.overview,.breakdown {gap:10px}
+    dl>div {padding:14px}
+    #daily, #daily tbody {display:block}
+    #daily thead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+    #daily :global(tbody tr) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:16px 0;border-top:1px solid var(--color-border)}
+    #daily :global(tbody tr :is(th,td)) {text-align:left;padding:0;border:0;overflow-wrap:anywhere}
+    #daily :global(tbody th:first-child) {font-weight:600;font-size:1.2rem}
+    #daily :global(td)::before {content:attr(data-label);display:block;color:var(--muted);font-size:.85rem}
+    #listings th:last-child {width:66px}
+  }
+</style>
