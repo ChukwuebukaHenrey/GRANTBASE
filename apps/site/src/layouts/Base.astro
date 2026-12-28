@@ -12,11 +12,17 @@ import NavIcon from '../components/NavIcon.astro';
 import Arrow from '../components/Arrow.astro';
 import { canonicalPath } from '../../../../packages/catalogue/src/web.ts';
 import { isPreview } from '../../../../packages/catalogue/src/search-index.ts';
-interface Props { canonicalPathname?: string; title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean }
+import { pageForUsage } from '../scripts/usage';
+interface Props { canonicalPathname?: string; title: string; description?: string; noindex?: boolean; current?: string; workspace?: boolean; usageCycle?: string }
 const { title, description = 'Verified scholarships, internships, fellowships and competitions for Nigerian students. Free, always.', noindex = false,
-  current = '', workspace = false } = Astro.props;
+  current = '', workspace = false, usageCycle } = Astro.props;
 const {digestPaused} = availability(Astro.site);
 const path = canonicalPath(Astro.url.pathname);
+const site = Astro.site!;
+const fixture = site.hostname === '127.0.0.1' && import.meta.env.PUBLIC_SUPABASE_URL === 'https://fixture-test.supabase.co';
+const liveUsageSite = !isPreview(site) || site.origin === 'https://grantbase-staging.pages.dev';
+const usageOrigin = fixture ? site.hostname : liveUsageSite ? site.origin : undefined;
+const usagePage = usageOrigin && pageForUsage(path, usageCycle);
 
 const staff = path === '/admin' || path.startsWith('/admin/');
 const canonical = new URL(Astro.props.canonicalPathname ?? path, Astro.site).href;
@@ -66,7 +72,9 @@ const year = new Date().getFullYear();
   <link rel="preload" href="/fonts/stack-sans-headline-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <slot name="head" />
 </head>
-<body class:list={['journey', { 'is-workspace': workspace }]}>
+<body class:list={['journey', { 'is-workspace': workspace }]}
+  data-usage-page={usagePage} data-usage-origin={usagePage ? usageOrigin : undefined}
+  data-usage-cycle={usagePage === 'listing' ? usageCycle : undefined}>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
     <div class="wrap topbar-inner">
@@ -153,9 +161,11 @@ const year = new Date().getFullYear();
     import { markSignedIn } from '../scripts/auth-label';
     import { refreshCountdowns } from '../scripts/countdown';
     import { setupNavigation } from '../scripts/navigation';
+    import { setupUsage } from '../scripts/usage';
     setupNavigation();
     markSignedIn();
     refreshCountdowns();
+    setupUsage();
   </script>
 </body>
 </html>

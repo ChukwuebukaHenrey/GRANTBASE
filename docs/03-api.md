@@ -60,3 +60,11 @@ The click ledger keys on the visitor's address with IPv6 reduced to its /64, plu
 | Unsubscribe token | HMAC(UNSUBSCRIBE_SECRET, email), 22 chars | SHA-256 only | until the secret rotates |
 | Calendar token | browser `randomToken()` | SHA-256 only | until replaced or account deleted |
 | Magic-link token | Supabase Auth | Supabase | 1 hour, single use |
+
+## Admin analytics
+
+The editor console links admins to `/admin/analytics`. The page calls `admin_usage(p_days)` with their authenticated session. The database checks the admin role again. Periods include the current partial day in Lagos. New accounts and saves come from records created during the period that still exist. Browser data starts with rollout. Views include reloads. Apply clicks show intent only.
+
+A visible page sends one best-effort JSON POST to `/api/usage`. A completed nonempty query counts once as a search or empty search. An official Apply action on a listing counts separately. WhatsApp campaign views replace a regular listing view. The browser passes only the campaign category. Never interpret these counts as unique visitors, delivered messages or confirmed applications. Users can edit link tags.
+
+The Worker checks origin, body size (512 bytes), exact fields and combinations. The service-only `record_usage` RPC validates listing visibility before incrementing a daily bucket. No arbitrary properties, referrers, search terms or raw URLs are stored. The existing Worker limiter has a separate usage key. Disabled JavaScript, privacy signals, shared connections, network errors and the ten-per-minute limit can undercount. No retries or new third-party service. Each event uses a Worker request and up to one database RPC, so monitor the existing free quotas.

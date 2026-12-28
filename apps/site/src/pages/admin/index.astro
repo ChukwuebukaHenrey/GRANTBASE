@@ -59,6 +59,7 @@ const confirmations = [
     <header class="workspace-heading">
       <div><h1 class="ws-title">Editor console</h1><p id="queue-title" tabindex="-1"></p>
         {stagingQueuesEnabled && <a id="daily-queue-link" href="/admin?queue=daily" class="btn small" hidden>Daily approvals</a>}
+        <a class="btn small secondary" href="/admin/analytics" data-admin-only hidden>Analytics</a>
         <p id="quarantine-incident" class="quarantine-incident" role="status" hidden><span id="quarantine-incident-copy"></span> <a id="quarantine-incident-link" href="#quarantined" hidden>Review quarantined listings</a> <button type="button" id="quarantine-incident-retry" class="btn secondary small" hidden>Try again</button></p>
       </div>
       <Stamp kind="file" />

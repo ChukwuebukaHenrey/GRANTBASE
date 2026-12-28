@@ -173,3 +173,10 @@ Apply [staging-health.sql](../db/staging-health.sql) after the source setup. A s
 On 20 December 2026, one test enquiry and one test report matched the expected markers in staging. Both samples were removed. The staging build retired the selector and enabled the ordinary forms. All eight published listings showed the report control. The later reminder release used the separate switch above. Digests remain paused.
 
 Use the same one-time public selector procedure described above for submissions. Keep the general forms flag off. With the digest configured in `PUBLIC_STAGING_SUBMISSION_CHECK`, use `/advertise#check=<uuid>` and `/p/<published-slug>#check=<uuid>`. The selector loads a sample. The normal Turnstile, action and hostname checks still run. Verify the exact QA marker and reference in the enquiry queue and the matching **other** report. Clear only the matching test records after review. Remove the selector, enable the general forms flag only after both checks and confirm the digest and reminders remain separately gated.
+
+## Admin analytics rollout
+
+1. Apply `db/migrations/0031_usage.sql` to staging. Check the existing staging Worker has its Supabase bindings, `IP_HASH_SECRET`, `SITE_ORIGIN` and `RATE_LIMITER`.
+2. Deploy the reviewed Worker to staging with `npm run deploy:staging --workspace @grantbase/worker`. Release Pages from the reviewed staging branch with its existing `STAGING_EDGE` binding. No new key or quota plan is required.
+3. In a normal browser, visit Discover, search once and open a listing. Check that `/api/usage` returns 204 and that the appropriate totals increase in **Editor console → Analytics**. Confirm a signed-out tab sees only the access gate. A 204 alone can also mean an ignored bot or privacy signal.
+4. If needed, restore the previous Pages build and Worker version. Leave the private counters in place during rollback. A reporting outage must never interrupt browsing.

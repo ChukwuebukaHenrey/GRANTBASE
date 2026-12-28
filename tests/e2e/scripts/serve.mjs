@@ -47,6 +47,7 @@ function resolve(urlPath) {
 
 createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === "/api/usage" && req.method === "POST") { res.writeHead(204); res.end(); return; }
   // Worker routes are not part of the static build: answer with a stub so link targets can be asserted.
   if (url.pathname.startsWith('/go/')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>go stub</title><p>/go stub (Worker not part of the static build)</p>'); return; }
   const rule = redirects.get(url.pathname) ?? redirects.get(url.pathname.replace(/\/+$/, ''));
