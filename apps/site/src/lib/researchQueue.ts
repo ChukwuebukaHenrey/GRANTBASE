@@ -6,12 +6,17 @@ const foundDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', d
 
 function runSummary(value: unknown) {
   if (!value || typeof value !== 'object') return null;
-  const { day, provider, attempts, held } = value as Record<string, unknown>;
+  const { day, provider, attempts, held, recovered_at } = value as Record<string, unknown>;
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
       typeof held !== 'boolean' || typeof attempts !== 'number' || !Number.isInteger(attempts) || attempts < 0 || attempts > 3) return null;
   const date = new Date(day + 'T12:00:00Z');
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) return null;
   const prefix = foundDate.format(date) + ' · ';
+  if (recovered_at !== undefined) {
+    if (provider !== 'chatgpt' || held || typeof recovered_at !== 'string' ||
+        !Number.isFinite(Date.parse(recovered_at))) return null;
+    return prefix + 'ChatGPT recovered the missed run. Review the new leads below.';
+  }
   if (held) {
     if (provider !== null) return null;
     return prefix + (attempts === 3 ? 'Research is on hold after 3 unsuccessful attempts.' :

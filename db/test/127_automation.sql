@@ -67,4 +67,38 @@ select app.enqueue_build('later approval');
 select t.ok((select count(*)=1 from public.outbox where channel='build' and status='pending' and
   payload->>'reason'='later approval') and (select status='sending' from public.outbox where id=:build_id),
   'AJ19 an approval after the previous handoff cannot be lost');
+savepoint review_reminder;
+select t.ok((select count(*)=1 from cron.jobs where name='staging-review-reminder'
+  and schedule='10 6 * * *' and command like '%app.queue_review_reminder()%')
+  and not exists(select from unnest(array['anon','authenticated','service_role']) r
+    where has_function_privilege(r,'app.queue_review_reminder()','execute')),'AJ20 one daily owner-only reminder');
+-- Isolate the approved catalogue projection from unrelated lifecycle fixtures.
+alter view public.v_public_cycle rename to v_public_cycle_before_reminder_test;
+create table public.v_public_cycle(cycle_id uuid default gen_random_uuid(),status text,doc jsonb);
+select app.queue_review_reminder();
+select t.ok(not exists(select from app.scholarship_job where job_key like 'review-reminder:%'),
+  'AJ21 empty queue without optional research installation stays quiet');
+insert into public.v_public_cycle(status,doc)
+  select status,jsonb_build_object('open_when_checked',weekly,'last_checked_at',now()-age)
+  from (values ('published',true,interval '120 hours'),('published',true,interval '167 hours'),
+    ('published',true,interval '168 hours'),('published',true,interval '119 hours'),
+    ('published',false,interval '121 hours'),('closed',true,interval '121 hours')) f(status,weekly,age);
+\ir ../staging-research.sql
+insert into app.research_run(day) values((now() at time zone 'Africa/Lagos')::date);
+insert into app.research_lead(day,url,title,evidence,created_at,dismissed)
+  select (now() at time zone 'Africa/Lagos')::date,'https://learn.example.org/'||i,'Lead','Evidence',
+    now()-make_interval(hours=>hours_old),dismissed
+  from (values (1,1,false),(2,2,false),(3,23,false),(4,25,false),(5,1,true)) f(i,hours_old,dismissed);
+update cron.job set active=false where jobname='scholarship-automation';
+select app.queue_review_reminder();
+select t.ok(not exists(select from app.scholarship_job where job_key like 'review-reminder:%'),
+  'AJ22 paused scholarship automation suppresses reminders');
+update cron.job set active=true where jobname='scholarship-automation';
+select app.queue_review_reminder();
+select app.queue_review_reminder();
+select t.ok((select count(*)=1 and bool_and(kind='alert' and summary like '3 new research leads%/admin?queue=research%2 registrations need%'
+    and summary not like '%Evidence%')
+  from app.scholarship_job where job_key='review-reminder:'||(now() at time zone 'Africa/Lagos')::date),
+  'AJ23 one alert for two due registrations and three recent pending leads');
+rollback to review_reminder;
 rollback;

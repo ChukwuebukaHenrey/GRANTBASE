@@ -154,6 +154,19 @@ test('a malformed item cannot hide the next valid Unicode lead', async ({ page }
   await expect(page.locator('#queue h3')).toHaveText('🎓'.repeat(150));
 });
 
+test('a recovered research day retains the failure context and rejects conflicting status', async ({ page }) => {
+  await mockResearch(page, {
+    run: (route, n) => route.fulfill({ json: { ...finished, attempts: 3, held: n > 1, recovered_at: '2031-01-03T07:30:00Z' } }),
+  });
+  await page.goto(path);
+  const queue = page.locator('#queue');
+  const run = queue.locator('[data-research-run]');
+  await expect(run).toContainText('ChatGPT recovered the missed run.');
+  await queue.getByRole('button', { name: 'Refresh' }).click();
+  await expect(run).toHaveText('Today’s research run status is unavailable.');
+  await expect(queue.getByRole('heading', { name: lead.title })).toBeVisible();
+});
+
 test('daily run status distinguishes held, waiting and successful empty searches without blocking available leads', async ({ page }) => {
   const cases = [
     { provider: null, attempts: 3, held: true }, { provider: null, attempts: 0, held: false },

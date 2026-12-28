@@ -17,6 +17,7 @@ create table if not exists app.research_run (
   gemini int not null default 0 check(gemini between 0 and 3),
   paid_micros int not null default 0 check(paid_micros between 0 and 9600)
 );
+alter table app.research_run add column if not exists recovered_at timestamptz;
 create table if not exists app.research_lead (
   id bigint generated always as identity primary key,
   day date not null references app.research_run(day),
@@ -26,6 +27,7 @@ create table if not exists app.research_lead (
   created_at timestamptz not null default now(),
   dismissed boolean not null default false
 );
+create index if not exists research_lead_day_idx on app.research_lead(day);
 alter table app.research_run enable row level security;
 alter table app.research_lead enable row level security;
 revoke all on app.research_run,app.research_lead from public,anon,authenticated,service_role;
@@ -73,6 +75,26 @@ begin
   perform app.store_research_leads(p_day,p_leads);
   return true;
 end $$;
+
+-- A missed day can be recovered once, without resetting the failed attempts,
+-- charges or alert. An empty or wholly duplicate batch cannot clear a hold.
+create or replace function app.recover_chatgpt_research(p_day date,p_leads jsonb) returns boolean
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare ts timestamp:=app.research_now();
+begin
+  if p_day is distinct from ts::date or ts::time<time '07:05' then return false; end if;
+  perform 1 from app.research_run
+    where day=p_day and held and provider is null and recovered_at is null
+      and lease is null and claim_until is null and (next_at is null or next_at<=ts)
+    for update;
+  if not found or exists(select from app.research_lead where day=p_day) then return false; end if;
+  perform app.store_research_leads(p_day,p_leads);
+  if not exists(select from app.research_lead where day=p_day) then return false; end if;
+  update app.research_run set provider='chatgpt',held=false,recovered_at=statement_timestamp()
+    where day=p_day;
+  return true;
+end $$;
+revoke all on function app.recover_chatgpt_research(date,jsonb) from public,anon,authenticated,service_role;
 
 create or replace function public.staging_research_leads()
 returns table(id bigint,title text,url text,evidence text,provider text,created_at timestamptz)
@@ -189,6 +211,7 @@ language sql stable set search_path=pg_catalog,pg_temp as $$
     'held',coalesce(r.held,false),'pending',(select count(*) from app.research_lead where not dismissed and day>d-30),
     'monthly_micros',(select coalesce(sum(paid_micros),0) from app.research_run
       where day between date_trunc('month',d::timestamp)::date and d))
+    || case when r.recovered_at is null then '{}'::jsonb else jsonb_build_object('recovered_at',r.recovered_at) end
   from (select app.research_now()::date as d) today left join app.research_run r on r.day=d
 $$;
 
