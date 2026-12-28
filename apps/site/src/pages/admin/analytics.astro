@@ -24,7 +24,7 @@ import Stamp from '../../components/Stamp.astro';
             <div>
               <h2>Page views</h2>
               <strong id="views"></strong>
-              <p class="referrals"><strong id="whatsapp"></strong> from WhatsApp channel links</p>
+              <p class="referrals"><strong id="whatsapp"></strong> from WhatsApp</p>
             </div>
             <Stamp kind="eye" />
           </div>
@@ -130,8 +130,12 @@ import Stamp from '../../components/Stamp.astro';
     $('dates').replaceChildren(...[start,end].map(text => Object.assign(document.createElement('span'),{textContent:text})));
     $('bars').hidden = $('dates').hidden = !views || days.length === 1;
     $('no-views').hidden = !!views;
-    $('daily').querySelector('tbody')!.replaceChildren(...days.map(d =>
-      row(date(d.day), [d.views,d.whatsapp,d.searches,d.empty_searches,d.applies])));
+    const labels = Array.from($('daily').querySelectorAll('thead th'), th => th.textContent!);
+    $('daily').querySelector('tbody')!.replaceChildren(...days.map(d => {
+      const tr = row(date(d.day), [d.views,d.whatsapp,d.searches,d.empty_searches,d.applies]);
+      for (const cell of tr.cells) cell.dataset.label = labels[cell.cellIndex];
+      return tr;
+    }));
     $('pages').replaceChildren(...pages.map(({page,views}) => {
       const item = document.createElement('li');
       const number = document.createElement('strong');
@@ -235,8 +239,12 @@ import Stamp from '../../components/Stamp.astro';
     .overview,.breakdown {grid-template-columns:1fr}
     dl,.overview,.breakdown {gap:10px}
     dl>div {padding:14px}
-    #daily {font-size:.82rem;table-layout:fixed}
-    #daily :global(:is(td,th):not(:first-child)) {padding-left:3px;overflow-wrap:anywhere}
+    #daily, #daily tbody {display:block}
+    #daily thead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+    #daily :global(tbody tr) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:16px 0;border-top:1px solid var(--color-border)}
+    #daily :global(tbody tr :is(th,td)) {text-align:left;padding:0;border:0;overflow-wrap:anywhere}
+    #daily :global(tbody th:first-child) {font-weight:600;font-size:1.2rem}
+    #daily :global(td)::before {content:attr(data-label);display:block;color:var(--muted);font-size:.85rem}
     #listings th:last-child {width:66px}
   }
 </style>
