@@ -38,7 +38,7 @@ select app.snapshot_key() as original_key \gset
 select t.ok(app.snapshot_key()=:'original_key' and (select count(*)=1 from vault.fixture_secrets)
   and (select count(*)=3 from cron.jobs where (name,schedule) in (
     ('staging-links','5,25 5 * * *'),('staging-backup','5,25 3 * * *'),
-    ('staging-operations','3-58/5 * * * *'))) and not exists(select from request_fixture),
+    ('staging-operations','4-59/5 * * * *'))) and not exists(select from request_fixture),
   'SO01 installs idempotently, keeps the original key and does not issue network requests');
 select t.ok(not exists(select from unnest(array['anon','authenticated','service_role']) as a(role_name)
   cross join unnest(array['app.snapshot_key()','app.snapshot_data()','app.enqueue_staging_operation(text)',

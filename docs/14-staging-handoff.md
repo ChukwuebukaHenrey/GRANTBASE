@@ -166,7 +166,7 @@ Apply [staging-hack-club.sql](../db/staging-hack-club.sql) after staging dispatc
 
 ### Health and release checks
 
-Apply [staging-health.sql](../db/staging-health.sql) after the source setup. A single scheduled GET every 15 minutes checks the public catalogue metadata. To check now run `select app.probe_staging();` and then in a new transaction `select app.staging_health();`. A pending response needs time to arrive. Monitoring is separate from provider delivery and external alerts. Pages staging runs type checks and unit tests before building. Empty catalogues are blocked.
+Apply [staging-health.sql](../db/staging-health.sql) after the source setup. A single scheduled GET every five minutes checks the public catalogue metadata two minutes after dispatch. The operations check follows two minutes later. The separate Cloudflare watchdog still runs every 15 minutes. To check now run `select app.probe_staging();` and then in a new transaction `select app.staging_health();`. A pending response needs time to arrive. Monitoring is separate from provider delivery and external alerts. Pages staging runs type checks and unit tests before building. Empty catalogues are blocked.
 
 ### Controlled form checks
 

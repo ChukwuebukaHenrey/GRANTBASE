@@ -19,10 +19,11 @@ revoke all on app.staging_probe from public, anon, authenticated, service_role;
 create or replace function app.probe_staging() returns void
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 begin
-  -- Lock before enqueueing. Concurrent invocations in a quarter hour share one probe.
+  -- Align deduplication with the scheduled minute. A check at expiry (:00)
+  -- must not suppress the post-dispatch sample at :02.
   insert into app.staging_probe(queued_at) values (now())
   on conflict (singleton) do update set queued_at = excluded.queued_at
-    where staging_probe.queued_at < date_bin(interval '15 minutes',now(),timestamptz 'epoch');
+    where staging_probe.queued_at < date_bin(interval '5 minutes',now(),timestamptz 'epoch' + interval '2 minutes');
   if found then
     update app.staging_probe set request_id = net.http_get(
       url := 'https://grantbase-staging.pages.dev/catalogue-meta.json',
@@ -72,4 +73,4 @@ begin
 end $$;
 revoke all on function app.staging_health() from public, anon, authenticated;
 grant execute on function app.staging_health() to service_role;
-select cron.schedule('staging-health','*/15 * * * *','select app.probe_staging()');
+select cron.schedule('staging-health','2-57/5 * * * *','select app.probe_staging()');
