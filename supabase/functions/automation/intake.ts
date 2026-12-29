@@ -1,5 +1,6 @@
 import { card, nonce, sha, type Card, type OwnerMessage, type Rpc, type Settings, type Telegram } from './telegram.ts';
 import { InspectionError, inspectLink } from './verified.ts';
+import {alternativeCommand,type Lookup} from './alternatives.ts';
 import {inspectOwner,reviewMessage,sourceCommand} from './owner.ts';
 import {publicLink,withoutTags} from './access.ts';
 import type { Source } from './extract.ts';
@@ -39,7 +40,7 @@ function summary(s:Summary,origin:string) {
 export async function receiveMessage(message:OwnerMessage,cfg:Settings,rpc:Rpc,send:Telegram) {
   const p_chat_hash=sha(cfg.admin), input=message.text.trim(), links=input.split(/\s+/).map(withoutTags);
   const ok=()=>new Response('OK');
-  if (await sourceCommand(message,cfg,rpc,send)) return ok();
+  if (await alternativeCommand(message,cfg,rpc,send) || await sourceCommand(message,cfg,rpc,send)) return ok();
   if (input==='/status' || !input || links.length>5 || !links.every(publicLink)) {
     const recent=await rpc('telegram_intake_status',{p_chat_hash}) as Summary[] | null;
     if (!Array.isArray(recent)) return ok();
@@ -69,7 +70,7 @@ export async function receiveMessage(message:OwnerMessage,cfg:Settings,rpc:Rpc,s
 // A dedicated, scoped scheduler tick claims a single link and, when possible,
 // delivers its resulting card or hold immediately. There is no model fallback.
 export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:typeof fetch,
-  inspect:typeof inspectLink=inspectLink) {
+  lookup?:Lookup) {
   const p_chat_hash=sha(cfg.admin);
   async function inspectExact(url:string,position:number) {
     const sources=await rpc('telegram_intake_sources',{}) as Source[];
@@ -77,7 +78,7 @@ export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:type
     if(!sources.some(s=>s.url===url))
       throw new InspectionError('Permission to read this exact page is missing or has changed.');
     await privateText(send,cfg,'Link '+position+' · Reading the permitted source.');
-    const result=await inspect(url,sources,fetcher);
+    const result=await inspectLink(url,sources,fetcher);
     if(!sources.some(s=>!s.lead && s.id===result.source.id && s.url===result.candidate.url && s.url===result.source.url))
       throw new InspectionError('The organiser page is not approved for evidence collection.');
     return result;
@@ -97,7 +98,7 @@ export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:type
       try {
         const {url,review}=job.payload;
         const result=review ? await inspectOwner(args,review,url,rpc,fetcher,
-          text=>privateText(send,cfg,text)) : await inspectExact(url,job.payload.position);
+          text=>privateText(send,cfg,text),lookup) : await inspectExact(url,job.payload.position);
         if (!result) break;
         const {source:official,candidate}=result;
         if (!official.revision) throw new InspectionError('The organiser page needs permission.');

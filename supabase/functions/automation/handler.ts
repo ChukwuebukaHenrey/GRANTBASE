@@ -1,3 +1,4 @@
+import {discoverOfficial} from './discovery.ts';
 import {currentProof} from './owner.ts';
 import { intakeTick, receiveMessage } from './intake.ts';
 import { discover, type Source } from './extract.ts';
@@ -62,7 +63,11 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
     const intake=path==='/automation/intake';
     if (!bearer || await rpc('consume_dispatch_ticket',{p_digest:(intake?'intake:':'scholarship:')+sha(bearer[1])})!==true)
       return new Response('Forbidden',{status:403});
-    if (intake) return await intakeTick(cfg,rpc,send,read);
+    if (intake) {
+      const env=cfg.research;
+      return await intakeTick(cfg,rpc,send,read,env ? (query,hosts,lease)=>
+        discoverOfficial(query,hosts,env,fetcher,rpc,lease) : undefined);
+    }
     const key = nonce();
     const job = await rpc('take_scholarship_job',{p_chat_hash:sha(cfg.admin),p_nonce_hash:sha(key)}) as Task|null;
     if (!job) return Response.json({processed:0});

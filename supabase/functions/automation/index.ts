@@ -5,7 +5,7 @@ const env = (key:string) => Deno.env.get(key)?.trim() ?? '';
 const url = env('SUPABASE_URL').replace(/\/$/,'');
 // GrantBase's deployed research worker can use only the explicitly enabled
 // free integrations. Historical budgets and paid keys never reach it.
-const freeResearch = (key:string) => /^(TAVILY|FIRECRAWL|GEMINI)_(FREE_TIER_ENABLED|API_KEY)$/.test(key) ? env(key) : '';
+const freeResearch = (key:string) => key==='INTAKE_SEARCH_ENABLED' || /^(TAVILY|FIRECRAWL|GEMINI)_(FREE_TIER_ENABLED|API_KEY)$/.test(key) ? env(key) : '';
 const cfg = {
   research:url==='https://gucafmihsysrqftdeico.supabase.co' ? freeResearch : undefined,
   enabled:env('SCHOLARSHIP_AUTOMATION_ENABLED')==='true',

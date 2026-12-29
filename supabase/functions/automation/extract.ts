@@ -48,7 +48,15 @@ export function official(input: string, source: Source, base?: string): string |
   } catch { return null; }
 }
 
+// A portal URL may identify a programme without granting permission to read it.
+export function restrictedPortal(url:string) {
+  return URL.canParse(url) && /(?:^|\.)(?:smapply\.(?:io|ca)|surveymonkey\.(?:com|ca))$/.test(new URL(url).hostname);
+}
+
+export class SourceFormatError extends Error {}
+
 export async function readSource(source: Source, fetcher: typeof fetch) {
+  if (restrictedPortal(source.url)) throw Error('Application portal is for manual use only');
   const url = official(source.url, source);
   if (!url || (url !== source.url && url !== source.url + '/') || !source.organisation.trim()) throw new Error('Source URL or organiser is not approved');
   const response = await fetcher(url, { redirect:'error', credentials:'omit', signal:AbortSignal.timeout(8000),
@@ -59,7 +67,7 @@ export async function readSource(source: Source, fetcher: typeof fetch) {
       Number(response.headers.get('Content-Length')) > MAX_BYTES ||
       !/^(?:application\/(?:rss\+xml|atom\+xml|xml|ld\+json|json|xhtml\+xml)|text\/(?:html|plain|xml))$/.test(type)) {
     await response.body?.cancel();
-    throw new Error('Source response refused (' + response.status + ')');
+    throw new SourceFormatError('Source response refused (' + response.status + ')');
   }
   const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', {fatal:true});
   let body = '', size = 0;
@@ -68,12 +76,12 @@ export async function readSource(source: Source, fetcher: typeof fetch) {
       const {value,done} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BYTES) throw new Error('Source exceeds byte limit');
+      if (size > MAX_BYTES) throw new SourceFormatError('Source exceeds byte limit');
       body += decoder.decode(value,{stream:true});
     }
   } finally { await reader.cancel(); }
   body = (body + decoder.decode()).trim();
-  if (!body) throw new Error('Empty scholarship source');
+  if (!body) throw new SourceFormatError('Empty scholarship source');
   return {body,type};
 }
 

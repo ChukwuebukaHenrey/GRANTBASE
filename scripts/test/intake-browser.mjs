@@ -45,7 +45,7 @@ async function rpc(name, args) {
   assert.match(name, /^[a-z_]+$/);
   const params = Object.entries(args).map(([key, value]) => {
     assert.match(key, /^p_[a-z_]+$/);
-    const input = key === 'p_links' ? 'array[' + value.map(literal).join(',') + ']::text[]' : literal(value);
+    const input = ['p_links', 'p_urls'].includes(key) ? 'array[' + value.map(literal).join(',') + ']::text[]' : literal(value);
     return key + '=>' + input;
   }).join(',');
   const call = `public.${name}(${params})`;
@@ -66,11 +66,20 @@ const expired = 'https://studyfund.example.org/awards/expired';
 const external = 'https://studyfund.example.org/unrelated/internship';
 const portal = new URL('/admissions', source).href;
 const refused = 'https://unregistered.example.org/other';
+const nlngLead = 'https://nlngscholarships.smapply.io/prog/ugss/';
+const searchRequests = [];
+const suggested = 'https://www.nigerialng.com/fixture/ugss';
+const unsupported = 'https://researchfund.smapply.io/prog/fellowship/';
+const alternative = 'https://researchfund.example.org/awards/notice';
 const title = 'Test Study Fund Scholarship';
+const alternativePublisher = 'Test Research Fund';
+const alternativeTitle = alternativePublisher + ' Fellowship';
 const deadline = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10) + 'T23:30Z';
 const fixture = (await readFile(new URL('./fixtures/intake/verified-scholarship.html', import.meta.url), 'utf8')).replace('{{deadline}}', deadline)
   .replace('Open to Nigerian students in all fields of study.', 'Nigerian students may apply. Subject area: Engineering.')
   .replace('No application fee.', '');
+const alternativeFixture = fixture.replace('href="/admissions"', 'href="'+unsupported+'"').replace(title, alternativeTitle).replace('Organiser: Test Study Fund', 'Organiser: ' + alternativePublisher)
+  .replace('Subject area:', 'Fields:').replace('</main>', '<p>No application fee.</p></main>');
 let changed = false;
 let unavailable = false;
 const terms = 'Automated collection of public listings is permitted. Commercial reuse of facts is allowed.';
@@ -79,16 +88,28 @@ const sourceReads = [];
 const unexpected = [];
 async function provider(url, options) {
   const destination = String(url);
-  if ([lead,source].some(link => destination===new URL('/robots.txt',link).href))
+  if (destination === 'https://api.tavily.com/search') {
+    searchRequests.push(JSON.parse(options.body));
+    return Response.json({results:[
+      {url:'https://offdomain.example.org/award'}, {url:suggested,content:'Never show or ingest search snippets.'},
+      {url:suggested+'/'},
+    ]});
+  }
+  if (new URL(destination).hostname.endsWith('.smapply.io')) {
+    unexpected.push('unsupported host was fetched, including a possible policy check');
+    throw new Error('The unsupported host must not be fetched');
+  }
+  if ([lead,source,alternative].some(link => destination===new URL('/robots.txt',link).href))
     return new Response('User-agent: *\nDisallow: /private/');
-  if ([lead,source].some(link => destination===new URL('/terms',link).href)) return new Response(terms);
-  if ([lead,source,sibling,expired].includes(destination)) {
+  if ([lead,source,alternative].some(link => destination===new URL('/terms',link).href)) return new Response(terms);
+  if ([lead,source,sibling,expired,alternative].includes(destination)) {
     sourceReads.push(destination);
     if(unavailable) return new Response(null,{status:503});
     const html=destination===lead ? '<p>Directory copy is never evidence.</p><a href="'+source+'">Official website</a>'
       : destination===expired ? fixture.replace(deadline,'2020-04-02T12:00Z')
       : destination===sibling ? fixture.replace(title,'Test Study Fund Internship').replace('Subject area:', 'Fields:')
         .replace('</main>','<p>The application fee is NGN 2,500.</p></main>')
+      : destination===alternative ? alternativeFixture
       : changed ? fixture.replace('full tuition','partial tuition')+'<p>New restriction</p>' : fixture;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
@@ -423,8 +444,115 @@ try {
   await telegram(textMessage(9,admin,revoke));
   await click(siblingButton);
   assert.equal(await query(`select count(*) from public.v_public_cycle where doc->>'official_url'=${literal(sibling)};`),'0');
+
+  const alternativeReads = sourceReads.length;
+  const alternativePublications = () => query(`select count(*) from public.v_public_cycle
+    where doc->>'official_url' in (${literal(unsupported)},${literal(alternative)});`);
+  const heldPaste = textMessage(10, admin, unsupported);
+  assert.equal((await telegram(heldPaste)).status, 200);
+  await drain();
+  const held = inbox().at(-1);
+  const alternativeRef = held.text.match(/Alternative source · ([a-f0-9]{8})/)?.[1];
+  assert.ok(alternativeRef, held.text);
+  assert.deepEqual(buttons(held), []);
+  assert.equal((await state())[0].state, 'held');
+  assert.equal((await state())[0].ref, alternativeRef);
+  const heldMessageCount = inbox().length;
+  assert.equal((await telegram(heldPaste)).status, 200);
+  await drain();
+  assert.equal(inbox().length, heldMessageCount, 'Replaying the paste cannot duplicate the alternative notice');
+  assert.equal(sourceReads.length, alternativeReads);
+  assert.equal(await alternativePublications(), '0');
+  assert.deepEqual(unexpected, []);
+
+  const manualTitle = alternativeTitle;
+  const facts = '/facts ' + alternativeRef + ' ' + [
+    manualTitle, 'Nigerian students', 'Full tuition', 'No fee', deadline, 'Submit an application form',
+  ].join(' | ');
+  assert.equal((await telegram(textMessage(11, admin, facts))).status, 200);
+  await drain();
+  const factsPreview = inbox().at(-1);
+  assert.match(factsPreview.text, /Unverified/i);
+  assert.ok(factsPreview.text.includes(manualTitle));
+  assert.deepEqual(buttons(factsPreview), []);
+  assert.equal((await state())[0].state, 'held');
+  assert.equal(await query(`select count(*) from app.scholarship_candidate
+    where candidate->>'original_url'=${literal(unsupported)} or candidate->>'title'=${literal(manualTitle)};`), '0');
+  assert.equal(await alternativePublications(), '0');
+  assert.equal(sourceReads.length, alternativeReads);
+
+  const notice = textMessage(12, admin, '/notice ' + alternativeRef + ' ' + alternative);
+  assert.equal((await telegram(notice)).status, 200);
+  await drain();
+  assert.equal(inbox().at(-1).text.split('\n')[0], 'Review source · ' + alternativeRef);
+  assert.ok(inbox().at(-1).text.includes(alternative));
+  const replay = textMessage(12, admin, '/notice ' + alternativeRef + ' https://anotherfund.example.org/notice');
+  assert.equal((await telegram(replay)).status, 200);
+  await drain();
+  assert.equal(await query(`select target from app.intake_work where left(id::text,8)=${literal(alternativeRef)};`), alternative);
+  assert.equal(await query(`select count(*) from app.telegram_intake where link=${literal(unsupported)} or update_id=12;`), '1');
+  assert.equal(sourceReads.length, alternativeReads, 'Retargeting requires separate permission before reading a notice');
+  assert.equal(await alternativePublications(), '0');
+
+  await allow(alternative, 'official', alternativePublisher, 13);
+  const alternativeCard = inbox().at(-1);
+  assert.match(alternativeCard.text, /Ready for approval/);
+  assert.ok(alternativeCard.text.includes(alternativeTitle));
+  assert.match(alternativeCard.text, /Original lead/);
+  assert.ok(alternativeCard.text.includes(unsupported));
+  assert.match(alternativeCard.text,/Open the organiser’s notice and follow its admissions portal link/);
+  assert.equal(buttons(alternativeCard).find(b => b.text === 'Official source')?.url, alternative);
+  assert.equal((await state())[0].state, 'pending');
+  assert.equal((await state())[0].ref, alternativeRef);
+  assert.deepEqual(sourceReads.slice(alternativeReads), [alternative]);
+  assert.equal(await alternativePublications(), '0');
+  const alternativeApprove = action(alternativeCard, /^Approve$/);
+  await click(alternativeApprove);
+  await click(alternativeApprove);
+  assert.equal(await alternativePublications(), '1');
+  assert.deepEqual(sourceReads.slice(alternativeReads), [alternative, alternative], 'Approval rechecks the official notice');
+  assert.equal((await state())[0].state, 'building');
+  const provenance = JSON.parse(await query(`select jsonb_build_object(
+    'originalUrl',c.candidate->>'original_url','officialUrl',p.doc->>'official_url',
+    'title',p.doc->>'programme_name','versions',(select count(*) from public.publication_version where cycle_id=p.cycle_id))
+    from app.telegram_intake i join app.scholarship_candidate c on c.id=i.candidate_id
+    join public.v_public_cycle p on p.cycle_id=c.cycle_id where left(i.id::text,8)=${literal(alternativeRef)};`));
+  assert.equal(await query("select count(*) from public.v_public_cycle where doc::text like '%smapply.io%';"),'0',
+    'The application portal is private provenance, never a public evidence or redirect URL');
+  assert.deepEqual(provenance, { originalUrl: unsupported, officialUrl: alternative, title: alternativeTitle, versions: 1 });
+  // The real portal address is only a routing input. No real notice, search
+  // provider or application portal is contacted by this test.
+  const searchConfig = {INTAKE_SEARCH_ENABLED:'true',TAVILY_FREE_TIER_ENABLED:'true',TAVILY_API_KEY:nonce()};
+  config.research = key => searchConfig[key] ?? '';
+  const beforeSearch = sourceReads.length;
+  assert.equal((await telegram(textMessage(14,admin,nlngLead))).status,200);
+  await drain();
+  assert.equal(searchRequests.length,1);
+  assert.match(searchRequests[0].query,/Undergraduate Scholarship/);
+  assert.deepEqual(searchRequests[0].include_domains,['www.nigerialng.com','nigerialng.com']);
+  assert.doesNotMatch(JSON.stringify(searchRequests),/smapply|https:|12345|chat_hash/);
+  const options=inbox().at(-1);
+  assert.match(options.text,/Alternative source/);
+  assert.ok(options.text.includes(suggested));
+  assert.doesNotMatch(options.text,/offdomain|Never show/);
+  assert.equal(buttons(options).length,1);
+  const selection=action(options,/Review notice 1/);
+  await click(selection);
+  await click(selection);
+  await drain();
+  const prompt=inbox().at(-1);
+  assert.match(prompt.text,/Review source/);
+  assert.ok(prompt.text.includes(suggested));
+  const ref=prompt.text.match(/Review source · ([a-f0-9]{8})/)[1];
+  assert.equal((await telegram(textMessage(15,admin,'/find '+ref+' www.nigerialng.com NLNG scholarship'))).status,200);
+  await drain();
+  assert.equal(searchRequests.length,2);
+  assert.equal(searchRequests[1].query,'NLNG scholarship');
+  assert.equal((await state())[0].state,'held');
+  assert.equal(sourceReads.length,beforeSearch);
+  assert.equal(await query('select count(*) from app.scholarship_candidate where candidate->>\'original_url\'='+literal(nlngLead)+';'),'0');
   assert.deepEqual(unexpected,[]);
-  console.log('PASS: unseen directory and official URL, chat-only source decisions, line correction, unknown fee, approval, verified release, 320px and 1320px checklists, both redirects, scoped reuse, revocation and dedupe');
+  console.log('PASS: unseen directory and official URL, chat-only source decisions, line correction, unknown fee, approval, verified release, 320px and 1320px checklists, both redirects, scoped reuse, revocation, dedupe, and alternative-source approval with original lead provenance');
 } finally {
   if (pg.exitCode === null) pg.stdin.end('rollback;\n\\q\n');
   await pgExit;

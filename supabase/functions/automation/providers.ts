@@ -1,5 +1,6 @@
-type Provider = 'tavily' | 'firecrawl' | 'deepseek' | 'gemini';
-type Reserve = (provider: Provider, units: number) => Promise<boolean>;
+type SearchProvider = 'tavily' | 'firecrawl';
+type Provider = SearchProvider | 'deepseek' | 'gemini';
+type Reserve<T extends Provider = Provider> = (provider: T, units: number) => Promise<boolean>;
 type Lead = { title: string; url: string; evidence: string };
 type Snippet = { title: string; url: string; excerpt: string };
 type Result = { provider: 'search' | 'deepseek' | 'gemini'; leads: Lead[] };
@@ -68,14 +69,44 @@ async function jsonResponse(response: Response, endpoint: string): Promise<unkno
   } finally { await reader.cancel(); }
 }
 
-function snippets(provider: 'tavily' | 'firecrawl', response: unknown): Snippet[] | null {
-  const body = record(response);
+async function request<T extends Provider>(provider: T, key: string, body: object, fetcher: typeof fetch, reserve: Reserve<T>) {
+  if (!key) return null;
+  try {
+    if (await reserve(provider, units[provider]) !== true) return null;
+    const headers = new Headers({ 'content-type': 'application/json', accept: 'application/json' });
+    if (provider === 'gemini') headers.set('x-goog-api-key', key);
+    else headers.set('authorization', 'Bearer ' + key);
+    const response = await fetcher(endpoints[provider], {
+      method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(6000),
+    });
+    return await jsonResponse(response, endpoints[provider]);
+  } catch { return null; }
+}
+
+export async function searchWeb(
+  provider: SearchProvider, query: string, hosts: string[], env: (name: string) => string, fetcher: typeof fetch,
+  reserve: Reserve<SearchProvider>,
+): Promise<unknown[] | null> {
+  const prefix = provider.toUpperCase();
+  if (env(prefix + '_FREE_TIER_ENABLED') !== 'true') return null;
+  const key = env(prefix + '_API_KEY');
+  const payload = provider === 'tavily' ? {
+    query, include_domains: hosts, max_results: limit, search_depth: 'basic', auto_parameters: false,
+    include_answer: false, include_raw_content: false,
+  } : {
+    query: query + ' (' + hosts.map(host => 'site:' + host).join(' OR ') + ')', sources: ['web'], limit,
+  };
+  const body = record(await request(provider, key, payload, fetcher, reserve));
   if (body.error != null || body.success === false) return null;
   const rows = provider === 'tavily' ? body.results : body.success === true && record(body.data).web;
-  if (!Array.isArray(rows)) return null;
+  return Array.isArray(rows) ? rows.slice(0, limit) : null;
+}
+
+function snippets(provider: SearchProvider, rows: unknown[] | null): Snippet[] | null {
+  if (!rows) return null;
   if (!rows.length) return [];
   const result: Snippet[] = [];
-  for (const item of rows.slice(0, limit)) {
+  for (const item of rows) {
     const { url, title, content, description } = record(item);
     const text = provider === 'tavily' ? content : description;
     if (!official(url) || !publicText(title, 200) || /[\t\n\r]/.test(title) || typeof text !== 'string' ||
@@ -108,36 +139,14 @@ function selections(answer: unknown, sources: Snippet[]): Lead[] | null {
 
 export async function fallback(env: (name: string) => string, fetcher: typeof fetch, reserve: Reserve): Promise<Result | null> {
   const keys = {
-    tavily: env('TAVILY_FREE_TIER_ENABLED') === 'true' && env('TAVILY_API_KEY'),
-    firecrawl: env('FIRECRAWL_FREE_TIER_ENABLED') === 'true' && env('FIRECRAWL_API_KEY'),
     deepseek: env('DEEPSEEK_API_KEY'),
-    gemini: env('GEMINI_FREE_TIER_ENABLED') === 'true' && env('GEMINI_API_KEY'),
+    gemini: env('GEMINI_FREE_TIER_ENABLED') === 'true' ? env('GEMINI_API_KEY') : '',
   };
   if (!keys.deepseek && !keys.gemini) return null;
 
-  async function request(provider: Provider, body: object) {
-    const key = keys[provider];
-    if (!key) return null;
-    try {
-      if (await reserve(provider, units[provider]) !== true) return null;
-      const headers = new Headers({ 'content-type': 'application/json', accept: 'application/json' });
-      if (provider === 'gemini') headers.set('x-goog-api-key', key);
-      else headers.set('authorization', 'Bearer ' + key);
-      const response = await fetcher(endpoints[provider], {
-        method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(6000),
-      });
-      return await jsonResponse(response, endpoints[provider]);
-    } catch { return null; }
-  }
-
-  let sources = snippets('tavily', await request('tavily', {
-    query, include_domains: hosts, max_results: limit, search_depth: 'basic', auto_parameters: false,
-    include_answer: false, include_raw_content: false,
-  }));
+  let sources = snippets('tavily', await searchWeb('tavily', query, hosts, env, fetcher, reserve));
   if (!sources) {
-    sources = snippets('firecrawl', await request('firecrawl', {
-      query: query + ' (' + hosts.map(host => 'site:' + host).join(' OR ') + ')', sources: ['web'], limit,
-    }));
+    sources = snippets('firecrawl', await searchWeb('firecrawl', query, hosts, env, fetcher, reserve));
   }
   if (!sources) return null;
   if (!sources.length) return { provider: 'search', leads: [] };
@@ -150,18 +159,18 @@ export async function fallback(env: (name: string) => string, fetcher: typeof fe
   for (const provider of ['deepseek', 'gemini'] as const) {
     let answer: unknown;
     if (provider === 'deepseek') {
-      const body = record(await request(provider, {
+      const body = record(await request(provider, keys[provider], {
         model: 'deepseek-flash', thinking: { type: 'disabled' }, max_tokens: outputTokens,
         response_format: { type: 'json_object' }, stream: false,
         messages: [{ role: 'system', content: instructions }, { role: 'user', content: input }],
-      }));
+      }, fetcher, reserve));
       const choice = record(Array.isArray(body.choices) && body.choices[0]);
       if (choice.finish_reason === 'stop') answer = record(choice.message).content;
     } else {
-      const body = record(await request(provider, {
+      const body = record(await request(provider, keys[provider], {
         systemInstruction: { parts: [{ text: instructions }] }, contents: [{ role: 'user', parts: [{ text: input }] }],
         generationConfig: { candidateCount: 1, responseMimeType: 'application/json', maxOutputTokens: outputTokens },
-      }));
+      }, fetcher, reserve));
       const choice = record(Array.isArray(body.candidates) && body.candidates[0]);
       const parts = record(choice.content).parts;
       if (choice.finishReason === 'STOP' && Array.isArray(parts) && parts.length === 1) answer = record(parts[0]).text;

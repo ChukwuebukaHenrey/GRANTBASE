@@ -1,7 +1,7 @@
 import { isIPv4 } from 'node:net';
 import { request } from 'node:https';
 import { Buffer } from 'node:buffer';
-import { htmlParts, official, readSource } from './extract.ts';
+import { htmlParts, official, readSource, restrictedPortal, SourceFormatError } from './extract.ts';
 import { sha } from './telegram.ts';
 import { InspectionError } from './verified.ts';
 
@@ -51,7 +51,7 @@ export async function pinnedAddress(host:string,resolve:typeof fetch) {
 
 export const publicRead:typeof fetch=async input=>{
   const raw=typeof input==='string'?input:input instanceof URL?input.href:input.url;
-  if (!publicLink(raw)) throw new InspectionError('Only safe public HTTPS pages can be checked.');
+  if (!publicLink(raw) || restrictedPortal(raw)) throw new InspectionError('Only safe public HTTPS pages can be checked.');
   const url=new URL(raw);
   const address=await pinnedAddress(url.hostname,fetch);
   return new Promise<Response>((resolve,reject)=>{
@@ -69,7 +69,7 @@ export const publicRead:typeof fetch=async input=>{
       res.on('error',reject);
       res.on('data',(chunk:Buffer)=>{
         bytes+=chunk.length;
-        if (bytes>262144) {res.destroy(new Error('Source exceeds byte limit'));return;}
+        if (bytes>262144) {res.destroy(new SourceFormatError('Source exceeds byte limit'));return;}
         chunks.push(chunk);
       });
       res.on('end',()=>resolve(new Response(new Uint8Array(Buffer.concat(chunks)),{
@@ -81,7 +81,7 @@ export const publicRead:typeof fetch=async input=>{
 };
 
 export function policyUrl(target:string,terms:string) {
-  if (!publicLink(target)||!publicLink(terms)||target===terms) return false;
+  if (!publicLink(target)||restrictedPortal(target)||!publicLink(terms)||target===terms) return false;
   const u=new URL(terms);
   return u.host===new URL(target).host && /\/(?:terms(?:-of-(?:use|service)|-(?:and-)?conditions)?|legal(?:-notice)?|copyright|licen[cs]e|open-data|imprint|usage-policy|robots-policy)(?:\.html?)?\/?$/i.test(u.pathname);
 }
@@ -125,38 +125,57 @@ export function checkTerms(text:string,agreement?:string) {
   if(!written && (!read.test(t)||!reuse.test(t))) throw new InspectionError('Need explicit automated access and commercial reuse rights. No listing content was read.');
 }
 
+// HTTP refusals, redirects and unsupported media need a different source.
+// Only transient transport failures should spend the scheduler's retries.
+function publisherRead(read:typeof fetch,robots?:string):typeof fetch {
+  return async (url,init)=>{
+    const response=await read(url,init);
+    if(response.status===404 && url===robots) {
+      await response.body?.cancel();
+      return new Response('User-agent: *\nDisallow:',{headers:{'content-type':'text/plain'}});
+    }
+    if(response.status!==200) {
+      await response.body?.cancel();
+      const retry=response.status===408 || response.status===429 || response.status>=500;
+      throw new InspectionError(retry?'The publisher is temporarily unavailable.':
+        'The publisher returned HTTP '+response.status+'. Check redirects, permissions or the notice URL.',retry);
+    }
+    return response;
+  };
+}
+
 export async function checkPolicy(target:string,terms:string,read:typeof fetch,agreement?:string) {
   if(!policyUrl(target,terms)) throw new InspectionError('Use a public terms or copyright page on the same host.');
   const site=new URL(target);
   const source={domain:site.hostname,id:'',organisation:'GrantBase policy review'};
   const robots=site.origin+'/robots.txt';
   try {
-    const rules=await readSource({...source,url:robots},async (url,init)=>{
-      const response=await read(url,init);
-      if(response.status===404) return new Response('User-agent: *\nDisallow:',{headers:{'content-type':'text/plain'}});
-      return response;
-    });
+    const rules=await readSource({...source,url:robots},publisherRead(read,robots));
     if(rules.type!=='text/plain') throw new InspectionError('Unclear robots.txt response.');
     checkRobots(rules.body,[site.pathname,new URL(terms).pathname]);
-    const policy=await readSource({...source,url:terms},read);
+    const policy=await readSource({...source,url:terms},publisherRead(read));
     if(!['text/html','application/xhtml+xml','text/plain'].includes(policy.type)) throw new InspectionError('Check the publisher’s public policy page.');
     const body=policy.type==='text/plain'?policy.body:htmlParts(policy.body,'policy').body;
     checkTerms(body,agreement);
     return sha(terms+'\n'+rules.body+'\n'+body);
   } catch(e) {
     if (e instanceof InspectionError) throw e;
+    if(e instanceof SourceFormatError)
+      throw new InspectionError('The policy must be public text or HTML.');
     throw new InspectionError('Unable to confirm robots.txt and terms. Check the policy URL.',true);
   }
 }
 
 export async function checkedPage(target:string,read:typeof fetch) {
-  if(!publicLink(target)) throw new InspectionError('The destination is not a safe public URL.');
+  if(!publicLink(target) || restrictedPortal(target)) throw new InspectionError('The destination is not a safe public URL.');
   const source={url:target,domain:new URL(target).hostname,id:'',organisation:'GrantBase review'};
   try {
     const page=await readSource(source,async (input,init)=>{
-      const response=await read(input,init);
-      if(/\b(?:noindex|nosnippet|none|noarchive)\b/i.test(response.headers.get('X-Robots-Tag')??''))
+      const response=await publisherRead(read)(input,init);
+      if(/\b(?:noindex|nosnippet|none|noarchive)\b/i.test(response.headers.get('X-Robots-Tag')??'')) {
+        await response.body?.cancel();
         throw new InspectionError('The publisher restricts indexing or archiving.');
+      }
       return response;
     });
     if(!['text/html','application/xhtml+xml'].includes(page.type) || /<base\b|<meta\b[^>]*\b(?:noindex|noarchive|nosnippet|none)\b/i.test(page.body))
@@ -169,6 +188,8 @@ export async function checkedPage(target:string,read:typeof fetch) {
     return page.body;
   } catch(e) {
     if(e instanceof InspectionError) throw e;
+    if(e instanceof SourceFormatError)
+      throw new InspectionError('A public HTML notice is required. Check redirects, size and media type.');
     throw new InspectionError('The approved page could not be read. Check redirects, size and access.',true);
   }
 }
