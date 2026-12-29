@@ -1,3 +1,4 @@
+import {currentProof} from './owner.ts';
 import { intakeTick, receiveMessage } from './intake.ts';
 import { discover, type Source } from './extract.ts';
 import { runResearch, type ResearchEnv } from './research.ts';
@@ -42,7 +43,7 @@ export function hints(config:Config['ai'],rpc:Rpc,fetcher:typeof fetch) {
   };
 }
 
-export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof fetch) {
+export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof fetch,read:typeof fetch=fetcher) {
   const path = new URL(req.url).pathname.replace(/^\/functions\/v1\//,'/');
   const fail = () => new Response('Temporarily unavailable',{status:503});
   if (path==='/automation/research' && cfg.research) {
@@ -55,13 +56,13 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
   if (!cfg.enabled || !validSettings(cfg)) return fail();
   const send = telegramClient(cfg.token,fetcher);
   if (path==='/automation/telegram') return callback(req,cfg,rpc,send,
-    message=>receiveMessage(message,cfg,rpc,send));
+    message=>receiveMessage(message,cfg,rpc,send),args=>currentProof(args,rpc,read));
   const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization') || '');
   try {
     const intake=path==='/automation/intake';
     if (!bearer || await rpc('consume_dispatch_ticket',{p_digest:(intake?'intake:':'scholarship:')+sha(bearer[1])})!==true)
       return new Response('Forbidden',{status:403});
-    if (intake) return await intakeTick(cfg,rpc,send,fetcher);
+    if (intake) return await intakeTick(cfg,rpc,send,read);
     const key = nonce();
     const job = await rpc('take_scholarship_job',{p_chat_hash:sha(cfg.admin),p_nonce_hash:sha(key)}) as Task|null;
     if (!job) return Response.json({processed:0});

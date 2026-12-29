@@ -14,13 +14,13 @@ export function validSettings(c: Settings) {
     && Number.isSafeInteger(Number(c.admin)) && /^[\w-]{32,256}$/.test(c.secret)
     && /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(c.origin);
 }
-function button(action:string, label:string, id:string, key:string) {
+export function button(action:string, label:string, id:string, key:string) {
   const encoded = Buffer.from(id.replaceAll('-',''),'hex').toString('base64url');
   return { text: label, callback_data: [action,encoded,key].join('.') };
 }
 function unpack(data: unknown) {
   if (typeof data !== 'string') return null;
-  const m = /^([arndio])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
+  const m = /^([parndiosfx0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
   if (!m) return null;
   const id = Buffer.from(m[2],'base64url');
   if (id.toString('base64url') !== m[2]) return null;
@@ -33,22 +33,41 @@ export function card(row:Card, key:string, cfg:Settings) {
   const flags = Array.isArray(c.flags) ? c.flags.map(f => short(f,60)).slice(0,5) : [];
   const source = new URL(String(c.url));
   if (source.protocol !== 'https:' || source.username || source.password) throw Error('Invalid source');
-  const guide = c.guide as {route?:string;steps?:{text?:string}[]} | undefined;
-  const profile = c.profile as {deadlineWAT?:string} | undefined;
+  const guide = c.guide as {route?:string;summary?:string;watchOut?:string;steps?:{text?:string;source?:string}[]} | undefined;
+  const profile = c.profile as {deadlineWAT?:string;applicationCost?:string} | undefined;
   const cutoff = profile?.deadlineWAT || (c.deadline_at ? short(c.deadline_at,48)
     : c.deadline_on ? short(c.deadline_on,20)+' (time not stated)' : 'Unconfirmed');
-  const steps = Array.isArray(guide?.steps)
-    ? guide.steps.slice(0,8).map((step,index)=>(index+1)+'. '+short(step?.text,230)) : [];
-  const text = [
+  const refs=c.lines as Record<string,number>|undefined;
+  function citation(...keys:string[]) {
+    const numbers=[...new Set(keys.map(k=>refs?.[k]).filter(n=>n!==undefined && Number.isInteger(n) && n>0 && n<=999999))];
+    return numbers.length?' · L'+numbers.join(', L'):'';
+  }
+  const header = [
     ready ? 'GrantBase · Ready for approval' : 'GrantBase · Check evidence',
-    short(c.title,140), short(c.organiser,100),
-    'Eligibility · ' + short(c.eligibility), 'Funding · ' + short(c.funding),
-    'Deadline · ' + short(cutoff,64),
-    'Fee · ' + (c.fee_required === false ? 'Free to apply' : c.fee_required === true ? 'Required' : 'Unknown'),
-    ...(steps.length ? ['Route · '+short(guide?.route,120),...steps] : []),
-    ready ? 'High confidence · Check the source before approving.' : 'Manual review · ' + (flags.join(', ') || 'Missing or uncertain facts'),
-  ].join('\n');
-  const actions = ready ? [button('a','Approve',row.id,key)] : [];
+    short(c.title,160)+citation('title'),short(c.organiser,120)+citation('organiser'),
+    // Older guided rows stored private evidence directly in the fact fields.
+    ...(guide?.summary && !c.parser ? [short(guide.summary,500)+citation('eligibility','funding')] : [
+      'Eligibility · '+short(c.eligibility,240)+citation('eligibility','fields'),
+      'Funding · '+short(c.funding,240)+citation('funding'),
+    ]),
+    'Deadline · '+short(cutoff,64)+citation('deadline'),
+    'Fee · '+(c.fee_required === false ? 'Free to apply' : c.fee_required === true ? 'Required · '+short(profile?.applicationCost,60) : 'Unknown · check with the organiser')+citation('fee'),
+  ];
+  if(guide?.watchOut) header.push('Conditions · '+short(guide.watchOut,500)+
+    citation('level','age','degree','year','visa','relocation','institutionDeadline'));
+  const steps=Array.isArray(guide?.steps)?guide.steps.slice(0,8):[];
+  if(steps.length) header.push('Route · '+short(guide?.route,120)+citation('route'));
+  const footer=ready?'High confidence · Check the source before approving.':'Manual review · '+(flags.join(', ') || 'Missing or uncertain facts');
+  // Reserve space for intake's prefix and the approval reminder. Only shorten
+  // individual actions, never drop a condition, citation or entire step.
+  const budget=Math.floor((3950-[...header,footer].join('\n').length)/Math.max(steps.length,1))-20;
+  const actionsText=steps.map((step,index)=>{
+    const line=/^Official page · line ([1-9]\d{0,5})$/.exec(step?.source??'')?.[1];
+    const action=short(step?.text,400);
+    return (index+1)+'. '+(action.length>budget?action.slice(0,budget-1)+'…':action)+(line?' · L'+line:'');
+  });
+  const text=[...header,...actionsText,footer].join('\n');
+  const actions = ready ? [button(c.parser==='prose-v1'?'p':'a','Approve',row.id,key)] : [];
   actions.push(button('r','Reject',row.id,key));
   return {chat_id:cfg.admin,text,link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[
     [{text:'Official source',url:source.href},{text:'Open editor',url:cfg.origin + '/admin'}], actions,
@@ -85,7 +104,8 @@ async function boundedJson(req:Request) {
 
 export type OwnerMessage = {updateId:number;sentAt:number;text:string};
 export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Telegram,
-  receive?:(message:OwnerMessage)=>Promise<Response>): Promise<Response> {
+  receive?:(message:OwnerMessage)=>Promise<Response>,
+  verify?:(args:{p_id:string;p_nonce_hash:string;p_chat_hash:string})=>Promise<'current'|'inactive'|'retry'|'stale'>): Promise<Response> {
   const forbidden = () => new Response('Forbidden',{status:403});
   if (req.method !== 'POST') return new Response('POST required',{status:405});
   if (!validSettings(cfg)) return new Response('Unavailable',{status:503});
@@ -119,18 +139,30 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   });
   const ack = (text:string) => send('answerCallbackQuery',{callback_query_id:q.id,text});
   try {
-    if (action === 'r') {
+    const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
+    if (/^[sfx0-4]$/.test(action)) {
+      const outcome=await rpc('decide_owner_link',{...args,p_action:action});
+      if (!['queued','denied','declined'].includes(String(outcome))) throw Error('Missing decision');
+      await Promise.allSettled([ack(outcome==='queued'?'Saved. Rechecking the source.':outcome==='declined'?'Declined.':'Expired or already processed.'),
+        ...(outcome==='denied'?[]:[edit([])])]);
+    } else if (action === 'r') {
       await edit([[button('n','Ineligible',id,key),button('d','Duplicate',id,key)],
         [button('i','Incorrect details',id,key), button('o','Other',id,key)]]);
       await ack('Choose a reason to reject.').catch(()=>{});
     } else {
+      const proof=action==='p' ? await verify?.(args)??'inactive' : null;
+      if(proof==='inactive' || proof==='retry') {
+        const text=proof==='retry'?'Could not reach the publisher. Please tap Approve again later.':'No change. This card is expired or already processed.';
+        await Promise.allSettled([ack(text),...(proof==='retry'?[send('sendMessage',{chat_id:cfg.admin,text})]:[])]);
+        return new Response('OK');
+      }
+      const approve=action==='a'||action==='p';
       const result = await rpc('decide_scholarship',{
-        p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin),
-        p_action:action === 'a'?'approve':'reject',
-        p_reason:action === 'a'?null:reasons[action as keyof typeof reasons],
+        ...args,p_action:proof==='stale'?'stale':proof==='current'?'approve_checked':approve?'approve':'reject',
+        p_reason:approve?null:reasons[action as keyof typeof reasons],
       }) as {status:string};
       const labels:Record<string,string> = {published:'Approved. Release verification queued.',rejected:'Rejected and recorded.',
-        stale:'Expired. Review the latest evidence.',review:'Manual review required.',already_decided:'Already processed.',
+        stale:'The source, evidence or deadline changed. Check it and paste a current link again.',review:'Manual review required.',already_decided:'Already processed.',
         denied:'No change. This button is invalid or expired.'};
       if (!Object.hasOwn(labels,result.status)) throw Error('Unconfirmed decision');
       // A committed decision must not be retried because a Telegram acknowledgement expired.

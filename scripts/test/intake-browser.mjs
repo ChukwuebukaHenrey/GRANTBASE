@@ -59,20 +59,35 @@ const admin = 12345;
 const bot = 312345;
 const config = { enabled: true, admin: String(admin), token: bot + ':' + nonce(), secret: nonce(), origin: 'https://grantbase.example.org' };
 const ownerHash = sha(config.admin);
-const source = 'https://studyfund.example.org/scholarship';
+const source = 'https://studyfund.example.org/awards/scholarship';
+const lead = 'https://education.example.org/listings/award';
+const sibling = 'https://studyfund.example.org/awards/internship';
+const external = 'https://studyfund.example.org/unrelated/internship';
 const portal = new URL('/admissions', source).href;
 const refused = 'https://unregistered.example.org/other';
 const title = 'Test Study Fund Scholarship';
 const deadline = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10) + 'T23:30Z';
-const fixture = (await readFile(new URL('./fixtures/intake/verified-scholarship.html', import.meta.url), 'utf8')).replace('{{deadline}}', deadline);
+const fixture = (await readFile(new URL('./fixtures/intake/verified-scholarship.html', import.meta.url), 'utf8')).replace('{{deadline}}', deadline)
+  .replace('Open to Nigerian students in all fields of study.', 'Nigerian students may apply. Subject area: Engineering.')
+  .replace('No application fee.', '');
+let changed = false;
+let unavailable = false;
+const terms = 'Automated collection of public listings is permitted. Commercial reuse of facts is allowed.';
 const outbound = [];
 const sourceReads = [];
 const unexpected = [];
 async function provider(url, options) {
   const destination = String(url);
-  if (destination === source) {
+  if ([lead,source].some(link => destination===new URL('/robots.txt',link).href))
+    return new Response('User-agent: *\nDisallow: /private/');
+  if ([lead,source].some(link => destination===new URL('/terms',link).href)) return new Response(terms);
+  if ([lead,source,sibling].includes(destination)) {
     sourceReads.push(destination);
-    return new Response(fixture, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    if(unavailable) return new Response(null,{status:503});
+    const html=destination===lead ? '<p>Directory copy is never evidence.</p><a href="'+source+'">Official website</a>'
+      : destination===sibling ? fixture.replace(title,'Test Study Fund Internship').replace('Subject area:', 'Fields:')
+      : changed ? fixture.replace('full tuition','partial tuition')+'<p>New restriction</p>' : fixture;
+    return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
   const method = destination.split('/').at(-1);
   if (destination === `https://api.telegram.org/bot${config.token}/${method}` &&
@@ -155,14 +170,9 @@ try {
     delete from public.outbox where channel='build';
     update public.publication_version set build_status='superseded' where id in (select version_id from public.pending_versions());
     select app.bind_scholarship_admin(${literal(ownerHash)},'00000000-0000-0000-0000-0000000000a1');
-    with organisation as (
-      insert into public.organisation(name,official_domain,verified_at)
-      values ('Test Study Fund','studyfund.example.org',now()) returning id
-    ), source as (
-      insert into public.source(name,organisation_id,url,kind,is_primary,permission_status,permission_basis,permission_note)
-      select 'Scholarship fixture',id,${literal(source)},'official_page',true,'allowed','written_permission','Offline fixture' from organisation
-      returning id
-    ) select app.enable_intake_page(id) from source;`);
+  `);
+  assert.equal(await query('select count(*) from app.intake_scope;'),'0');
+  assert.equal(await query('select count(*) from public.telegram_intake_sources();'),'0');
 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -172,33 +182,81 @@ try {
   assert.equal(await (await telegram(textMessage(2, admin + 1, source))).text(), 'Ignored');
   assert.deepEqual(await state(), []);
   assert.deepEqual(sourceReads, []);
-  const paste = textMessage(3, admin, `${source}\n${refused}`);
+  const paste = textMessage(3, admin, `${lead}\n${refused}`);
   assert.equal((await telegram(paste)).status, 200);
   assert.equal((await telegram(paste)).status, 200);
   assert.equal(inbox().length, 1, 'A replay cannot duplicate the intake receipt');
-  assert.match(inbox()[0].text, /Received 2 · 1 queued/);
-  assert.deepEqual((await state()).map(entry => entry.state), ['queued', 'held']);
-  assert.equal(await query(`select count(*) from app.telegram_intake where link=${literal(refused)};`), '0');
+  assert.match(inbox()[0].text, /Received 2 · 2 queued/);
   assert.deepEqual(sourceReads, [], 'Webhook acknowledges before fetching anything');
-
   await drain();
-  assert.deepEqual(sourceReads, [source]);
-  const inspected = await state();
-  assert.deepEqual(inspected.map(entry => entry.state), ['pending', 'held'],
-    JSON.stringify(inspected.map(entry => ({ state: entry.state, reason: entry.reason }))));
-  assert.ok(inbox().find(message => /Link 2[\s\S]+no permission/i.test(message.text)));
-  const approvalCard = inbox().filter(message => message.reply_markup);
-  assert.equal(approvalCard.length, 1);
-  const approve = approvalCard[0].reply_markup.inline_keyboard.flat().find(button => button.text === 'Approve');
-  assert.ok(approve);
-  assert.ok(Buffer.byteLength(approve.callback_data) <= 64);
-  assert.match(approvalCard[0].text, /academic transcript and CV|academic transcript, CV/);
-  assert.equal(await query(`select count(*) from public.v_public_cycle where doc->>'official_url'=${literal(source)};`), '0');
-
-  const approval = { callback_query: { id: 'fixture-approval', from: { id: admin, is_bot: false }, data: approve.callback_data,
-    message: { message_id: 42, chat: { id: admin, type: 'private' }, from: { id: bot, is_bot: true } } } };
-  assert.equal((await telegram(approval)).status, 200);
-  assert.equal((await telegram(approval)).status, 200);
+  assert.deepEqual((await state()).map(entry => entry.state), ['held','held']);
+  assert.deepEqual(sourceReads, [], 'Neither unregistered URL was read');
+  const click = async button => {
+    assert.ok(button?.callback_data && Buffer.byteLength(button.callback_data)<=64);
+    const choice = { callback_query: { id: 'fixture-approval', from: { id: admin, is_bot: false }, data: button.callback_data,
+      message: { message_id: 42, chat: { id: admin, type: 'private' }, from: { id: bot, is_bot: true } } } };
+    assert.equal((await telegram(choice)).status,200);
+  };
+  const buttons = msg => msg?.reply_markup?.inline_keyboard.flat() ?? [];
+  const action = (msg,name) => {
+    const button=buttons(msg).find(b=>name.test(b.text));
+    assert.ok(button, JSON.stringify({expected:String(name),message:msg?.text,buttons:buttons(msg).map(b=>b.text)}));
+    return button;
+  };
+  async function allow(url,role,publisher,update,folder=false) {
+    const prompt=inbox().findLast(m=>m.text.includes('Review source')&&m.text.includes(url));
+    const ref=prompt?.text.match(/Review source · ([a-f0-9]{8})/)?.[1];
+    assert.ok(ref,JSON.stringify(inbox().map(m=>m.text)));
+    const command='/source '+ref+' '+role+' '+new URL('/terms',url).href+' '+publisher;
+    assert.equal((await telegram(textMessage(update,admin,command))).status,200);
+    await drain();
+    assert.ok(!sourceReads.includes(url),'Rights review cannot read the listing');
+    const button=action(inbox().at(-1),folder?/Allow this folder/:/Allow this page/);
+    await click(button);
+    await click(button);
+    await drain();
+  }
+  await allow(lead,'lead','Education Directory',4);
+  assert.deepEqual(sourceReads,[lead]);
+  await allow(source,'official','Test Study Fund',5,true);
+  const partial=inbox().at(-1);
+  assert.match(partial.text,/Partial draft/);
+  assert.ok(!buttons(partial).some(b=>b.text==='Approve'));
+  await click(action(partial,/Confirm fields · Engineering/));
+  await drain();
+  assert.equal((await state())[0].state,'pending',JSON.stringify(inbox().at(-1)));
+  const card=inbox().at(-1);
+  const approve=action(card,/^Approve$/);
+  assert.match(card.text,/Fee · Unknown/);
+  assert.match(card.text,/academic transcript and CV|academic transcript, CV/);
+  assert.doesNotMatch(card.text,/Directory copy|Free to apply/);
+  const published=()=>query(`select count(*) from public.v_public_cycle where doc->>'official_url'=${literal(source)};`);
+  assert.equal(await published(),'0');
+  await click({...approve,callback_data:'a'+approve.callback_data.slice(1)});
+  assert.equal(await published(),'0','A legacy approval cannot confirm a scoped draft');
+  unavailable=true;
+  await click(approve);
+  assert.equal((await state())[0].state,'pending','A temporary failure must leave the card retryable');
+  assert.match(inbox().at(-1).text,/tap Approve again later/);
+  unavailable=false;
+  changed=true;
+  await click(approve);
+  assert.equal(await published(),'0','A changed source cannot be published');
+  assert.equal((await state())[0].state,'stale');
+  changed=false;
+  await click(approve);
+  assert.equal(await published(),'0','Restoring the old HTML must not reactivate a stale card');
+  await telegram(textMessage(6,admin,lead));
+  await drain();
+  const freshPartial=inbox().findLast(m=>m.text.includes('Partial draft'));
+  assert.notEqual(freshPartial,partial,'Pasting the same link must work after a stale decision');
+  await click(action(freshPartial,/Confirm fields · Engineering/));
+  await drain();
+  const freshApprove=action(inbox().findLast(m=>m.text.includes('Ready for approval')),/^Approve$/);
+  assert.notEqual(freshApprove.callback_data,approve.callback_data);
+  await click(freshApprove);
+  await click(freshApprove);
+  assert.equal(await published(),'1');
   const [waiting] = await state();
   assert.equal(waiting.state, 'building');
   assert.ok(!('path' in waiting));
@@ -207,12 +265,15 @@ try {
     from public.v_public_cycle where doc->>'official_url'=${literal(source)};`));
   assert.equal(row.doc.programme_name, title);
   assert.equal(row.doc.fee_required, false);
+  assert.match(row.doc.fee_note,/unconfirmed/i);
+  assert.deepEqual(row.doc.disciplines,['engineering']);
+  assert.match(row.doc.eligibility_summary,/Engineering/);
   assert.equal(row.doc.apply_url, portal);
   assert.equal(new Date(row.doc.deadline_at).toISOString(), new Date(deadline).toISOString());
   assert.equal(row.doc.application_guide.steps.length, 3);
   assert.ok(row.doc.source_lines.route > 0 && row.doc.source_lines.documents > 0);
   assert.deepEqual(row.doc.evidence, [], 'Do not republish private source excerpts');
-  assert.ok(inbox().some(m=>m.text.includes('Reading the permitted source')));
+  assert.ok(inbox().some(m=>m.text.includes('Reading ')));
   assert.ok(inbox().some(m=>m.text.includes('Drafted · Checks passed')));
   const version = row.doc.version_id;
   const path = `/p/${row.doc.programme_slug}/${row.doc.cycle_id}`;
@@ -247,7 +308,7 @@ try {
   }
   await mkdir(join(site, 'src/data'), { recursive: true });
   await writeFile(join(site, 'src/data/catalogue.json'), JSON.stringify([row]));
-  await exec('npm', ['run', 'build'], { cwd: site, env: { ...env, SITE_ORIGIN: origin,
+  await exec('npm', ['run', 'build'], { cwd: site, env: { ...env, SITE_ORIGIN: 'https://grantbase-staging.pages.dev',
     ASTRO_TELEMETRY_DISABLED: '1', XDG_CONFIG_HOME: join(workspace, 'config'),
     PUBLIC_SUPABASE_URL: 'https://fixture-test.supabase.co', PUBLIC_SUPABASE_ANON_KEY: 'fixture-anon-key',
     PUBLIC_TURNSTILE_SITE_KEY: '', PAID_PLACEMENTS_ENABLED: 'false' } });
@@ -289,6 +350,8 @@ try {
   for (const citation of await citations.all()) {
     await expect(citation).toHaveAttribute('href', source);
   }
+  await expect(page.getByText('Free to apply',{exact:true})).toHaveCount(0);
+  await expect(page.locator('.decision-cost')).toContainText('unconfirmed');
   const apply = page.getByRole('link', { name: 'Apply on the official site' });
   const goPath = `/go/${row.doc.cycle_id}?s=web`;
   await expect(apply).toHaveAttribute('href', goPath);
@@ -298,6 +361,15 @@ try {
   await page.reload();
   await expect(check).toBeChecked();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const desktop = await browser.newPage({viewport:{width:1320,height:860}});
+  await desktop.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  assert.equal((await desktop.goto(origin+path))?.status(),200);
+  await expect(desktop.locator('.eligibility-summary')).toContainText('Engineering');
+  await desktop.locator('[data-step="2"]').check();
+  await desktop.reload();
+  await expect(desktop.locator('[data-step="2"]')).toBeChecked();
+  assert.equal(await desktop.evaluate(()=>document.documentElement.scrollWidth),1320);
+  await desktop.close();
   // Request the rendered action without following its external redirect.
   const redirect = await page.request.get(new URL(await apply.getAttribute('href'), page.url()).href, { maxRedirects: 0 });
   assert.equal(redirect.status(), 302);
@@ -325,7 +397,18 @@ try {
     globalThis.fetch = realFetch;
   }
 
-  console.log('PASS: owner paste and replay, refused link, official HTML, approval, pending and mismatched release, verified URL, 320px checklist, and approved production and staging portal redirects');
+  const before=sourceReads.length;
+  await telegram(textMessage(7,admin,[sibling,external,source].join(' ')));
+  await drain();
+  assert.deepEqual(sourceReads.slice(before),[sibling],'Only the approved folder is reusable');
+  assert.deepEqual((await state()).slice(0,3).map(x=>x.state),['pending','held','duplicate']);
+  const siblingButton=action(inbox().findLast(m=>m.text.includes('Test Study Fund Internship')),/^Approve$/);
+  const revoke=inbox().findLast(m=>m.text.includes('/revoke ')&&m.text.includes(sibling)).text.split('\n').at(-1);
+  await telegram(textMessage(8,admin,revoke));
+  await click(siblingButton);
+  assert.equal(await query(`select count(*) from public.v_public_cycle where doc->>'official_url'=${literal(sibling)};`),'0');
+  assert.deepEqual(unexpected,[]);
+  console.log('PASS: unseen directory and official URL, chat-only source decisions, line correction, unknown fee, approval, verified release, 320px and 1320px checklists, both redirects, scoped reuse, revocation and dedupe');
 } finally {
   if (pg.exitCode === null) pg.stdin.end('rollback;\n\\q\n');
   await pgExit;

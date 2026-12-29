@@ -1,3 +1,4 @@
+import {publicRead} from './access.ts';
 import { automation, database } from './handler.ts';
 
 const env = (key:string) => Deno.env.get(key)?.trim() ?? '';
@@ -14,4 +15,4 @@ const cfg = {
     ? {account:env('CLOUDFLARE_ACCOUNT_ID'),token:env('CLOUDFLARE_AI_TOKEN')} : undefined,
 };
 const rpc = database(url,env('SUPABASE_SERVICE_ROLE_KEY'),fetch);
-Deno.serve(req=>automation(req,cfg,rpc,fetch));
+Deno.serve(req=>automation(req,cfg,rpc,fetch,publicRead));

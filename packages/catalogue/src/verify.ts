@@ -1,4 +1,5 @@
-import { freeToApply } from './index.ts';
+import { deadlineText } from './display.ts';
+import { freeToApply, type PublicDoc } from './index.ts';
 import { sha256Hex } from '../../platform/src/index.ts';
 
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -32,26 +33,57 @@ export function liveFacts(html: string): Facts {
 }
 export const factsHash = (f: Facts) => sha256Hex(JSON.stringify([f.version, f.name, f.deadline, f.official_url, f.free]));
 
+const decode = (s: string) => s.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&#39;',"'")
+    .replaceAll('&#x27;',"'").replaceAll('&quot;','"').replaceAll('&amp;','&').trim();
+
+// Intake pages carry an eligibility annotation and a cost that may be
+// unknown. JSON-LD alone does not distinguish the amounts of two paid fees.
+function visibleFactsMatch(html: string, doc: Record<string, unknown>, gated: boolean): boolean {
+  if (!('eligibility_summary' in doc)) return true;
+  const text = (re: RegExp) => decode(re.exec(html)?.[1] ?? '');
+  const free = freeToApply(doc);
+  if (text(/<h1\b[^>]*>([^<]+)<\/h1>/) !== doc.programme_name ||
+      text(/<p class="sub"[^>]*>([^<]+)<\/p>/) !== doc.label + ' · ' + doc.org_name ||
+      text(/<p class="summary"[^>]*>([^<]+)<\/p>/) !== doc.summary ||
+      text(/<p class="eligibility-summary"[^>]*>([^<]+)<\/p>/) !== doc.eligibility_summary ||
+      text(/<p class="award"[^>]*>\s*<strong\b[^>]*>[^<]*<\/strong>([^<]+)<\/p>/) !== doc.benefit ||
+      text(/<p class="cutoff"[^>]*>\s*<span\b[^>]*>[^<]*<\/span>([^<]+)<\/p>/) !== deadlineText(doc as unknown as PublicDoc) ||
+      /<span class="badge"[^>]*>Free to apply<\/span>/.test(html) !== (free === true) ||
+      /<span class="badge danger"[^>]*>Application fee<\/span>/.test(html) !== (free === false)) return false;
+  const cost = text(/<p class="decision-cost"[^>]*>\s*<strong\b[^>]*>[^<]*<\/strong>([^<]+)<\/p>/);
+  if (cost !== (doc.fee_note ?? '')) return false;
+  const action = text(/<a class="btn has-icon cta"[^>]*\bhref="([^"]+)"/);
+  if (gated) {
+    return action === '#fee-requirements' &&
+      text(/<div class="fee-review"[^>]*>[\s\S]*?<a href="([^"]+)"[^>]*data-apply-outbound/) === doc.official_url;
+  }
+  return action === '/go/' + doc.cycle_id + '?s=web';
+}
+
 // A stale template can serve correct JSON-LD and still omit the instructions.
 // Compare the rendered step text and destinations in order, independent of
 // Astro's generated scope attributes and the database hash in the head.
 function guideMatches(html: string, doc: Record<string, unknown>): boolean {
-  if (!doc.application_guide) return true;
+  if (!doc.application_guide) return !('eligibility_summary' in doc);
   const guide = doc.application_guide as { route: string; summary: string; watchOut: string; steps?: { text: string; url: string; source: string }[] };
   if (!Array.isArray(guide.steps) || guide.steps.length < 2) return false;
   const section = /<section\b[^>]*\bid="how-to-apply"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
   const steps = [...section.matchAll(/<p class="step-text"[^>]*>([^<]+)<\/p>/g)];
   const links = [...section.matchAll(/<a class="step-source"[^>]*\bhref="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
-  const decode = (s: string) => s.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&#39;',"'")
-    .replaceAll('&#x27;',"'").replaceAll('&quot;','"').replaceAll('&amp;','&').trim();
+  // Staging restricts paid notices to the fee review and one verified
+  // organiser link. Its source labels remain visible but aren't links.
+  const gated = doc.fee_required === true && html.includes('id="fee-requirements"');
+  const labels = [...section.matchAll(/<span class="step-source"[^>]*>([^<]+)<\/span>/g)];
   const route = /<p class="route"[^>]*>[\s\S]*?<\/svg>([^<]+)<\/p>/.exec(section);
   const summary = /<p class="guide-summary"[^>]*>([^<]+)<\/p>/.exec(section);
   const note = /<div class="guide-note"[^>]*>[\s\S]*?<p\b[^>]*>([^<]+)<\/p>/.exec(section);
   if (!route || !summary || !note || decode(route[1]) !== guide.route ||
       decode(summary[1]) !== guide.summary || decode(note[1]) !== guide.watchOut) return false;
-  return steps.length === guide.steps.length && links.length === steps.length &&
-    guide.steps.every((s,i) => decode(steps[i][1]) === s.text && decode(links[i][1]) === s.url &&
-      decode(links[i][2]) === 'Source · ' + s.source);
+  if (steps.length !== guide.steps.length || links.length !== (gated ? 0 : steps.length) ||
+      labels.length !== (gated ? steps.length : 0) || !visibleFactsMatch(html, doc, gated)) return false;
+  return guide.steps.every((s,i) => decode(steps[i][1]) === s.text &&
+    (gated ? s.url === doc.official_url : decode(links[i][1]) === s.url) &&
+    decode(gated ? labels[i][1] : links[i][2]) === 'Source · ' + s.source);
 }
 
 export interface VerifyOptions {
