@@ -108,14 +108,15 @@ function checkRobots(text:string,paths:string[]) {
 }
 
 export function checkTerms(text:string,agreement?:string) {
-  const t=text.toLowerCase().replace(/\s+/g,' ');
+  const t=text.toLowerCase().replace(/\s+/g,' ').trim();
   if (!t || /\b(?:no|not|never|without|cannot|can['’]t|mustn['’]t|unauthori[sz]ed|disallow\w*|ban(?:ned|s)?|prohibit\w*|forbid\w*|except\w*|restrict\w*|unless|only|prior|consent|permission required|all rights reserved|non[- ]?commercial|share[- ]?alike|no derivatives)\b|\bby-(?:nc|nd|sa)\b/.test(t))
     throw new InspectionError('The terms contain restrictions or exceptions. Check the publisher’s permission manually.');
   // Positive grants for both collecting facts and publishing original summaries.
   // A crawler preference or an open licence alone is insufficient.
   const read=/\b(?:automated (?:access|collection|reading)|web (?:crawling|scraping)|crawling|scraping)(?: of (?:public )?(?:pages|listings|notices))? (?:is (?:permitted|allowed)|may be used)(?=[.!](?:\s|$)|$)/;
   const reuse=/\b(?:commercial (?:use|reuse|re-use)(?: of (?:facts|data|summaries|listings))? is (?:allowed|permitted)|(?:cc by|creative commons attribution) 4\.0|open government licence v?3\.0)(?=[.!](?:\s|$)|$)/;
-  if(!(agreement && /^[A-Z0-9-]{4,32}$/.test(agreement)) && (!read.test(t)||!reuse.test(t))) throw new InspectionError('Need explicit automated access and commercial reuse rights. No listing content was read.');
+  const written=agreement && /^[A-Z0-9-]{4,32}$/.test(agreement) && /\b(?:terms|licen[cs]\w*|copyright|reuse|permission|conditions)\b/.test(t);
+  if(!written && (!read.test(t)||!reuse.test(t))) throw new InspectionError('Need explicit automated access and commercial reuse rights. No listing content was read.');
 }
 
 export async function checkPolicy(target:string,terms:string,read:typeof fetch,agreement?:string) {
@@ -133,7 +134,7 @@ export async function checkPolicy(target:string,terms:string,read:typeof fetch,a
     checkRobots(rules.body,[site.pathname,new URL(terms).pathname]);
     const policy=await readSource({...source,url:terms},read);
     if(!['text/html','application/xhtml+xml','text/plain'].includes(policy.type)) throw new InspectionError('Check the publisher’s public policy page.');
-    const body=policy.type==='text/plain'?policy.body:htmlParts(policy.body).body;
+    const body=policy.type==='text/plain'?policy.body:htmlParts(policy.body,'policy').body;
     checkTerms(body,agreement);
     return sha(terms+'\n'+rules.body+'\n'+body);
   } catch(e) {
@@ -154,6 +155,11 @@ export async function checkedPage(target:string,read:typeof fetch) {
     });
     if(!['text/html','application/xhtml+xml'].includes(page.type) || /<base\b|<meta\b[^>]*\b(?:noindex|noarchive|nosnippet|none)\b/i.test(page.body))
       throw new InspectionError('A public HTML notice without indexing restrictions is needed.');
+    // Copyright exceptions can appear in the notice footer even when the site
+    // policy is permissive. Keep that footer out of the listing evidence.
+    const visible=htmlParts(page.body,'policy').body.replace(/\s+/g,' ');
+    if (/\ball rights reserved\b|\b(?:no|prohibited|forbidden|forbid|disallow)\s+(?:automated (?:access|collection)|scraping|commercial reuse|reproduction|deep linking)\b|\b(?:automated (?:access|collection)|scraping|commercial reuse|reproduction|deep linking)\s+is\s+(?:prohibited|forbidden|not (?:allowed|permitted))\b/i.test(visible))
+      throw new InspectionError('The notice contains a publisher restriction. Check its copyright terms.');
     return page.body;
   } catch(e) {
     if(e instanceof InspectionError) throw e;

@@ -85,7 +85,7 @@ function decode(s: string) {
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '�';
   });
 }
-export function htmlParts(html: string) {
+export function htmlParts(html: string, mode:'notice'|'policy'='notice') {
   const headings: string[] = [], scripts: string[] = [], anchors: {href:string;label:string}[] = [];
   let title = '';
   function visit(node: Node, depth = 0): string {
@@ -98,7 +98,8 @@ export function htmlParts(html: string) {
       if (scripts.length < 12) scripts.push(node.children.map((c: Node) => c.type === 2 ? c.value : '').join(''));
       return '';
     }
-    if (/^(script|style|template|noscript|svg|nav|footer|form|iframe)$/.test(name) ||
+    if (/^(script|style|template|noscript|svg|form|iframe)$/.test(name) ||
+      (mode==='notice' && (name==='nav' || name==='footer')) ||
       'hidden' in attrs || attrs['aria-hidden']?.toLowerCase() === 'true' ||
       /display\s*:\s*none|visibility\s*:\s*hidden/i.test(attrs.style ?? '')) return '';
     const s = node.children.map((n: Node) => visit(n, depth+1)).join('');
@@ -106,7 +107,7 @@ export function htmlParts(html: string) {
     if (name === 'a' && attrs.href && clean(s)) anchors.push({href:decode(attrs.href),label:clean(s)});
     if (name === 'h1') headings.push(clean(s));
     if (name === 'td' || name === 'th') return ' '+s+' ';
-    return /^(p|li|div|article|section|h[1-6]|tr|br|dt|dd)$/.test(name) ? '\n' + s + '\n' : s;
+    return /^(p|li|div|article|section|footer|nav|h[1-6]|tr|br|dt|dd)$/.test(name) ? '\n' + s + '\n' : s;
   }
   const body = visit(parse(html));
   return {title:headings[0] || title, body, scripts, anchors, links:anchors.map(a=>a.href), multiple:headings.length > 1};

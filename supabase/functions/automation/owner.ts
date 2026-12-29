@@ -1,6 +1,6 @@
 import {reviewTasks} from './review-tasks.ts';
 import {checkedPage,checkPolicy,policyUrl,publicLink} from './access.ts';
-import type {Candidate,Correction,Source} from './extract.ts';
+import {htmlParts,type Candidate,type Correction,type Source} from './extract.ts';
 import {InspectionError,inspectLink,leadTarget} from './verified.ts';
 import {button,sha,type OwnerMessage,type Rpc,type Settings,type Telegram} from './telegram.ts';
 
@@ -138,6 +138,8 @@ export async function inspectOwner(args:Lease,ctx:Context,url:string,rpc:Rpc,rea
     (candidate.deadline_at && Date.parse(candidate.deadline_at)<=Date.now()) ||
     (candidate.deadline_on && !candidate.deadline_at && candidate.deadline_on<new Date(Date.now()+3600000).toISOString().slice(0,10)))
     throw new InspectionError('The student deadline has passed. Please send the current cycle.');
+  if(candidate.confidence!=='high' && /\b(?:applications? (?:are |have |is )?(?:now )?(?:closed|suspended|cancelled|withdrawn)|no longer accepting applications|(?:this |the )(?:call|competition|opportunity|round) (?:has |is )?(?:expired|closed|withdrawn))\b/i.test(htmlParts(html).body))
+    throw new InspectionError('The notice reports a closed or withdrawn call. Please send the current cycle.');
   if(candidate.confidence!=='high') return hold(partial(candidate,html),'Unconfirmed facts. See your partial draft for the next step.');
   if(candidate.apply_url && !publicLink(candidate.apply_url))
     throw new InspectionError('The application page needs a safe, public link.');

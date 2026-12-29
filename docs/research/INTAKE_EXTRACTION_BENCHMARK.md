@@ -95,3 +95,11 @@ node scripts/test/intake-extraction-benchmark.ts PATH_TO_MANIFEST --draft \
 ```
 
 The review-task helper fingerprint was `6891499898dee4463b6122cfad5111ffdf42211f5b0454b60294ae66b753f7cd`.
+
+## Final replay and owner-workflow controls
+
+The final HTML reader (`f740ad14f0b3bbd9a6a1008adc7228925e9bde08f814c2c823b2880f0894ddc5`) includes footer and navigation text during policy checks. Notice evidence still excludes those regions. All four sample manifests were replayed after that change. Dispositions, reasons, field scores, source-line coverage, action counts and task citations matched the frozen results.
+
+The [isolated Telegram rehearsal](../../scripts/test/intake-browser.mjs) starts with zero registered intake sources. It uses an invented directory and official notice to verify a real database transaction and rendered staging build. A subject confirmation creates the approval card, a temporary error leaves it pending and a changed notice invalidates it. A fresh submission and separate approval produce exactly one version and one build request. The verifier rejects six altered versions before accepting the correct page. The test also checks a sibling paid application, an expired notice, an out-of-scope path, duplicate delivery and revocation. All database changes roll back. The receipt clock is fixed for reproducibility and measures no live latency.
+
+The next useful sample is a separately selected set of currently open, permitted notices with a known eligible Nigerian audience, independently confirmed applicant cutoffs and actionable instructions. Keep the closed controls to measure false accepts. Treat missing real positive coverage as an open release question.

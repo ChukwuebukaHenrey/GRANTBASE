@@ -62,6 +62,7 @@ const ownerHash = sha(config.admin);
 const source = 'https://studyfund.example.org/awards/scholarship';
 const lead = 'https://education.example.org/listings/award';
 const sibling = 'https://studyfund.example.org/awards/internship';
+const expired = 'https://studyfund.example.org/awards/expired';
 const external = 'https://studyfund.example.org/unrelated/internship';
 const portal = new URL('/admissions', source).href;
 const refused = 'https://unregistered.example.org/other';
@@ -81,11 +82,13 @@ async function provider(url, options) {
   if ([lead,source].some(link => destination===new URL('/robots.txt',link).href))
     return new Response('User-agent: *\nDisallow: /private/');
   if ([lead,source].some(link => destination===new URL('/terms',link).href)) return new Response(terms);
-  if ([lead,source,sibling].includes(destination)) {
+  if ([lead,source,sibling,expired].includes(destination)) {
     sourceReads.push(destination);
     if(unavailable) return new Response(null,{status:503});
     const html=destination===lead ? '<p>Directory copy is never evidence.</p><a href="'+source+'">Official website</a>'
+      : destination===expired ? fixture.replace(deadline,'2020-04-02T12:00Z')
       : destination===sibling ? fixture.replace(title,'Test Study Fund Internship').replace('Subject area:', 'Fields:')
+        .replace('</main>','<p>The application fee is NGN 2,500.</p></main>')
       : changed ? fixture.replace('full tuition','partial tuition')+'<p>New restriction</p>' : fixture;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
@@ -105,8 +108,11 @@ const telegram = (body, secret = config.secret) => invoke(new Request(config.ori
 }));
 const inbox = () => outbound.filter(message => message.method === 'sendMessage');
 const state = () => rpc('telegram_intake_status', { p_chat_hash: ownerHash });
+// The entire rehearsal rolls back in one transaction. Keep simulated Telegram
+// dates on PostgreSQL's stable transaction clock, even during slow site builds.
+let sentAt;
 const textMessage = (id, sender, text) => ({ update_id: id, message: {
-  message_id: id, date: Math.floor(Date.now() / 1000), from: { id: sender, is_bot: false },
+  message_id: id, date: sentAt, from: { id: sender, is_bot: false },
   chat: { id: sender, type: 'private' }, text,
 } });
 
@@ -171,6 +177,7 @@ try {
     update public.publication_version set build_status='superseded' where id in (select version_id from public.pending_versions());
     select app.bind_scholarship_admin(${literal(ownerHash)},'00000000-0000-0000-0000-0000000000a1');
   `);
+  sentAt=Number(await query('select ceil(extract(epoch from now()))::bigint - 10;'));
   assert.equal(await query('select count(*) from app.intake_scope;'),'0');
   assert.equal(await query('select count(*) from public.telegram_intake_sources();'),'0');
 
@@ -328,7 +335,8 @@ try {
   await drain();
   const live = inbox().filter(message => message.text.includes('Verified live'));
   assert.equal(live.length, 1);
-  assert.match(live[0].text, /\d+ seconds from paste/);
+  assert.equal((await state())[0].seconds,10);
+  assert.match(live[0].text, /10 seconds from paste/);
   assert.ok(live[0].text.endsWith(config.origin + path));
   assert.equal((await state())[0].path, path);
   assert.ok(inbox().every(message => String(message.chat_id) === config.admin));
@@ -402,9 +410,17 @@ try {
   await drain();
   assert.deepEqual(sourceReads.slice(before),[sibling],'Only the approved folder is reusable');
   assert.deepEqual((await state()).slice(0,3).map(x=>x.state),['pending','held','duplicate']);
-  const siblingButton=action(inbox().findLast(m=>m.text.includes('Test Study Fund Internship')),/^Approve$/);
+  const paidCard=inbox().findLast(m=>m.text.includes('Test Study Fund Internship'));
+  assert.match(paidCard.text,/Fee · Required · NGN 2500/);
+  assert.doesNotMatch(paidCard.text,/Free to apply/);
+  const siblingButton=action(paidCard,/^Approve$/);
+  await telegram(textMessage(8,admin,expired));
+  await drain();
+  assert.equal((await state())[0].state,'held');
+  assert.match(inbox().at(-1).text,/deadline has passed/);
+  assert.equal(buttons(inbox().at(-1)).length,0);
   const revoke=inbox().findLast(m=>m.text.includes('/revoke ')&&m.text.includes(sibling)).text.split('\n').at(-1);
-  await telegram(textMessage(8,admin,revoke));
+  await telegram(textMessage(9,admin,revoke));
   await click(siblingButton);
   assert.equal(await query(`select count(*) from public.v_public_cycle where doc->>'official_url'=${literal(sibling)};`),'0');
   assert.deepEqual(unexpected,[]);

@@ -110,11 +110,27 @@ test('approval distinguishes changed evidence from a transient failure and a spe
 
 test('expired notices cannot turn into an approvable partial draft',async()=>{
   const raw=await readFile(new URL('./fixtures/intake/verified-scholarship.html',import.meta.url),'utf8');
-  const read=stub(robots,grant,raw.replace('{{deadline}}','2020-01-01T12:00Z'));
-  const scope={id:'scope',terms,name:'Test Study Fund',lead:false,hash:await checkPolicy(url,terms,read)};
-  await assert.rejects(inspectOwner({p_id:'id',p_chat_hash:'chat',p_lease:'lease'},
-    {target:url,scope,corrections:[]},url,async name=>{
-      assert.equal(name,'bind_owner_page');
-      return {organisation:scope.name,domain:'fund.org.ng',url,id:'source',revision:'revision',lead:false};
-    },read,async()=>true),/deadline has passed/);
+  for (const [html,expected] of [
+    [raw.replace('{{deadline}}','2020-01-01T12:00Z'),/deadline has passed/],
+    [raw.replace('Application deadline: {{deadline}}','Applications are now closed.'),/closed or withdrawn/],
+  ] as const) {
+    const read=stub(robots,grant,html);
+    const scope={id:'scope',terms,name:'Test Study Fund',lead:false,hash:await checkPolicy(url,terms,read)};
+    await assert.rejects(inspectOwner({p_id:'id',p_chat_hash:'chat',p_lease:'lease'},
+      {target:url,scope,corrections:[]},url,async name=>{
+        assert.equal(name,'bind_owner_page');
+        return {organisation:scope.name,domain:'fund.org.ng',url,id:'source',revision:'revision',lead:false};
+      },read,async()=>true),expected);
+  }
+});
+
+test('copyright notices in footers apply even with affirmative main policy text',async()=>{
+  const html=(text:string)=>new Response(text,{headers:{'content-type':'text/html'}});
+  const restricted='<footer><span>All rights</span> reserved.</footer>';
+  const read:typeof fetch=async input=>input===terms?html('<p>'+grant+'</p>'+restricted):stub()(input);
+  await assert.rejects(checkPolicy(url,terms,read,'PERMIT-4'),/restrictions/);
+  assert.throws(()=>checkTerms('Welcome to our university.','PERMIT-4'),/explicit/);
+  await assert.rejects(checkedPage(url,async()=>html('<main>Open grant</main>'+restricted)),/copyright/);
+  await assert.rejects(checkedPage(url,async()=>html('<footer>Commercial reuse is prohibited.</footer>')),/copyright/);
+  assert.match(await checkedPage(url,async()=>html('<main>Open grant</main><footer>© Study Fund</footer>')),/Open grant/);
 });
