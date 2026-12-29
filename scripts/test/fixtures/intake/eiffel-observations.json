@@ -1,0 +1,72 @@
+{
+  "observed": "2026-12-29",
+  "lineNumbering": "One-based lines in the research markdown export. Facts and structure only.",
+  "pages": [
+    {
+      "host": "jobs.smartyacad.com",
+      "role": "aggregator",
+      "lines": [
+        127,
+        143,
+        153,
+        171
+      ],
+      "nomination": true,
+      "studentDeadline": null,
+      "institutionDeadline": "2027-01-06",
+      "permission": "unconfirmed",
+      "lineCount": 288
+    },
+    {
+      "host": "opportunitydesk.org",
+      "role": "aggregator",
+      "lines": [
+        169,
+        186
+      ],
+      "nomination": true,
+      "studentDeadline": null,
+      "institutionDeadline": null,
+      "permission": "unconfirmed",
+      "lineCount": 294
+    },
+    {
+      "host": "www.scholars4dev.com",
+      "role": "aggregator",
+      "lines": [
+        64
+      ],
+      "nomination": true,
+      "studentDeadline": null,
+      "institutionDeadline": null,
+      "permission": "unconfirmed",
+      "lineCount": 137
+    },
+    {
+      "host": "www.afterschoolafrica.com",
+      "role": "aggregator",
+      "lines": [
+        60,
+        61,
+        133
+      ],
+      "nomination": true,
+      "studentDeadline": "2026-11-15",
+      "institutionDeadline": "2027-01-06",
+      "permission": "unconfirmed",
+      "lineCount": 251
+    },
+    {
+      "host": "www.campusfrance.org",
+      "role": "official",
+      "lines": [
+        566
+      ],
+      "nomination": true,
+      "studentDeadline": null,
+      "institutionDeadline": "2027-01-06",
+      "permission": "unconfirmed",
+      "lineCount": 767
+    }
+  ]
+}

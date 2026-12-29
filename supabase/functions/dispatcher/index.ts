@@ -19,6 +19,15 @@ import { checkRelease } from './release.ts';
 import { operation, uptime } from './operations.ts';
 import { stagingAlert } from './alert.ts';
 
+async function stagingBuild(hook:string) {
+  try {
+    const response = await fetch(hook, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000) });
+    return response.ok ? { ok: true } : { ok: false, error: 'pages ' + response.status };
+  } catch {
+    return { ok: false, error: 'pages request failed' };
+  }
+}
+
 Deno.serve(async (req) => {
   const url = Deno.env.get('SUPABASE_URL')!;
   const staging = url.replace(/\/$/, '') === STAGING_URL;
@@ -42,13 +51,28 @@ Deno.serve(async (req) => {
     return !error && data === true;
   };
   if (params.has('release')) {
-    if (!staging || params.size !== 1 || params.get('release') !== 'check') return new Response('not found', {status:404});
+    const build = params.get('release') === 'build';
+    if (!staging || params.size !== 1 || (!build && params.get('release') !== 'check')) return new Response('not found', {status:404});
     const valid = await consumeTicket(req.headers.get('Authorization'), async digest => {
-      const { data, error } = await db.rpc('consume_dispatch_ticket', { p_digest: 'release:' + digest });
+      const { data, error } = await db.rpc('consume_dispatch_ticket', { p_digest: (build ? 'intake-build:' : 'release:') + digest });
       return !error && data === true;
     });
     if (!valid) return new Response('forbidden', { status: 403 });
-    return checkRelease(db);
+    if (!build) return checkRelease(db);
+    // No email configuration, quota lookup, general claim, or production dispatch.
+    const hook = pagesHook(Deno.env.get('STAGING_PAGES_HOOK'));
+    const failed = () => Response.json({builds:0,failed:1},{status:503});
+    if (!hook) return failed();
+    try {
+      const {data:id,error} = await db.rpc('claim_telegram_build');
+      if (error) return failed();
+      if (id === null) return Response.json({builds:0,failed:0});
+      if (!Number.isSafeInteger(id) || id<=0) return failed();
+      const result = await stagingBuild(hook);
+      const receipt = await db.rpc('outbox_complete',{p_id:id,p_ok:result.ok,p_error:result.error ?? null});
+      if (receipt.error || !result.ok || receipt.data!=='sent') return failed();
+      return Response.json({builds:1,failed:0});
+    } catch { return failed(); }
   }
   if (params.has('alert')) {
     if (!staging || params.size !== 1 || params.get('alert') !== 'watchdog') return new Response('not found', {status:404});
@@ -241,12 +265,7 @@ Deno.serve(async (req) => {
     triggerBuild: async (reason) => {
       if (staging) {
         if (!hook) throw new Error('staging hook unavailable');
-        try {
-          const response = await fetch(hook, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000) });
-          return response.ok ? { ok: true } : { ok: false, error: 'pages ' + response.status };
-        } catch {
-          return { ok: false, error: 'pages request failed' };
-        }
+        return stagingBuild(hook);
       }
       const r = await fetch(`https://api.github.com/repos/${Deno.env.get('GITHUB_REPO')}/dispatches`, {
         method: 'POST', redirect:'error', signal: AbortSignal.timeout(10000), headers: { Authorization: `Bearer ${Deno.env.get('GITHUB_DISPATCH_TOKEN')}`, Accept: 'application/vnd.github+json' },

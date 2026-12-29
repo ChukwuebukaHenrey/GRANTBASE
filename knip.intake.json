@@ -1,0 +1,24 @@
+{
+  "workspaces": {
+    ".": {
+      "entry": [
+        "supabase/functions/automation/index.ts",
+        "scripts/register-telegram.ts",
+        "scripts/intake-scorecard.ts",
+        "scripts/test/*.test.ts",
+        "scripts/test/*integration.mjs",
+        "scripts/test/intake-browser.mjs",
+        "tests/e2e/application-guide.spec.ts",
+        "apps/site/src/pages/p/*.astro",
+        "packages/catalogue/test/application-guide.test.ts"
+      ],
+      "project": [
+        "supabase/functions/automation/*.ts",
+        "scripts/test/*intake*.{ts,mjs}",
+        "packages/catalogue/src/*guide*.ts",
+        "packages/catalogue/test/application-guide.test.ts",
+        "tests/e2e/application-guide.spec.ts"
+      ]
+    }
+  }
+}

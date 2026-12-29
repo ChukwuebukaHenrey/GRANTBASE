@@ -83,7 +83,11 @@ test('both listing paths report the public cycle and the official link counts on
   const listingView = { event: 'view', page: 'listing', cycle };
   await page.goto(alias);
   await expect.poll(bodies).toEqual([listingView]);
-  await page.locator('.jump').click();
+  await page.getByRole('link', { name: 'How to apply' }).click();
+  await expect(page).toHaveURL(/#how-to-apply$/);
+  await page.getByRole('link', { name: 'See requirements' }).click();
+  await expect(page).toHaveURL(/#fit$/);
+  await expect.poll(bodies).toEqual([listingView]);
   await page.goto(alias + '/' + cycle);
   await expect.poll(bodies).toEqual([listingView, listingView]);
   await page.getByRole('link', { name: 'Apply on the official site' }).press('Enter');

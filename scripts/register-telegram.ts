@@ -13,11 +13,11 @@ try {
   if (info.url && info.url!==url) throw Error('different webhook');
   const chat=await call('getChat',{chat_id:cfg.admin}) as {id:number;type:string};
   if (chat.type!=='private' || String(chat.id)!==cfg.admin) throw Error('wrong chat');
-  if (await call('setWebhook',{url,secret_token:cfg.secret,allowed_updates:['callback_query'],
+  if (await call('setWebhook',{url,secret_token:cfg.secret,allowed_updates:['callback_query','message'],
     drop_pending_updates:false,max_connections:1})!==true) throw Error('registration failed');
   const proof=await call('getWebhookInfo',{}) as {url:string;allowed_updates?:string[]};
-  if (proof.url!==url || proof.allowed_updates?.join(',')!=='callback_query') throw Error('registration unverified');
-  console.log('Confirmed the staging callback URL and callback-only delivery.');
+  if (proof.url!==url || proof.allowed_updates?.sort().join(',')!=='callback_query,message') throw Error('registration unverified');
+  console.log('Confirmed the staging callback URL and delivery of messages and approval callbacks.');
 } catch {
   console.error('Could not verify registration. Use a dedicated staging bot, start a private chat and check its configuration.');
   process.exitCode=1;

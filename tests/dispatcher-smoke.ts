@@ -659,7 +659,8 @@ assert.equal(charges,2);
 assert.equal(mailed,1);
 console.log("PASS: signed relay rejects unauthorized mail, reserves quota, handles provider dedupe and replay");
 
-let proof = false, checked = 0, purpose = "";
+let proof = false, checked = 0, purpose = "", backlog = 0;
+const inspected: string[] = [];
 globalThis.fetch = async(input, init) => {
   const req = new Request(input, init);
   if (req.url.endsWith("/consume_dispatch_ticket")) {
@@ -668,7 +669,14 @@ globalThis.fetch = async(input, init) => {
   }
   if (req.url.endsWith("/pending_versions")) {
     checked++;
+    if (backlog) return Response.json(Array.from({length:backlog},(_,i)=>({
+      version_id:i+1, programme_slug:"queued/"+(i+1), snapshot_hash:"a".repeat(64)
+    })));
     return Response.json([{ version_id:7, programme_slug:"test/123", snapshot_hash:"a".repeat(64) }]);
+  }
+  if (req.url.startsWith("https://grantbase-staging.pages.dev/p/queued/")) {
+    inspected.push(new URL(req.url).pathname);
+    return new Response("stale build");
   }
   if (req.url.startsWith("https://grantbase-staging.pages.dev/p/test/123?")) return new Response("stale build");
   throw Error("unexpected request");
@@ -684,4 +692,72 @@ const failed = await verify();
 assert.equal(failed.status,503);
 assert.deepEqual(await failed.json(), {checked:1,code:3});
 assert.equal(checked,1);
-console.log("PASS: release probes require a scoped ticket and fail on stale HTML");
+backlog=12;
+assert.equal((await verify()).status,503);
+assert.equal(new Set(inspected).size,5);
+assert.equal(inspected[0],"/p/queued/12");
+// A 300-second gap used to advance 80 positions, leaving the same four
+// older pages unobserved for a stable nine-version queue.
+backlog=9;
+const realNow = Date.now;
+try {
+  for (const interval of [15000,300000]) {
+    inspected.length=0;
+    for (const elapsed of [0,interval]) {
+      Date.now=()=>120000+elapsed;
+      assert.equal((await verify()).status,503);
+      assert.equal(inspected.at(-5),"/p/queued/9");
+    }
+    assert.equal(inspected.length,10);
+    assert.equal(new Set(inspected).size,9,"backlog starvation at "+interval+" ms");
+  }
+} finally { Date.now=realNow; }
+console.log("PASS: scoped release probes reject stale HTML and rotate at both polling intervals");
+
+Deno.env.set("STAGING_PAGES_HOOK",hook);
+Deno.env.set("STAGING_ENABLE_EMAIL","true");
+let fastClaim:number|null=null, fastCalls=0, fastProof=false;
+const fastRequests:string[]=[];
+globalThis.fetch = async(input,init)=>{
+  const request = new Request(input,init);
+  fastRequests.push(request.url);
+  if (request.url.endsWith("/consume_dispatch_ticket")) {
+    assert.match((await request.json()).p_digest,/^intake-build:[0-9a-f]{64}$/);
+    const accepted=fastProof;fastProof=false;
+    return Response.json(accepted);
+  }
+  if (request.url.endsWith("/claim_telegram_build")) return Response.json(fastClaim);
+  if (request.url===hook) {
+    assert.equal(request.method,"POST");
+    assert.equal(request.redirect,"error");
+    fastCalls++;
+    return new Response("",{status:buildStatus});
+  }
+  if (request.url.endsWith("/outbox_complete")) {
+    const body=await request.json();
+    assert.deepEqual(body,{p_id:fastClaim,p_ok:buildStatus===200,p_error:buildStatus===200?null:"pages 503"});
+    return Response.json(body.p_ok?"sent":"retry");
+  }
+  throw Error("unexpected call during scoped build");
+};
+const fast = (suffix="")=>serveHandler(new Request("https://test.local/?release=build"+suffix,{
+  method:"POST",headers:{Authorization:"Bearer "+"a".repeat(64)}
+}));
+assert.equal((await fast("&digest=sandbox")).status,404);
+assert.equal((await fast()).status,403);
+fastProof=true;
+assert.deepEqual(await (await fast()).json(),{builds:0,failed:0});
+assert.equal(fastCalls,0);
+fastClaim=11;
+for(const code of [200,503]) {
+  fastProof=true;buildStatus=code;fastRequests.length=0;
+  assert.equal((await fast()).status,code);
+  assert.deepEqual(fastRequests,["consume_dispatch_ticket","claim_telegram_build",hook,"outbox_complete"]
+    .map(path=>path===hook?hook:root+"/rest/v1/rpc/"+path));
+  assert.equal((await fast()).status,403);
+}
+assert.equal(fastCalls,2);
+Deno.env.set("SUPABASE_URL","https://production.example.org");
+assert.equal((await fast()).status,404);
+Deno.env.set("SUPABASE_URL",root);
+console.log("PASS: isolated staging builds require scoped tickets and a pending claim, without email or production traffic");

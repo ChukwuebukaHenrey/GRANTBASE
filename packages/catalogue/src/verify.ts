@@ -32,6 +32,28 @@ export function liveFacts(html: string): Facts {
 }
 export const factsHash = (f: Facts) => sha256Hex(JSON.stringify([f.version, f.name, f.deadline, f.official_url, f.free]));
 
+// A stale template can serve correct JSON-LD and still omit the instructions.
+// Compare the rendered step text and destinations in order, independent of
+// Astro's generated scope attributes and the database hash in the head.
+function guideMatches(html: string, doc: Record<string, unknown>): boolean {
+  if (!doc.application_guide) return true;
+  const guide = doc.application_guide as { route: string; summary: string; watchOut: string; steps?: { text: string; url: string; source: string }[] };
+  if (!Array.isArray(guide.steps) || guide.steps.length < 2) return false;
+  const section = /<section\b[^>]*\bid="how-to-apply"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
+  const steps = [...section.matchAll(/<p class="step-text"[^>]*>([^<]+)<\/p>/g)];
+  const links = [...section.matchAll(/<a class="step-source"[^>]*\bhref="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
+  const decode = (s: string) => s.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&#39;',"'")
+    .replaceAll('&#x27;',"'").replaceAll('&quot;','"').replaceAll('&amp;','&').trim();
+  const route = /<p class="route"[^>]*>[\s\S]*?<\/svg>([^<]+)<\/p>/.exec(section);
+  const summary = /<p class="guide-summary"[^>]*>([^<]+)<\/p>/.exec(section);
+  const note = /<div class="guide-note"[^>]*>[\s\S]*?<p\b[^>]*>([^<]+)<\/p>/.exec(section);
+  if (!route || !summary || !note || decode(route[1]) !== guide.route ||
+      decode(summary[1]) !== guide.summary || decode(note[1]) !== guide.watchOut) return false;
+  return steps.length === guide.steps.length && links.length === steps.length &&
+    guide.steps.every((s,i) => decode(steps[i][1]) === s.text && decode(links[i][1]) === s.url &&
+      decode(links[i][2]) === 'Source · ' + s.source);
+}
+
 export interface VerifyOptions {
   /** Loads the approved snapshot document for a version (service-key read of publication_version.snapshot). */
   loadApproved: (versionId: number) => Promise<Record<string, unknown> | null>;
@@ -62,7 +84,7 @@ export async function verifyDeploy(rpc: Rpc, fetchPage: (slug: string) => Promis
       const doc = await opts.loadApproved(p.version_id);
       if (!doc) { done.set(p.version_id, { version: p.version_id, slug: p.programme_slug, outcome: 'unverifiable (approved snapshot not readable)' }); continue; }
       const liveHash = await factsHash(live);
-      const same = liveHash === (await factsHash(approvedFacts(doc, p.version_id)));
+      const same = liveHash === (await factsHash(approvedFacts(doc, p.version_id))) && guideMatches(html,doc);
       // the DB compares the hash we present with snapshot_hash: present the approved hash only when the LIVE facts matched, never the page's own claim
       const outcome = (await rpc('mark_version_live', { p_version: p.version_id, p_observed_hash: same ? p.snapshot_hash : 'live-facts:' + liveHash })) as string;
       done.set(p.version_id, { version: p.version_id, slug: p.programme_slug, outcome: same ? outcome : 'mismatch' });

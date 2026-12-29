@@ -1,3 +1,4 @@
+import { intakeTick, receiveMessage } from './intake.ts';
 import { discover, type Source } from './extract.ts';
 import { runResearch, type ResearchEnv } from './research.ts';
 import { callback, card, nonce, sha, telegramClient, validSettings, type Rpc, type Settings, type Card } from './telegram.ts';
@@ -49,15 +50,18 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
     try { return await runResearch(req,cfg.research,rpc,fetcher); }
     catch { return fail(); }
   }
-  if (path!=='/automation/tick' && path!=='/automation/telegram') return new Response('Not found',{status:404});
+  if (path!=='/automation/tick' && path!=='/automation/telegram' && path!=='/automation/intake') return new Response('Not found',{status:404});
   if (req.method!=='POST') return new Response('POST required',{status:405});
   if (!cfg.enabled || !validSettings(cfg)) return fail();
   const send = telegramClient(cfg.token,fetcher);
-  if (path==='/automation/telegram') return callback(req,cfg,rpc,send);
+  if (path==='/automation/telegram') return callback(req,cfg,rpc,send,
+    message=>receiveMessage(message,cfg,rpc,send));
   const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization') || '');
   try {
-    if (!bearer || await rpc('consume_dispatch_ticket',{p_digest:'scholarship:'+sha(bearer[1])})!==true)
+    const intake=path==='/automation/intake';
+    if (!bearer || await rpc('consume_dispatch_ticket',{p_digest:(intake?'intake:':'scholarship:')+sha(bearer[1])})!==true)
       return new Response('Forbidden',{status:403});
+    if (intake) return await intakeTick(cfg,rpc,send,fetcher);
     const key = nonce();
     const job = await rpc('take_scholarship_job',{p_chat_hash:sha(cfg.admin),p_nonce_hash:sha(key)}) as Task|null;
     if (!job) return Response.json({processed:0});
