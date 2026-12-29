@@ -17,6 +17,10 @@ select t.ok(not exists(select from unnest(array['http://bad.org/x','https://loca
   'https://devpost.com/test','https://campusfrance.org/test','https://bad.org/a/../ok',
   'https://bad.org/a%2fb','https://bad.org/u?token=x','https://bad.org/path#x','https://bad.org:8080/a']) url
   where app.intake_url(url)),'OS03 no credentials, private, blocked or noncanonical links');
+select t.ok(app.intake_url(:'page'||'/funding-opportunities-for-students-in-science-and-engineering-2027')
+  and not app.intake_url(:'page'||'/'||repeat('x',48))
+  and not app.intake_url(:'page'||'/session/id') and not app.intake_url(:'page'||'/private/details')
+  and not app.intake_url('https://www.worldphoto.org/news/notice'),'OS42 readable long headlines and restricted paths');
 select t.ok(public.queue_owner_links(:'owner',501,:sent,array[:'page'])->>'status'='accepted','OS04 new page accepted privately');
 select t.ok(public.queue_owner_links(:'owner',501,:sent,array[:'page'])->>'status'='retry_ack','OS05 replay without new work');
 select public.acknowledge_telegram_intake(:'owner',501);

@@ -14,8 +14,14 @@ export function withoutTags(raw:string) {
 
 export function publicLink(input:string) {
   if (input.length>1000 || !/^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9_.~-]+)*\/?$/.test(input) ||
-      /\/(?:\.{1,2}|[A-Za-z0-9_-]{48,})(?:\/|$)/.test(input) || !URL.canParse(input)) return false;
+      /\/\.{1,2}(?:\/|$)/.test(input) || !URL.canParse(input)) return false;
   const u=new URL(input);
+  // Publishers often put the entire headline in a slug. Permit bounded
+  // lowercase word sequences, while refusing long opaque identifiers.
+  for (const part of u.pathname.split('/')) {
+    if (/^(?:access[-_]?token|session|password|reset[-_]?password|secret|private|oauth|magic[-_]?link)$/i.test(part)) return false;
+    if (part.length>=48 && (part.length>180 || !/^[a-z]{2,20}(?:-(?:[a-z]{1,20}|[0-9]{1,6})){3,30}$/.test(part))) return false;
+  }
   if (/(?:^|\.)(?:campusfrance\.org|worldphoto\.org|localhost|local|intranet|corp|invalid|example|home|test|internal|arpa|onion|lan)$/.test(u.hostname) ||
       /(?:^|\.)xn--/.test(u.hostname) || !u.pathname.slice(1)) return false;
   return official(input,{id:'',organisation:'',url:input,domain:u.hostname})===input;

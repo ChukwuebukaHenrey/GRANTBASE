@@ -45,8 +45,11 @@ revoke all on app.intake_scope,app.intake_page,app.intake_work from public,anon,
 create function app.intake_url(u text) returns boolean language sql stable set search_path=pg_catalog,pg_temp as $$
   select coalesce(length(u)<=1000 and app.valid_https_url(u)
     and u ~ '^https://([a-z0-9][a-z0-9-]*[.])+[a-z]{2,}(/[A-Za-z0-9_~.-]+)*/?$'
-    and u !~ '/[.]{1,2}(/|$)' and u !~ '/[A-Za-z0-9_-]{48,}(/|$)'
-    and app.url_host(u) !~ '(^|[.])(devpost[.]com|campusfrance[.]org|local|internal|localhost|invalid|home|test|lan|onion|arpa|example)$'
+    and u !~ '/[.]{1,2}(/|$)'
+    and not exists(select from string_to_table(regexp_replace(u,'^https://[^/]+',''),'/') as parts(part)
+      where part ~* '^(access[-_]?token|session|password|reset[-_]?password|secret|private|oauth|magic[-_]?link)$'
+      or (length(part)>=48 and (length(part)>180 or part !~ '^[a-z]{2,20}(-([a-z]{1,20}|[0-9]{1,6})){3,30}$')))
+    and app.url_host(u) !~ '(^|[.])(devpost[.]com|campusfrance[.]org|worldphoto[.]org|local|corp|intranet|internal|localhost|invalid|home|test|lan|onion|arpa|example)$'
     and not app.is_shared_host(app.url_host(u)) and not app.is_public_suffix(app.site_host(app.url_host(u)))
     and not exists(select from public.source s where lower(s.url)=lower(u)
       and (not s.active or s.permission_status in ('restricted','forbidden'))),false)

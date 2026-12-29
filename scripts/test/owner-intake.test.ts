@@ -24,11 +24,13 @@ test('new notice intake preserves the exact public URL, discards only tracking a
   for(const bad of ['http://fund.org.ng/test','https://localhost/a','https://10.0.0.1/a','https://[::1]/a',
     'https://fund.org.ng@other.org/a','https://bit.ly/notice','https://devpost.com/event','https://www.worldphoto.org/notice',
     'https://www.campusfrance.org/notice','https://a.lan/a',url+'?utm_source=tg&award=1',url+'#secret',url+'/..',
+    url+'/private/file', url+'/session/id', url+'/magic-link/value',url+'/'+'x-y-'.repeat(30),
     url+'/%2fprivate',url+'/'+'a'.repeat(48),url+'?secret=123','https://fund.org.ng:8443/s']) {
     assert.equal(publicLink(withoutTags(bad)),false,bad);
     await assert.rejects(publicRead(bad),/safe public/);
   }
   assert.equal(publicLink(url),true);
+  assert.equal(publicLink(url+'/funding-opportunities-for-students-in-science-and-engineering-2027'),true);
   assert.equal(policyUrl(url,terms),true);
   for (const bad of [url,url+'/application','https://www.fund.org.ng/terms','https://other.org/terms']) assert.equal(policyUrl(url,bad),false);
 });
