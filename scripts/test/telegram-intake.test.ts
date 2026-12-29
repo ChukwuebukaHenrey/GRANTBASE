@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { automation } from '../../supabase/functions/automation/handler.ts';
-import { nonce, sha, type Rpc } from '../../supabase/functions/automation/telegram.ts';
+import { reviewMessage } from '../../supabase/functions/automation/owner.ts';
+import { card, nonce, sha, type Rpc } from '../../supabase/functions/automation/telegram.ts';
 
 const admin=12345,bot=54321;
 const cfg={enabled:true,admin:String(admin),origin:'https://grantbase-staging.pages.dev',
@@ -73,7 +74,7 @@ test('owner paste, deterministic evidence, explicit approval and verified URL st
     if (name==='telegram_intake_sources') return [source];
     assert.equal(args.p_chat_hash,sha(String(admin)));
     if (name==='acknowledge_telegram_intake') return true;
-    if (name==='queue_telegram_intake') {
+    if (name==='queue_owner_links') {
       assert.deepEqual(args.p_links,links);assert.equal(args.p_sent_at,message.date);
       if (queued) return {status:'replay'};
       queued=true;return {status:'accepted',queued:1};
@@ -149,7 +150,7 @@ test('a failed Telegram acknowledgement is retried without another inspection',a
   let submitted=0, delivered=false, attempts=0;
   const rpc:Rpc=async name=>{
     if (name==='acknowledge_telegram_intake') {delivered=true;return true;}
-    assert.equal(name,'queue_telegram_intake');
+    assert.equal(name,'queue_owner_links');
     if (delivered) return {status:'replay'};
     if (submitted) return {status:'retry_ack'};
     submitted++;return {status:'accepted',queued:1};
@@ -178,4 +179,42 @@ test('status is private and never treats a pending release as verified',async()=
     assert.equal(response.status,200);
   }
   assert.equal(replies.length,2);assert.ok(!replies[0].includes(path));assert.ok(replies[1].includes(cfg.origin+path));
+});
+
+test('long corrections keep full values and line numbers next to short, unambiguous controls',()=>{
+  const fields='Business Administration or Mechanical Engineering or Environmental Science or Information Technology';
+  const message=reviewMessage(source.id,nonce(),{
+    kind:'partial',target:source.url,text:'Partial draft\n'+'z'.repeat(3950),
+    suggestions:[{field:'fields',line:11,value:fields},{field:'fee',line:14,value:'NGN 2500'}],
+  });
+  assert.ok(message.text.length<=4096);
+  assert.ok(message.text.includes('1. fields · '+fields+' · L11'));
+  assert.match(message.text,/2\. fee · NGN 2500 · L14/);
+  assert.ok('reply_markup' in message);
+  const controls=message.reply_markup.inline_keyboard.flat();
+  assert.deepEqual(controls.map(b=>b.text),['Confirm 1 · fields','Confirm fee · NGN 2500','Decline']);
+  assert.deepEqual(controls.map(b=>b.callback_data.split('.')[0]),['0','1','x']);
+  assert.ok(controls.every(b=>b.text.length<=32 && b.callback_data.length<=64));
+});
+
+test('the ready card includes cost, conditions, second cutoff and action evidence without copying private quotes',()=>{
+  const candidate={
+    parser:'prose-v1',url:source.url,organiser:'Test sponsor',title:'Example Scholarship',
+    eligibility:'Nigerian students in Engineering',funding:'a stipend',fee_required:null,
+    profile:{deadlineWAT:'2027-03-15 · time not stated'},
+    quotes:{eligibility:'Private source sentence'},
+    lines:{title:1,organiser:2,eligibility:3,fields:4,funding:5,age:6,year:7,deadline:8,institutionDeadline:9,route:10},
+    guide:{route:'University nomination',watchOut:'Age range 18 to 25. Required year of study final year. The university nomination deadline is 25 March 2027.',
+      steps:Array.from({length:8},(_,i)=>({text:'Prepare '+String(i+1)+' '+('x'.repeat(380)),source:'Official page · line '+(11+i)}))},
+  };
+  const result=card({id:source.id,status:'pending',candidate},nonce(),cfg);
+  assert.match(result.text,/Eligibility · Nigerian students in Engineering · L3, L4/);
+  assert.match(result.text,/Funding · a stipend · L5/);
+  assert.match(result.text,/Fee · Unknown · check with the organiser\n/);
+  assert.match(result.text,/Deadline · 2027-03-15 · time not stated · L8/);
+  assert.ok(result.text.includes(candidate.guide.watchOut+' · L6, L7, L9'));
+  assert.match(result.text,/8\. Prepare 8 .* · L18/);
+  assert.match(result.text,/Check the source before approving/);
+  assert.doesNotMatch(result.text,/Private source sentence/);
+  assert.ok(('Link 5 · Drafted · Checks passed\n'+result.text).length<=4096);
 });

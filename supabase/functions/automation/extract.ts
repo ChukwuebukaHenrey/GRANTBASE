@@ -2,13 +2,16 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { parse, type Node } from 'ultrahtml';
 
 export interface Source { id: string; url: string; organisation: string; domain: string; lead?: boolean; revision?: string }
+export type Correction = { field: string; line: number; value: string };
 export interface Candidate {
+  parser?: 'prose-v1'; fingerprint?: string;
+  suggestions?: Correction[]; corrections?: Correction[];
   guide?: { route: string; summary: string; watchOut: string; steps: { text:string; url:string; source:string }[] };
   lines?: Record<string,number>; kind?: string; original_url?: string; apply_url?: string; deadline_at?: string;
   profile?: Record<string,string | null>;
   url: string; title: string; organiser: string; eligibility: string | null; funding: string | null;
   deadline_on: string | null; fee_required: boolean | null;
-  quotes: Record<'eligibility' | 'funding' | 'deadline' | 'fee', string | null>;
+  quotes: Record<'eligibility' | 'funding' | 'deadline' | 'fee', string | null> & Record<string, string | null>;
   flags: string[]; confidence: 'high' | 'review';
 }
 type Options = { fetcher: typeof fetch; ai?: (text: string) => Promise<string | null> };
@@ -28,7 +31,7 @@ const denied = new Set(('devpost.com github.io github.com gitlab.io vercel.app p
   'forms.app docs.google.com drive.google.com bit.ly tinyurl.com t.co t.me x.com facebook.com instagram.com ' +
   'twitter.com linkedin.com youtube.com linktr.ee herokuapp.com glitch.me firebaseapp.com nip.io sslip.io localtest.me').split(' '));
 
-function official(input: string, source: Source, base?: string): string | null {
+export function official(input: string, source: Source, base?: string): string | null {
   if (!input || input.length > 2000 || /[\s\\\u0000-\u001f\u007f]/.test(input) || input.startsWith('//')) return null;
   try {
     const u = new URL(input, base), host = u.hostname;
@@ -74,29 +77,37 @@ export async function readSource(source: Source, fetcher: typeof fetch) {
   return {body,type};
 }
 
-const entities: Record<string,string> = { amp:'&', quot:'"', apos:"'", nbsp:' ', '#39':"'" };
-const decode = (s: string) => s.replace(/&(amp|quot|apos|nbsp|#39);/g, (_,name:string) => entities[name]);
-export function htmlParts(html: string) {
+const entities: Record<string,string> = { amp:'&', quot:'"', apos:"'", nbsp:' ', rsquo:'’', ndash:'–', mdash:'—', pound:'£', euro:'€' };
+function decode(s: string) {
+  return s.replace(/&([a-z]+|#(?:x[0-9a-f]+|[0-9]+));/gi, (raw, name:string) => {
+    if (!name.startsWith('#')) return Object.hasOwn(entities,name) ? entities[name] : raw;
+    const code = Number(name.replace(/^#x/i,'0x').replace(/^#/,''));
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '�';
+  });
+}
+export function htmlParts(html: string, mode:'notice'|'policy'='notice') {
   const headings: string[] = [], scripts: string[] = [], anchors: {href:string;label:string}[] = [];
   let title = '';
   function visit(node: Node, depth = 0): string {
     if (depth > 48) throw new Error('Source nesting limit exceeded');
-    if (node.type === 2) return decode(node.value);
+    if (node.type === 2) return decode(node.value).replace(/\s+/g,' ');
     if (node.type !== 0 && node.type !== 1) return '';
-    const attrs = node.attributes ?? {};
+    const attrs = Object.fromEntries(Object.entries(node.attributes ?? {}).map(([k,v])=>[k.toLowerCase(),v]));
     const name = node.type === 1 ? node.name.toLowerCase() : '';
     if (name === 'script' && attrs.type?.toLowerCase() === 'application/ld+json') {
       if (scripts.length < 12) scripts.push(node.children.map((c: Node) => c.type === 2 ? c.value : '').join(''));
       return '';
     }
-    if (/^(script|style|template|noscript|svg|nav|footer|form|iframe)$/.test(name) ||
-      'hidden' in attrs || attrs['aria-hidden'] === 'true' ||
+    if (/^(script|style|template|noscript|svg|form|iframe)$/.test(name) ||
+      (mode==='notice' && (name==='nav' || name==='footer')) ||
+      'hidden' in attrs || attrs['aria-hidden']?.toLowerCase() === 'true' ||
       /display\s*:\s*none|visibility\s*:\s*hidden/i.test(attrs.style ?? '')) return '';
     const s = node.children.map((n: Node) => visit(n, depth+1)).join('');
     if (name === 'title') { title = clean(s); return ''; }
     if (name === 'a' && attrs.href && clean(s)) anchors.push({href:decode(attrs.href),label:clean(s)});
     if (name === 'h1') headings.push(clean(s));
-    return /^(p|li|div|article|section|h[1-6]|tr|br|dt|dd)$/.test(name) ? '\n' + s + '\n' : s;
+    if (name === 'td' || name === 'th') return ' '+s+' ';
+    return /^(p|li|div|article|section|footer|nav|h[1-6]|tr|br|dt|dd)$/.test(name) ? '\n' + s + '\n' : s;
   }
   const body = visit(parse(html));
   return {title:headings[0] || title, body, scripts, anchors, links:anchors.map(a=>a.href), multiple:headings.length > 1};

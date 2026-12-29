@@ -28,6 +28,7 @@ const requirementsUrl = officialSource ? (officialSource.ok ? officialSource.hre
 const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
 const lineMap = (d as typeof d & { source_lines?: Record<string,number> }).source_lines;
 const lines = Object.entries(lineMap ?? {}).filter(([,n]) => Number.isInteger(n) && n>0).sort((a,b) => a[1]-b[1]);
+const eligibilitySummary = (d as typeof d & { eligibility_summary?: string }).eligibility_summary;
 const quoted = new Set([...evidence.map(e => e.field.split('.')[0]), ...lines.map(([key]) => key === 'funding' ? 'benefit' : key)]);
 const pageUrl = new URL(cyclePath(d), Astro.site).href;
 const jsonLd = listingJsonLd(d, pageUrl);
@@ -116,7 +117,7 @@ const statusBadge = closed
           {d.benefit && <><dt>What you get</dt><dd>{d.benefit}{!quoted.has('benefit') && <span class="badge unsure">No source quote</span>}</dd></>}
           {funding && <><dt>Funding</dt><dd>{funding}</dd></>}
           <dt>Who can apply</dt>
-          <dd>Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
+          <dd>{eligibilitySummary && <p class="eligibility-summary">{eligibilitySummary}</p>}Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
           <dt>Cost to apply</dt>
           <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || (!feeReview && freeToApply(d) === true ? 'Free to apply' : 'Confirm costs with the organiser'))}</dd>
           <dt>Last checked</dt>
