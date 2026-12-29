@@ -11,8 +11,13 @@ export async function checkRelease(db: SupabaseClient) {
       if (error) throw error;
       if (fn !== 'pending_versions') return data;
       if (!Array.isArray(data)) throw new Error('invalid release queue');
-      const offset = data.length ? (Math.floor(Date.now() / 300000) * 5) % data.length : 0;
-      return data.slice(offset).concat(data.slice(0, offset)).slice(0, 5);
+      if (data.length <= 5) return data;
+      // Keep the newest approval in every probe and rotate the backlog
+      // at the accelerated intake cadence, even within a five-minute tick.
+      const latest = data[data.length - 1];
+      const backlog = data.slice(0,-1);
+      const offset = (Math.floor(Date.now() / 15000) * 4) % backlog.length;
+      return [latest, ...backlog.slice(offset).concat(backlog.slice(0,offset)).slice(0,4)];
     }, async path => {
       const response = await fetch(STAGING_ORIGIN + '/p/' + path + '?v=' + Date.now(),
         { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { 'Cache-Control': 'no-cache' } });

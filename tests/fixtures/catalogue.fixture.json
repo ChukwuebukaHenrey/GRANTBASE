@@ -223,6 +223,23 @@
       "eligibility": null,
       "fixture_marker": "GRANTBASE-FIXTURE-DO-NOT-PUBLISH",
       "evidence": [],
+      "application_guide": {
+        "route": "Direct application",
+        "summary": "Choose a session on the organiser’s programme page before registering.",
+        "watchOut": "You need an email address that can receive the session confirmation.",
+        "steps": [
+          {
+            "text": "Open the programme page and choose a training session from the session list.",
+            "source": "Official page · available sessions",
+            "url": "https://fixture-rolling-training.example.org/programme"
+          },
+          {
+            "text": "Select Register for your chosen session and enter an email address you can check.",
+            "source": "Official page · registration form",
+            "url": "https://fixture-rolling-training.example.org/programme"
+          }
+        ]
+      },
       "_fixture": {
         "deadline_days": null,
         "deadline_time": "23:59",

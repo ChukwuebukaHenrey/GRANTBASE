@@ -25,6 +25,7 @@ jobs:
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
+      - run: npm run check:intake
       - run: pip install pyyaml && python3 scripts/check-openapi.py
       - run: npm test
       - name: Check the bundled Edge Function and exercise offline dispatch
@@ -37,6 +38,8 @@ jobs:
       - run: sudo apt-get install -y postgresql-client
       - run: npm run test:db
       - run: node scripts/test/automation-integration.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/test/intake-browser.mjs
       - run: bash scripts/test-restore.sh
       - name: Astro check (site + admin) against an empty catalogue
         run: mkdir -p apps/site/src/data && echo '[]' > apps/site/src/data/catalogue.json && npm run check --workspace @grantbase/site

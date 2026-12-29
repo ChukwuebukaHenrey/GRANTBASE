@@ -12,6 +12,7 @@ let n = 0;
 function add(o) {
   n++;
   const slug = o.slug;
+  const officialUrl = `https://${slug}.example.org/programme`;
   const doc = {
     cycle_id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, programme_slug: slug, programme_name: o.name, type: o.type,
     disciplines: o.disciplines ?? ['general'],
@@ -20,9 +21,10 @@ function add(o) {
     deadline_at: null, rolling: !!o.rolling, opens_at: null, benefit: o.benefit ?? null, funding_level: o.funding ?? null,
     fee_required: !!o.fee, fee_note: o.fee ? (o.feeNote ?? '₦5,000 processing fee (TEST)') : null,
     levels: o.levels ?? [], eligible_states: o.states ?? [], eligible_nationalities: o.nationalities ?? [], participation_mode: null,
-    official_url: `https://${slug}.example.org/programme`, apply_url: o.apply ?? null, last_checked_at: null,
+    official_url: officialUrl, apply_url: o.apply ?? null, last_checked_at: null,
     status: o.status ?? 'published', version_id: 100 + n, eligibility: o.elig ?? null, fixture_marker: MARKER, evidence: o.evidence ?? [], ...(o.recurring ? { recurring: o.recurring } : {}),
     ...(o.completeness ? { completeness: o.completeness } : {}),
+    ...(o.guide ? { application_guide: { ...o.guide, steps: o.guide.steps.map(step => ({ ...step, url: officialUrl })) } } : {}),
     _fixture: { deadline_days: o.days ?? null, deadline_time: o.time ?? '23:59', checked_days_ago: 2 },
   };
   rows.push({ doc, snapshot_hash: createHash('sha256').update(MARKER + slug).digest('hex') });
@@ -36,7 +38,12 @@ add({ slug: 'fixture-closing-tomorrow', name: 'Fixture Closing Tomorrow Internsh
 add({ slug: 'fixture-closing-in-three-days', name: 'Fixture Three Day Fellowship (TEST)', type: 'fellowship', disciplines: ['health'], days: 3, funding: 'full', benefit: '₦25,000 monthly stipend (fictional).', levels: ['graduate'],
   evidence: [{ field: 'benefit.recipient_payment', url: 'https://fixture-closing-in-three-days.example.org/programme',
     quote: 'Selected fellows receive a monthly stipend of ₦25,000 (fictional).', retrieved_at: '2026-11-28T10:00:00Z' }] });
-add({ slug: 'fixture-rolling-training', name: 'Fixture Rolling Training (TEST)', type: 'training', rolling: true, disciplines: ['computing'], levels: ['any'], benefit: 'Free online course.' });
+add({ slug: 'fixture-rolling-training', name: 'Fixture Rolling Training (TEST)', type: 'training', rolling: true, disciplines: ['computing'], levels: ['any'], benefit: 'Free online course.',
+  guide: { route: 'Direct application', summary: 'Choose a session on the organiser’s programme page before registering.',
+    watchOut: 'You need an email address that can receive the session confirmation.', steps: [
+      { text: 'Open the programme page and choose a training session from the session list.', source: 'Official page · available sessions' },
+      { text: 'Select Register for your chosen session and enter an email address you can check.', source: 'Official page · registration form' },
+    ] } });
 add({ slug: 'fixture-closed-grant', name: 'Fixture Closed Research Grant (TEST)', type: 'grant', status: 'closed', days: -10, disciplines: ['sciences'], funding: 'full', benefit: 'US$5,000 research grant (fictional).', levels: ['masters', 'phd'] });
 add({ slug: 'fixture-fee-competition', name: 'Fixture Fee Charging Competition (TEST)', type: 'competition', days: 10, fee: true, feeNote: '₦5,000 entry fee, stated on the organiser page (TEST)', disciplines: ['arts'], levels: ['any'] });
 const citizenshipQuote = { url: 'https://fixture-organic-listing.example.org/programme',

@@ -33,12 +33,19 @@ export function card(row:Card, key:string, cfg:Settings) {
   const flags = Array.isArray(c.flags) ? c.flags.map(f => short(f,60)).slice(0,5) : [];
   const source = new URL(String(c.url));
   if (source.protocol !== 'https:' || source.username || source.password) throw Error('Invalid source');
+  const guide = c.guide as {route?:string;steps?:{text?:string}[]} | undefined;
+  const profile = c.profile as {deadlineWAT?:string} | undefined;
+  const cutoff = profile?.deadlineWAT || (c.deadline_at ? short(c.deadline_at,48)
+    : c.deadline_on ? short(c.deadline_on,20)+' (time not stated)' : 'Unconfirmed');
+  const steps = Array.isArray(guide?.steps)
+    ? guide.steps.slice(0,8).map((step,index)=>(index+1)+'. '+short(step?.text,230)) : [];
   const text = [
     ready ? 'GrantBase · Ready for approval' : 'GrantBase · Check evidence',
     short(c.title,140), short(c.organiser,100),
     'Eligibility · ' + short(c.eligibility), 'Funding · ' + short(c.funding),
-    'Deadline · ' + short(c.deadline_on,20),
+    'Deadline · ' + short(cutoff,64),
     'Fee · ' + (c.fee_required === false ? 'Free to apply' : c.fee_required === true ? 'Required' : 'Unknown'),
+    ...(steps.length ? ['Route · '+short(guide?.route,120),...steps] : []),
     ready ? 'High confidence · Check the source before approving.' : 'Manual review · ' + (flags.join(', ') || 'Missing or uncertain facts'),
   ].join('\n');
   const actions = ready ? [button('a','Approve',row.id,key)] : [];
@@ -76,13 +83,29 @@ async function boundedJson(req:Request) {
   return JSON.parse(body+decoder.decode());
 }
 
-export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Telegram): Promise<Response> {
+export type OwnerMessage = {updateId:number;sentAt:number;text:string};
+export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Telegram,
+  receive?:(message:OwnerMessage)=>Promise<Response>): Promise<Response> {
   const forbidden = () => new Response('Forbidden',{status:403});
   if (req.method !== 'POST') return new Response('POST required',{status:405});
   if (!validSettings(cfg)) return new Response('Unavailable',{status:503});
   const actual = req.headers.get('x-telegram-bot-api-secret-token') || '';
   if (!timingSafeEqual(Buffer.from(sha(actual)),Buffer.from(sha(cfg.secret)))) return forbidden();
   const update = await boundedJson(req).catch(()=>null);
+  if (receive && update?.message) {
+    const m=update.message;
+    if (update.callback_query || update.edited_message || update.channel_post || m.edit_date ||
+        m.via_bot || m.forward_origin || m.sender_chat || m.from?.is_bot!==false ||
+        !Number.isSafeInteger(m.from.id) || m.chat?.type!=='private' || m.chat.id!==m.from.id ||
+        String(m.from.id)!==cfg.admin || !Number.isSafeInteger(m.message_id) || m.message_id<=0 ||
+        !Number.isSafeInteger(update.update_id) || update.update_id<0 || !Number.isSafeInteger(m.date) ||
+        typeof m.text!=='string' || m.text.length>4096) {
+      // Acknowledge irrelevant updates so Telegram cannot block subsequent owner updates with retries.
+      return new Response('Ignored');
+    }
+    try {return await receive({updateId:update.update_id,sentAt:m.date,text:m.text});}
+    catch {return new Response('Retry later',{status:503});}
+  }
   const q = update?.callback_query, msg = q?.message;
   if (!q || typeof q.id !== 'string' || !q.id || q.id.length>160 || !Number.isSafeInteger(msg?.message_id)
     || !Number.isSafeInteger(q.from?.id) || !Number.isSafeInteger(msg.chat?.id)

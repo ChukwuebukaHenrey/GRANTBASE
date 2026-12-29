@@ -1,8 +1,11 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { parse, type Node } from 'ultrahtml';
 
-export interface Source { id: string; url: string; organisation: string; domain: string }
+export interface Source { id: string; url: string; organisation: string; domain: string; lead?: boolean; revision?: string }
 export interface Candidate {
+  guide?: { route: string; summary: string; watchOut: string; steps: { text:string; url:string; source:string }[] };
+  lines?: Record<string,number>; kind?: string; original_url?: string; apply_url?: string; deadline_at?: string;
+  profile?: Record<string,string | null>;
   url: string; title: string; organiser: string; eligibility: string | null; funding: string | null;
   deadline_on: string | null; fee_required: boolean | null;
   quotes: Record<'eligibility' | 'funding' | 'deadline' | 'fee', string | null>;
@@ -42,7 +45,7 @@ function official(input: string, source: Source, base?: string): string | null {
   } catch { return null; }
 }
 
-async function readSource(source: Source, fetcher: typeof fetch) {
+export async function readSource(source: Source, fetcher: typeof fetch) {
   const url = official(source.url, source);
   if (!url || (url !== source.url && url !== source.url + '/') || !source.organisation.trim()) throw new Error('Source URL or organiser is not approved');
   const response = await fetcher(url, { redirect:'error', credentials:'omit', signal:AbortSignal.timeout(8000),
@@ -73,8 +76,8 @@ async function readSource(source: Source, fetcher: typeof fetch) {
 
 const entities: Record<string,string> = { amp:'&', quot:'"', apos:"'", nbsp:' ', '#39':"'" };
 const decode = (s: string) => s.replace(/&(amp|quot|apos|nbsp|#39);/g, (_,name:string) => entities[name]);
-function htmlParts(html: string) {
-  const headings: string[] = [], scripts: string[] = [];
+export function htmlParts(html: string) {
+  const headings: string[] = [], scripts: string[] = [], anchors: {href:string;label:string}[] = [];
   let title = '';
   function visit(node: Node, depth = 0): string {
     if (depth > 48) throw new Error('Source nesting limit exceeded');
@@ -91,11 +94,12 @@ function htmlParts(html: string) {
       /display\s*:\s*none|visibility\s*:\s*hidden/i.test(attrs.style ?? '')) return '';
     const s = node.children.map((n: Node) => visit(n, depth+1)).join('');
     if (name === 'title') { title = clean(s); return ''; }
+    if (name === 'a' && attrs.href && clean(s)) anchors.push({href:decode(attrs.href),label:clean(s)});
     if (name === 'h1') headings.push(clean(s));
     return /^(p|li|div|article|section|h[1-6]|tr|br|dt|dd)$/.test(name) ? '\n' + s + '\n' : s;
   }
   const body = visit(parse(html));
-  return {title:headings[0] || title, body, scripts, multiple:headings.length > 1};
+  return {title:headings[0] || title, body, scripts, anchors, links:anchors.map(a=>a.href), multiple:headings.length > 1};
 }
 
 function feedItems(body: string, source: Source): Item[] {

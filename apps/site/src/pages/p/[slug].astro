@@ -4,10 +4,12 @@ import { availability } from '../../lib/availability';
 // S3 Listing detail. Carries gb-version/gb-hash markers that scripts/verify-deploy.ts reads after each deploy.
 // Every statement about the listing comes from packages/catalogue display rules; embedded JSON goes through safeJson (SEC-08).
 import Artwork from '../../components/Artwork.astro';
+import ApplicationGuide from '../../components/ApplicationGuide.astro';
 import Base from '../../layouts/Base.astro';
 import Arrow from '../../components/Arrow.astro';
 import { freeToApply, listingBoundary, reviewExpiry, countdownLabel, countdownTone, host } from '../../../../../packages/catalogue/src/index.ts';
 import { levelsText, statesText, fundingText, deadlineText, shortDate, closedNotice, listingJsonLd, isOpen } from '../../../../../packages/catalogue/src/display.ts';
+import { applicationGuide } from '../../../../../packages/catalogue/src/application-guide.ts';
 import { cyclePath } from '../../../../../packages/catalogue/src/routes.ts';
 import { canonicalPath, safeJson } from '../../../../../packages/catalogue/src/web.ts';
 import { safeTarget } from '../../../../../packages/platform/src/index.ts';
@@ -17,12 +19,16 @@ export function getStaticPaths() { return [...bySlug().entries()].map(([slug, ro
 const { row } = Astro.props as { row: Row };
 const d = row.doc; const now = new Date().toISOString();
 const closed = !isOpen(d, now);
+const guide = closed ? null : applicationGuide(d);
+const organiserPage = guide !== null && !d.apply_url;
 const feeReview = Astro.site?.hostname === 'grantbase-staging.pages.dev' && needsStagingFeeReview(d);
 const approved = { orgDomain: (d as typeof d & { official_domain?: string | null }).official_domain };
 const officialSource = feeReview ? safeTarget(d.official_url, approved) : null;
 const requirementsUrl = officialSource ? (officialSource.ok ? officialSource.href : null) : d.official_url;
 const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
-const quoted = new Set(evidence.map((e) => e.field.split('.')[0]));
+const lineMap = (d as typeof d & { source_lines?: Record<string,number> }).source_lines;
+const lines = Object.entries(lineMap ?? {}).filter(([,n]) => Number.isInteger(n) && n>0).sort((a,b) => a[1]-b[1]);
+const quoted = new Set([...evidence.map(e => e.field.split('.')[0]), ...lines.map(([key]) => key === 'funding' ? 'benefit' : key)]);
 const pageUrl = new URL(cyclePath(d), Astro.site).href;
 const jsonLd = listingJsonLd(d, pageUrl);
 const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
@@ -63,14 +69,19 @@ const statusBadge = closed
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
       {!closed && listingBoundary(d) && <p class="mobile-date">Deadline · {deadlineText(d)}</p>}
       <p class="summary">{d.summary}</p>
-      <a class="jump" href="#fit">{canAssess ? 'Check my fit' : 'See requirements'} <span aria-hidden="true">↓</span></a>
+      <div class="overview-links">
+        {!closed && <a class="jump guide-jump" href="#how-to-apply">How to apply <span aria-hidden="true">↓</span></a>}
+        <a class="jump" href="#fit">{canAssess ? 'Check my fit' : 'See requirements'} <span aria-hidden="true">↓</span></a>
+      </div>
       </div>
       <div class="decision">
       {!closed && d.benefit && <p class="award"><strong>{funding || 'What you get'}</strong>{d.benefit}</p>}
       {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
+      {!closed && (d.fee_note || feeReview || freeToApply(d) === null) && <p class="decision-cost"><strong>Cost to apply</strong> {d.fee_note || 'Confirm costs with the organiser.'}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
           {feeReview ? <a class="btn has-icon cta" href="#fee-requirements" aria-label="Review fee and official requirements"><span class="apply-wide">Review fee and official requirements</span><span class="apply-short">Review fee</span><Arrow /></a>
+            : organiserPage ? <a class="btn has-icon cta" href={`/go/${d.cycle_id}?s=web`} rel="nofollow"><span class="apply-wide">Official organiser site</span><span class="apply-short">Organiser site</span><Arrow /></a>
             : <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow" data-apply-outbound><span class="apply-wide">Apply on the official site</span><span class="apply-short">Apply</span><Arrow /></a>}
           <a class="btn secondary" href={saveHref} aria-label="Save" data-save={d.cycle_id} data-paused={String(remindersPaused)}>
             <svg width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 3q0-1.5 2-1.5h10q2 0 2 1.5v16l-7-5-7 5Z"/></svg>
@@ -94,6 +105,8 @@ const statusBadge = closed
       </div>
     </section>
 
+    {!closed && <ApplicationGuide guide={guide} cycle={d.cycle_id} version={String(d.version_id)} feeReview={feeReview} />}
+
     <div class="detail-grid">
       <section class="card facts" aria-labelledby="facts-h">
         <h2 id="facts-h">About this opportunity</h2>
@@ -105,7 +118,7 @@ const statusBadge = closed
           <dt>Who can apply</dt>
           <dd>Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
           <dt>Cost to apply</dt>
-          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || (feeReview ? 'Confirm costs with the organiser' : 'Free to apply'))}</dd>
+          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || (!feeReview && freeToApply(d) === true ? 'Free to apply' : 'Confirm costs with the organiser'))}</dd>
           <dt>Last checked</dt>
           <dd>{d.last_checked_at ? `${shortDate(d.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</dd>
         </dl>
@@ -127,7 +140,7 @@ const statusBadge = closed
           ) : (
             <div class="requirements">
               {d.eligibility?.source_conflict && <p>Sources disagree. Confirm the requirements with the organiser before applying.</p>}
-              {criteria.length ? <>
+              {lines.length > 0 && guide ? <p>{guide.summary} {guide.watchOut}</p> : criteria.length ? <>
                 <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
                 <p>These excerpts may omit requirements. Check the full list before applying.</p>
               </> : <p>We haven’t confirmed the full requirements. Check them with the organiser before applying.</p>}
@@ -148,7 +161,10 @@ const statusBadge = closed
       {officialSource?.ok && <p><a href={officialSource.href} rel="nofollow noopener" data-apply-outbound>Official organiser source ({officialSource.host})</a></p>}
     </div>}
     {feeReview ? <h3 id="ev-h">Where this information comes from</h3> : <h2 id="ev-h">Where this information comes from</h2>}
-    {evidence.length ? <details class="sources" open={feeReview}><summary>Official source quotes ({evidence.length})</summary><ul class="quotes">{evidence.map((e) => <li class="card"><blockquote><q>{e.quote}</q></blockquote>
+    {lines.length ? <details class="sources"><summary>Official source references ({lines.length})</summary>
+      <p>Line numbers count non-empty text lines in the notice when checked. The organiser may update the page.</p>
+      <ul>{lines.map(([key,n]) => <li>{key} · {feeReview ? <>line {n}</> : <a href={d.official_url} rel="nofollow noopener noreferrer">{host(d.official_url)} · line {n}</a>}</li>)}</ul>
+    </details> : evidence.length ? <details class="sources" open={feeReview}><summary>Official source quotes ({evidence.length})</summary><ul class="quotes">{evidence.map((e,i) => <li class="card"><span class="muted">Evidence #{i+1}</span><blockquote><q>{e.quote}</q></blockquote>
         <p class="muted">{host(e.url) && (feeReview ? host(e.url) : <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>)}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul></details>
       : <p class="muted">No quotes recorded.</p>}
     <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
@@ -291,6 +307,8 @@ const statusBadge = closed
   .decision:not(:has(.actions)) { display: none; }
   .cutoff { color: var(--forest); font-weight: 600; font-size: 1.1rem; }
   .cutoff span { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; margin-bottom: 4px; }
+  .decision-cost { font-size: var(--text-sm); }
+  .decision-cost strong { display: block; margin-bottom: var(--space-1); }
   .actions a { min-width:0; width:100%; padding-inline:12px; font-size:1rem; font-weight:600; box-shadow:none; }
   .actions a.cta { position:relative; padding-inline:46px; text-wrap:balance; }
   .actions a.cta :global(.btn-icon) { position:absolute; inset-inline-end:8px; }
@@ -338,7 +356,9 @@ const statusBadge = closed
   .actions [data-save] svg {flex:none}
   .sub {font-weight:600;color:var(--forest)}
   .summary {line-height:1.52;margin-bottom:14px}
+  .overview-links {display:flex;flex-wrap:wrap;column-gap:var(--space-4)}
   .jump {display:inline-flex;align-items:center;min-height:44px;gap:10px;font-weight:600}
+  .detail-head[data-closed] .guide-jump,.detail-head[data-closed] ~ :global(.application-guide) {display:none}
   .decision:has(.actions) {border-radius:24px}
   .award {color:#334c40;font-size:.96rem;margin:0 0 16px;border-bottom:1px solid #d9e1d6;padding-bottom:16px}
   .award strong {display:block;color:var(--forest);margin-bottom:5px;font-size:1.12rem}

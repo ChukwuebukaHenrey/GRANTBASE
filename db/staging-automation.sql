@@ -1,8 +1,8 @@
--- Opt-in staging installer. Requires staging-dispatch, staging-operations and 0029.
+-- Opt-in staging installer. Requires staging-dispatch, staging-operations and 0032.
 -- The scheduler never receives the bot token or a reusable database credential.
 do $$ begin
   if to_regclass('app.dispatch_ticket') is null or to_regclass('app.operation_incident') is null
-     or to_regclass('app.scholarship_candidate') is null then raise exception 'Install staging prerequisites first'; end if;
+     or to_regclass('app.telegram_intake') is null then raise exception 'Install staging prerequisites first'; end if;
 end $$;
 
 create table if not exists app.scholarship_job (
@@ -51,7 +51,8 @@ begin
     on conflict(job_key) do nothing;
   insert into app.scholarship_job(job_key,kind,target)
     select 'card:'||c.id,'card',c.id from app.scholarship_candidate c
-    where c.status in ('pending','review') on conflict(job_key) do nothing;
+    where c.status in ('pending','review') and not exists (select from app.telegram_intake i where i.candidate_id=c.id)
+    on conflict(job_key) do nothing;
   insert into app.scholarship_job(job_key,kind,summary)
     select 'failure:'||j.id,'alert',case when j.kind='scan' then 'Source check failed after four attempts.'
       else 'Candidate notification failed after four attempts.' end

@@ -14,6 +14,7 @@
     "test:db": "bash scripts/db-test.sh",
     "test:backup": "bash scripts/test/backup-recovery.sh",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "check:intake": "npx --yes knip@5.83.1 --workspace . --config knip.intake.json --include files,exports,types,duplicates",
     "channel": "node scripts/whatsapp.ts",
     "test:channel": "node scripts/test/channel-e2e.mjs",
     "emails:preview": "node scripts/render-email-previews.ts",
