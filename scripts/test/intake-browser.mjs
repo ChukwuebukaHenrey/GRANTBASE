@@ -11,6 +11,8 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
+import { handle as handleWorker } from '../../apps/worker/src/index.ts';
+import { onRequest as handleStagingRedirect } from '../../functions/go/[cycle].ts';
 import { verifyDeploy } from '../../packages/catalogue/src/verify.ts';
 import { automation } from '../../supabase/functions/automation/handler.ts';
 import { nonce, sha } from '../../supabase/functions/automation/telegram.ts';
@@ -58,6 +60,7 @@ const bot = 312345;
 const config = { enabled: true, admin: String(admin), token: bot + ':' + nonce(), secret: nonce(), origin: 'https://grantbase.example.org' };
 const ownerHash = sha(config.admin);
 const source = 'https://studyfund.example.org/scholarship';
+const portal = new URL('/admissions', source).href;
 const refused = 'https://unregistered.example.org/other';
 const title = 'Test Study Fund Scholarship';
 const deadline = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10) + 'T23:30Z';
@@ -113,8 +116,18 @@ const dist = join(site, 'dist');
 let mutation;
 const assets = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const server = createServer(async (request, response) => {
-  const path = new URL(request.url, 'http://localhost').pathname;
+  const url = new URL(request.url, config.origin);
+  const path = url.pathname;
   if (path === '/api/usage') { response.writeHead(204).end(); return; }
+  if (path.startsWith('/go/')) {
+    const result = await handleWorker(new Request(url, { method: request.method, headers: request.headers }),
+      { SITE_ORIGIN: config.origin, IP_HASH_SECRET: 'offline-intake-test' }, {
+        db: { rpc }, log: () => {},
+        fetcher: async () => { throw new Error('The Worker must use the local RPC adapter'); },
+      });
+    response.writeHead(result.status, Object.fromEntries(result.headers)).end(await result.text());
+    return;
+  }
   const file = resolve(dist, '.' + path + (extname(path) ? '' : '.html'));
   if (!file.startsWith(dist + sep)) { response.writeHead(404).end(); return; }
   try {
@@ -149,7 +162,7 @@ try {
       insert into public.source(name,organisation_id,url,kind,is_primary,permission_status,permission_basis,permission_note)
       select 'Scholarship fixture',id,${literal(source)},'official_page',true,'allowed','written_permission','Offline fixture' from organisation
       returning id
-    ) select app.enable_scholarship_page(id) from source;`);
+    ) select app.enable_intake_page(id) from source;`);
 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -194,7 +207,7 @@ try {
     from public.v_public_cycle where doc->>'official_url'=${literal(source)};`));
   assert.equal(row.doc.programme_name, title);
   assert.equal(row.doc.fee_required, false);
-  assert.equal(row.doc.apply_url, new URL('/admissions', source).href);
+  assert.equal(row.doc.apply_url, portal);
   assert.equal(new Date(row.doc.deadline_at).toISOString(), new Date(deadline).toISOString());
   assert.equal(row.doc.application_guide.steps.length, 3);
   assert.ok(row.doc.source_lines.route > 0 && row.doc.source_lines.documents > 0);
@@ -276,15 +289,43 @@ try {
   for (const citation of await citations.all()) {
     await expect(citation).toHaveAttribute('href', source);
   }
-  await expect(page.getByRole('link', { name: 'Apply on the official site' })).toHaveAttribute('href', `/go/${row.doc.cycle_id}?s=web`);
+  const apply = page.getByRole('link', { name: 'Apply on the official site' });
+  const goPath = `/go/${row.doc.cycle_id}?s=web`;
+  await expect(apply).toHaveAttribute('href', goPath);
   const check = guide.getByRole('checkbox', { name: 'Mark step 1 done' });
   await check.check();
   await expect(guide.getByRole('status')).toHaveText('1 of 3 steps checked');
   await page.reload();
   await expect(check).toBeChecked();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  // Request the rendered action without following its external redirect.
+  const redirect = await page.request.get(new URL(await apply.getAttribute('href'), page.url()).href, { maxRedirects: 0 });
+  assert.equal(redirect.status(), 302);
+  assert.equal(redirect.headers().location, portal);
 
-  console.log('PASS: owner paste and replay, refused link, official HTML, approval, pending and mismatched release, verified URL, and 320px checklist');
+  const realFetch = globalThis.fetch;
+  const project = 'https://gucafmihsysrqftdeico.supabase.co';
+  try {
+    globalThis.fetch = async (url, request) => {
+      assert.equal(url, project + '/rest/v1/rpc/staging_destination');
+      assert.equal(request.method, 'POST');
+      assert.deepEqual(JSON.parse(request.body), { p_cycle: row.doc.cycle_id });
+      const target = JSON.parse(await query(`set local role anon;
+        select jsonb_build_array(public.staging_destination(${literal(row.doc.cycle_id)}))->0; reset role;`));
+      return Response.json(target);
+    };
+    const staging = await handleStagingRedirect({
+      request: new Request('https://grantbase-staging.pages.dev' + goPath),
+      params: { cycle: row.doc.cycle_id },
+      env: { PUBLIC_SUPABASE_URL: project, PUBLIC_SUPABASE_ANON_KEY: 'offline-test-key' },
+    });
+    assert.equal(staging.status, 302);
+    assert.equal(staging.headers.get('location'), portal);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  console.log('PASS: owner paste and replay, refused link, official HTML, approval, pending and mismatched release, verified URL, 320px checklist, and approved production and staging portal redirects');
 } finally {
   if (pg.exitCode === null) pg.stdin.end('rollback;\n\\q\n');
   await pgExit;

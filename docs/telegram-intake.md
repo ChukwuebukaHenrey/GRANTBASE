@@ -20,7 +20,7 @@ Ingestion uses deterministic patterns. It is intentionally conservative. It reco
 
 1. After code review, publish the site from the existing staging branch. Apply migrations 0032 and 0033 in order to the staging project. Existing listings are untouched. No automatic permission grants.
 2. Deploy the matching automation and bundled dispatcher Edge Functions. Confirm that the project’s existing secrets are set, without printing them. The platform supplies SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. The bot uses TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID, TELEGRAM_WEBHOOK_SECRET, SITE_ORIGIN=https://grantbase-staging.pages.dev and SCHOLARSHIP_AUTOMATION_ENABLED=true. Preserve the staging STAGING_PAGES_HOOK. Leave AI_EXTRACTION_ENABLED=false and AI_MONTHLY_BUDGET_USD=0. The new path calls no inference or search services. The deployed research entry point ignores paid keys and paid budgets.
-3. Keep staging-dispatch.sql and staging-release.sql installed. Reapply db/staging-automation.sql and apply db/staging-telegram-intake.sql. The scheduler checks every 15 seconds. Only due work triggers an HTTP request. Fast release probes last at most three minutes after approval and never drain email. The existing five-minute schedules remain the fallback. Ordinary Pages build and platform quotas still apply.
+3. Keep staging-dispatch.sql and staging-release.sql installed. Reapply db/staging-go.sql and db/staging-automation.sql and apply db/staging-telegram-intake.sql. The scheduler checks every 15 seconds. Only due work triggers an HTTP request. Fast release probes last at most three minutes after approval and never drain email. The existing five-minute schedules remain the fallback. Ordinary Pages build and platform quotas still apply.
 4. Use the existing bound administrator. With the same bot settings in a trusted shell, register message and callback delivery. Never place values in command history, source control or chat.
 
 ```sh
@@ -32,7 +32,7 @@ node scripts/register-telegram.ts
 
 The webhook checks Telegram's secret and owner identity. Internal ticks require a scoped single-use ticket. The intake table retains a chat hash, replay and work identifiers, timestamps, permitted public links and operational state for up to 14 days plus the cleanup interval. It discards unregistered URLs and does not store raw messages, names, profiles or page bodies. The editorial record retains approved links, field evidence and the decision. Student checklist progress is local to the browser and version. Clearing site data removes it.
 
-5. Review the terms and permission note for each exact URL. For a verified primary page, use the existing owner-only app.enable_scholarship_page(source_id). For a secondary lead with independent written or contractual permission, use app.enable_intake_lead(source_id). A lead can point to an approved destination. Its prose never supplies evidence. Verify public.telegram_intake_sources() as owner. Deactivate a source to withdraw access.
+5. Review the terms and permission note for each exact URL. For a verified primary page, use the owner-only app.enable_intake_page(source_id). This reserves the page for the stricter guide checks and prevents duplicate cards from the older scanner. For a secondary lead with independent written or contractual permission, use app.enable_intake_lead(source_id). A lead can point to an approved destination. Its prose never supplies evidence. Verify public.telegram_intake_sources() as owner. Deactivate a source to withdraw access.
 6. Send /status first. Test one unapproved URL and confirm zero fetches and no publication. Run five distinct eligible cases as the real owner. Measure every item from Telegram sent_at through verified_live_at, including decision time. Count refused, duplicated, delayed and unavailable entries separately. Do not retire the independent daily discovery workflow until this rollout proves it replaces that work.
 
 ```sql
@@ -98,3 +98,9 @@ The [structural study](../.agents/skills/empirical-research/SKILL.md) records th
 | [AfterSchoolAfrica](https://www.afterschoolafrica.com/privacy-policy/) | Copyright is reserved. No automatic collection permission established. |
 
 The staging registry had 80 active official pages with permission status unknown and zero enabled automated scholarship sources. A human paste does not confer reuse permission. Withhold publication until the current student route and explicit collection basis are confirmed.
+
+## Verification record
+
+On 29 December 2026 the final local database suite emitted 1,163 positive test notices, including 50 intake checks. The database-backed browser run confirmed one publication on an owner approval, no publication on refusal, rejection of six altered page variants, a 320px checklist with reload persistence, and both staging and production redirect handlers returning the approved portal via HTTP 302. All external calls in that run were replaced with fixtures. The Node suite passed 373 tests. TypeScript, Astro checks, Knip on the intake workspace and both offline Edge smoke suites passed. GitHub runs the full browser matrix for the PR.
+
+The accelerated release path keeps the newest version in every bounded check and rotates older rows at both polling intervals. The two high-frequency jobs prune their own successful history after 24 hours and failed history after seven days. The existing daily scanner cannot issue a less complete card for an intake-only official page.

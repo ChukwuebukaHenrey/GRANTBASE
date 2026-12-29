@@ -14,7 +14,7 @@ create or replace function public.telegram_intake_sources()
 returns table(id uuid,url text,organisation text,domain text,lead boolean,revision text)
 language sql stable security definer set search_path=pg_catalog,pg_temp as $$
   select s.id,s.url,s.organisation,s.domain,false,s.revision from app.scholarship_sources s
-  join public.source p on p.id=s.id where p.kind='official_page'
+  join app.scholarship_page p on p.source_id=s.id and p.requires_guide
   union all
   select s.id,s.url,s.name,app.url_host(s.url),true,app.sha256_hex(jsonb_build_array(s.id,s.url,p.approved_at)::text)
   from public.source s join app.scholarship_page p on p.source_id=s.id
@@ -139,6 +139,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(key,29));
   if exists(select from app.scholarship_candidate c where c.intake=key and c.status in ('pending','review')
       and c.candidate ? 'guide' and c.created_at>now()-interval '24 hours') then return 'duplicate'; end if;
+  if not (p_candidate ? 'guide') and exists(
+    select from app.scholarship_page where source_id=p_source and requires_guide
+  ) then return 'denied'; end if;
   if p_candidate ? 'guide' and app.intake_issue(p_candidate) is not null then return 'denied'; end if;
   return app.ingest_scholarship(p_source,p_candidate);
 end $$;
@@ -170,6 +173,9 @@ begin
     decision:='stale';
   elsif p_action='reject' then
     decision:='rejected';
+  elsif not (doc ? 'guide') and exists(
+      select from app.scholarship_page where source_id=c.source_id and requires_guide) then
+    decision:='stale';
   elsif c.status<>'pending' or not app.scholarship_ready(doc,src.organisation)
     or (doc ? 'guide' and (app.intake_issue(doc) is not null or not exists (
       select from app.telegram_intake i where i.candidate_id=c.id and i.link=doc->>'original_url' and i.chat_hash=p_chat_hash

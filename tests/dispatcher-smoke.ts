@@ -659,7 +659,7 @@ assert.equal(charges,2);
 assert.equal(mailed,1);
 console.log("PASS: signed relay rejects unauthorized mail, reserves quota, handles provider dedupe and replay");
 
-let proof = false, checked = 0, purpose = "", backlog = false;
+let proof = false, checked = 0, purpose = "", backlog = 0;
 const inspected: string[] = [];
 globalThis.fetch = async(input, init) => {
   const req = new Request(input, init);
@@ -669,7 +669,7 @@ globalThis.fetch = async(input, init) => {
   }
   if (req.url.endsWith("/pending_versions")) {
     checked++;
-    if (backlog) return Response.json(Array.from({length:12},(_,i)=>({
+    if (backlog) return Response.json(Array.from({length:backlog},(_,i)=>({
       version_id:i+1, programme_slug:"queued/"+(i+1), snapshot_hash:"a".repeat(64)
     })));
     return Response.json([{ version_id:7, programme_slug:"test/123", snapshot_hash:"a".repeat(64) }]);
@@ -692,11 +692,27 @@ const failed = await verify();
 assert.equal(failed.status,503);
 assert.deepEqual(await failed.json(), {checked:1,code:3});
 assert.equal(checked,1);
-backlog=true;
+backlog=12;
 assert.equal((await verify()).status,503);
 assert.equal(new Set(inspected).size,5);
 assert.equal(inspected[0],"/p/queued/12");
-console.log("PASS: release probes require a scoped ticket and fail on stale HTML");
+// A 300-second gap used to advance 80 positions, leaving the same four
+// older pages unobserved for a stable nine-version queue.
+backlog=9;
+const realNow = Date.now;
+try {
+  for (const interval of [15000,300000]) {
+    inspected.length=0;
+    for (const elapsed of [0,interval]) {
+      Date.now=()=>120000+elapsed;
+      assert.equal((await verify()).status,503);
+      assert.equal(inspected.at(-5),"/p/queued/9");
+    }
+    assert.equal(inspected.length,10);
+    assert.equal(new Set(inspected).size,9,"backlog starvation at "+interval+" ms");
+  }
+} finally { Date.now=realNow; }
+console.log("PASS: scoped release probes reject stale HTML and rotate at both polling intervals");
 
 Deno.env.set("STAGING_PAGES_HOOK",hook);
 Deno.env.set("STAGING_ENABLE_EMAIL","true");

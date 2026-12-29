@@ -24,12 +24,17 @@ create or replace function app.staging_link_projection(v public.publication_vers
 returns setof app.staging_approved_link language sql stable set search_path = pg_catalog, pg_temp as $$
   -- For an exact approved host, widening the organisation's allowed subdomains
   -- cannot increase snapshot risk. The resolver still checks live host policy.
-  select v.id, v.snapshot_hash, v.snapshot->>'official_url', v.snapshot->>'official_domain',
+  select v.id, v.snapshot_hash, coalesce(v.snapshot->>'apply_url', v.snapshot->>'official_url'), v.snapshot->>'official_domain',
     (v.snapshot->>'deadline_at')::timestamptz, (v.snapshot->>'deadline_on')::date,
     (v.snapshot->>'rolling')::boolean,
     case when (v.snapshot->>'open_when_checked')::boolean then (v.snapshot->>'last_checked_at')::timestamptz end
   where v.snapshot_hash = app.sha256_hex(v.snapshot::text)
-    and (v.snapshot->>'apply_url' is null or v.snapshot->>'apply_url' = v.snapshot->>'official_url')
+    and (v.snapshot->>'apply_url' is null or v.snapshot->>'apply_url' = v.snapshot->>'official_url'
+      or (v.snapshot#>>'{application_guide,route}'='Direct application'
+        and v.snapshot#>>'{source_lines,route}' ~ '^[1-9][0-9]{0,5}$'
+        and app.valid_https_url(v.snapshot->>'apply_url')
+        and app.host_allowed(v.snapshot->>'apply_url',v.snapshot->>'official_domain','{}')
+        and not app.is_secondary_url(v.snapshot->>'apply_url')))
     and app.valid_https_url(v.snapshot->>'official_url')
     and app.host_allowed(v.snapshot->>'official_url', v.snapshot->>'official_domain', '{}')
     and app.snapshot_risk(v.snapshot) < 20

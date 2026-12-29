@@ -24,12 +24,31 @@ revoke all on app.telegram_intake from public,anon,authenticated,service_role;
 create index telegram_intake_retention on app.telegram_intake(sent_at);
 create index telegram_intake_recent on app.telegram_intake(chat_hash,sent_at desc);
 
+-- A direct intake must never get a second approval card from the older
+-- scheduled scanner with less stringent document and route checks.
+alter table app.scholarship_page add column requires_guide boolean not null default false;
+create function app.enable_intake_page(p_source uuid) returns void
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+begin
+  perform app.enable_scholarship_page(p_source);
+  update app.scholarship_page set requires_guide=true where source_id=p_source;
+end $$;
+revoke all on function app.enable_intake_page(uuid) from public,anon,authenticated,service_role;
+
+create or replace function public.scholarship_sources()
+returns table(id uuid,url text,organisation text,domain text)
+language sql stable security definer set search_path=pg_catalog,pg_temp as $$
+  select s.id,s.url,s.organisation,s.domain from app.scholarship_sources s
+  where not exists(select from app.scholarship_page p where p.source_id=s.id and p.requires_guide)
+  order by s.id
+$$;
+
 -- This RPC is extended by the separate, explicitly approved lead registry.
 create function public.telegram_intake_sources()
 returns table(id uuid,url text,organisation text,domain text,lead boolean,revision text)
 language sql stable security definer set search_path=pg_catalog,pg_temp as $$
   select s.id,s.url,s.organisation,s.domain,false,s.revision from app.scholarship_sources s
-  join public.source p on p.id=s.id where p.kind='official_page'
+  join app.scholarship_page p on p.source_id=s.id and p.requires_guide
 $$;
 
 create function public.queue_telegram_intake(p_chat_hash text,p_update_id bigint,p_sent_at bigint,p_links text[])

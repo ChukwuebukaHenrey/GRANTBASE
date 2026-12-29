@@ -16,7 +16,16 @@ end $$;
 revoke all on function app.enqueue_telegram_intake() from public,anon,authenticated,service_role;
 select cron.schedule('telegram-intake','15 seconds','select app.enqueue_telegram_intake()');
 select cron.schedule('telegram-intake-retention','17 3 * * *',
-  $job$delete from app.telegram_intake where sent_at<now()-interval '14 days'$job$);
+  $job$
+    delete from app.telegram_intake where sent_at<now()-interval '14 days';
+    -- These two 15-second jobs generate 11,520 rows per day even when idle.
+    -- Keep failures for investigation. Leave all other job history alone.
+    delete from cron.job_run_details r using cron.job j
+      where j.jobid=r.jobid and j.jobname in ('telegram-intake','telegram-release')
+        and j.database=current_database() and j.username=current_user
+        and ((r.status='succeeded' and r.end_time<now()-interval '24 hours')
+          or (r.status='failed' and r.end_time<now()-interval '7 days'));
+  $job$);
 
 -- Bind a fast wake-up to the exact pending build selected by 0030 in the
 -- approval transaction. Network failures must never roll back an approval.

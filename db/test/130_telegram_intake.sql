@@ -12,6 +12,27 @@ create or replace function app.check_staging_release() returns bigint language s
 $$;
 \ir ../staging-dispatch.sql
 \ir ../staging-telegram-intake.sql
+-- Execute the actual installed cleanup command against the local cron shim.
+create table cron.job(jobid bigint primary key,jobname text,
+  database text default current_database(),username text default current_user);
+alter table cron.job_run_details add column jobid bigint,add column status text;
+insert into cron.job(jobid,jobname) values
+  (1,'telegram-intake'),(2,'telegram-release'),(3,'telegram-intake-retention'),(4,'dispatch');
+insert into cron.job values (5,'telegram-intake','another_database',current_user),
+  (6,'telegram-release',current_database(),'another_owner');
+insert into cron.job_run_details(jobid,status,end_time)
+  select j.jobid,r.status,now()-r.age from cron.job j cross join (values
+    ('succeeded',interval '25 hours'),('succeeded',interval '23 hours'),
+    ('failed',interval '8 days'),('failed',interval '6 days'),('running',null::interval)
+  ) r(status,age);
+do $$ begin execute (select command from cron.jobs where name='telegram-intake-retention'); end $$;
+select t.ok((select count(*)=6 and bool_and(case status
+  when 'succeeded' then end_time=now()-interval '23 hours'
+  when 'failed' then end_time=now()-interval '6 days'
+  else status='running' and end_time is null end)
+  from cron.job_run_details where jobid in (1,2)),'TI00c prune old successes and failures, retain active and recent runs');
+select t.ok((select count(*)=20 from cron.job_run_details where jobid between 3 and 6),
+  'TI00d preserve unrelated schedules, databases and owners');
 select app.accelerate_telegram_release();
 select t.ok(not exists(select from intake_calls) and public.claim_telegram_build() is null and
   not has_function_privilege('authenticated','public.claim_telegram_build()','execute'),
@@ -31,7 +52,11 @@ insert into public.organisation(name,official_domain,verified_at)
 insert into public.source(name,organisation_id,url,kind,is_primary,permission_status,permission_basis,permission_note)
   values('Telegram fixture',:'org',:'link','official_page',true,'allowed','written_permission','Offline synthetic permission')
   returning id as src \gset
-select app.enable_scholarship_page(:'src');
+select app.enable_intake_page(:'src');
+select t.ok(not exists(select from public.scholarship_sources() where id=:'src')
+  and exists(select from public.telegram_intake_sources() where id=:'src' and not lead)
+  and not has_function_privilege('service_role','app.enable_intake_page(uuid)','execute'),
+  'IG00 dedicated intake pages are isolated from the daily scanner');
 select jsonb_build_object('url',:'link','original_url',:'link','apply_url',:'link'||'/portal','title','Example Scholarship','organiser','Example University',
   'kind','scholarship','eligibility','Open to Nigerian students in all fields of study.','funding','Full tuition and a monthly stipend.',
   'deadline_on',current_date+45,'fee_required',false,'confidence','high','flags','[]'::jsonb,
@@ -42,6 +67,8 @@ select jsonb_build_object('url',:'link','original_url',:'link','apply_url',:'lin
     'watchOut','Check the required documents.','steps',jsonb_build_array(
       jsonb_build_object('text','Prepare your transcript.','url',:'link','source','Official page · line 6'),
       jsonb_build_object('text','Submit through the admissions portal.','url',:'link','source','Official page · line 7')))) as doc \gset
+select t.ok(public.ingest_scholarship(:'src',:'doc'::jsonb-'guide')='denied',
+  'IG00b a scheduled scan cannot bypass the guide requirement');
 insert into public.source(name,url,kind,is_primary,permission_status,permission_basis,permission_note)
   values('Lead fixture','https://directory.example.org/study','aggregator',false,'allowed','written_permission',
     'Synthetic one-page test') returning id as lead \gset
