@@ -190,7 +190,7 @@ test('long corrections keep full values and line numbers next to short, unambigu
   assert.ok(message.text.length<=4096);
   assert.ok(message.text.includes('1. fields · '+fields+' · L11'));
   assert.match(message.text,/2\. fee · NGN 2500 · L14/);
-  assert.ok('reply_markup' in message);
+  assert.ok('reply_markup' in message && message.reply_markup);
   const controls=message.reply_markup.inline_keyboard.flat();
   assert.deepEqual(controls.map(b=>b.text),['Confirm 1 · fields','Confirm fee · NGN 2500','Decline']);
   assert.deepEqual(controls.map(b=>b.callback_data.split('.')[0]),['0','1','x']);

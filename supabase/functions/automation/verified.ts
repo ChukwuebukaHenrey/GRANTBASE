@@ -3,7 +3,7 @@ import { actionHint, audienceFacts, benefit, eligibilityHint, feeAmount, feeSugg
 import { htmlParts, official, readSource, type Candidate, type Correction, type Source } from './extract.ts';
 
 export type { Correction };
-type Options = { draft?: boolean; fingerprint?: string; corrections?: Correction[] };
+type Options = { draft?: boolean; portalLead?: string; fingerprint?: string; corrections?: Correction[] };
 
 export class InspectionError extends Error {
   readonly retryable: boolean;
@@ -311,14 +311,21 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
         const label=direct[1].toLowerCase();
         const anchors=page.anchors.filter(anchor=>[label,text.toLowerCase()].includes(anchor.label.toLowerCase().replace(/[.!]$/,'')));
         if (anchors.length!==1) {issue('Need one visible link to the named application portal or form.');continue;}
-        const target=portalTarget(anchors[0].href,url);
-        if (!target || target===url || new URL(target).hash || official(anchors[0].href,src,url)!==target) {
-          issue('The named application link does not lead to a separate HTTPS page on the verified organiser host.');
-          continue;
+        const href=anchors[0].href;
+        // An organiser can attest to the exact public programme form the
+        // owner pasted. Cite the notice and never create an outbound portal URL.
+        if (opts.draft && href===opts.portalLead && /^https:\/\/[a-z0-9-]+\.smapply\.(?:io|ca)\/prog\/[a-zA-Z0-9_-]+\/?$/.test(href)) {
+          record('apply_url',{text:href,number:line.number});
+        } else {
+          const target=portalTarget(href,url);
+          if (!target || target===url || new URL(target).hash || official(href,src,url)!==target) {
+            issue('The application link must be on the organiser’s site or match the exact SurveyMonkey Apply programme link you sent.');
+            continue;
+          }
+          applyUrl=target;
+          record('apply_url',{text:target,number:line.number});
         }
-        applyUrl=target;
         portal=label;
-        record('apply_url',{text:target,number:line.number});
         route='Direct application';
       } else if (email) {
         if (email[2].split('@')[1].toLowerCase()!==contactDomain) {issue('The submission email needs a domain check.');continue;}
@@ -440,6 +447,7 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
     steps.push(cite('route',nomination ? 'Follow the university’s instructions for putting your file forward. The university submits the nomination.'
       : referee ? 'Ask your referee to make the submission and confirm when it has been sent.'
       : route==='Email submission' ? 'Email your application to '+destination+'.'
+      : !applyUrl ? 'Open the organiser’s notice and follow its '+portal+' link to submit your application.'
       : 'Use the organiser’s '+portal+' to submit your application.'));
   }
   if (destination && !nomination && route!=='Email submission') steps.push(cite('contact','If you need help with your submission, contact '+destination+'.'));

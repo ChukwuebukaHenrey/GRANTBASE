@@ -20,7 +20,7 @@ export function button(action:string, label:string, id:string, key:string) {
 }
 function unpack(data: unknown) {
   if (typeof data !== 'string') return null;
-  const m = /^([parndiosfx0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
+  const m = /^([parndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
   if (!m) return null;
   const id = Buffer.from(m[2],'base64url');
   if (id.toString('base64url') !== m[2]) return null;
@@ -45,6 +45,8 @@ export function card(row:Card, key:string, cfg:Settings) {
   const header = [
     ready ? 'GrantBase · Ready for approval' : 'GrantBase · Check evidence',
     short(c.title,160)+citation('title'),short(c.organiser,120)+citation('organiser'),
+    ...(typeof c.original_url==='string' && c.original_url!==c.url && URL.canParse(c.original_url)
+      ? ['Original lead · '+(c.original_url.length<=200 ? c.original_url : new URL(c.original_url).hostname)+' · Check that this is the same programme and cycle.'] : []),
     // Older guided rows stored private evidence directly in the fact fields.
     ...(guide?.summary && !c.parser ? [short(guide.summary,500)+citation('eligibility','funding')] : [
       'Eligibility · '+short(c.eligibility,240)+citation('eligibility','fields'),
@@ -140,7 +142,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   const ack = (text:string) => send('answerCallbackQuery',{callback_query_id:q.id,text});
   try {
     const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
-    if (/^[sfx0-4]$/.test(action)) {
+    if (/^[sfxuvw0-4]$/.test(action)) {
       const outcome=await rpc('decide_owner_link',{...args,p_action:action});
       if (!['queued','denied','declined'].includes(String(outcome))) throw Error('Missing decision');
       await Promise.allSettled([ack(outcome==='queued'?'Saved. Rechecking the source.':outcome==='declined'?'Declined.':'Expired or already processed.'),
