@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { handle as handleWorker } from '../../apps/worker/src/index.ts';
 import { onRequest as handleStagingRedirect } from '../../functions/go/[cycle].ts';
+import { catalogueReport } from '../catalogue-report.ts';
 import { verifyDeploy } from '../../packages/catalogue/src/verify.ts';
 import { automation } from '../../supabase/functions/automation/handler.ts';
 import { nonce, sha } from '../../supabase/functions/automation/telegram.ts';
@@ -348,6 +349,8 @@ try {
   }
   await mkdir(join(site, 'src/data'), { recursive: true });
   await writeFile(join(site, 'src/data/catalogue.json'), JSON.stringify([row]));
+  const report = catalogueReport([row],1,new Date().toISOString());
+  await writeFile(join(site, 'public/catalogue-meta.json'), JSON.stringify(report));
   await exec('npm', ['run', 'build'], { cwd: site, env: { ...env, SITE_ORIGIN: 'https://grantbase-staging.pages.dev',
     ASTRO_TELEMETRY_DISABLED: '1', XDG_CONFIG_HOME: join(workspace, 'config'),
     PUBLIC_SUPABASE_URL: 'https://fixture-test.supabase.co', PUBLIC_SUPABASE_ANON_KEY: 'fixture-anon-key',

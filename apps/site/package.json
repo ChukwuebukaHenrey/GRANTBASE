@@ -5,7 +5,7 @@
   "scripts": {
     "catalogue": "node ../../scripts/fetch-catalogue.ts",
     "dev": "astro dev",
-    "build": "astro build && pagefind --site dist",
+    "build": "astro build && node ../../scripts/check-built-catalogue.ts && pagefind --site dist",
     "check": "astro check"
   },
   "dependencies": {

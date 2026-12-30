@@ -181,7 +181,7 @@ details > summary { display: flex; align-items: center; min-height: var(--tap-mi
 .opp .summary { margin: 0; }
 .opp .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .opp.sponsored { background: var(--color-sponsored-bg); border-style: dashed; border-color: var(--clay); }
-.opp[data-closed] { opacity: 0.75; }
+.opp[data-closed], .spot-card[data-closed] { display: none; }
 .opp { position: relative; display: flex; flex-direction: column; gap: 8px; padding: clamp(16px,1.8vw,24px); border-radius: 22px; border-color: #d9dfd7; transition: box-shadow 180ms var(--ease), border-color 180ms var(--ease); }
 .opp:hover, .opp:focus-within { border-color: #94a598; box-shadow: 0 6px 20px #142c250e; }
 .opp h3 { margin: 0; font-size: 1.32rem; line-height: 1.23; font-weight: 600; letter-spacing: -.027em; overflow-wrap: anywhere; text-wrap: pretty; }

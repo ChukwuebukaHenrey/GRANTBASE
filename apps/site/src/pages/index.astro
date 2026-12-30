@@ -9,13 +9,13 @@ import Base from '../layouts/Base.astro';
 import Card from '../components/OpportunityCard.astro';
 import Arrow from '../components/Arrow.astro';
 import { browse, countdownLabel, countdownTone, listingBoundary, reviewExpiry } from '../../../../packages/catalogue/src/index.ts';
-import { disciplineLabel, filterOptions, deadlineText, homeSelection, placementsFor, levelsText, statesText, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
+import { isOpen, disciplineLabel, filterOptions, deadlineText, homeSelection, placementsFor, levelsText, statesText, HOME_CATEGORIES } from '../../../../packages/catalogue/src/display.ts';
 import { DOCS, PLACEMENTS, TYPE_LABEL } from '../lib/data';
 const now = new Date().toISOString();
 const sponsored = placementsFor('home_featured', PLACEMENTS, DOCS, now).slice(0, 1);
 const { spotlight, featured } = homeSelection(DOCS, now, { exclude: sponsored.map((d) => d.cycle_id), n: 3 });
 const paused = availability(Astro.site).digestPaused;
-const open = browse(DOCS, {}, now);
+const open = browse(DOCS, {}, now).filter(d => isOpen(d, now));
 // Give limited home slots to open categories. Keep all types on Discover.
 const counts = new Map<string, number>();
 for (const doc of open) counts.set(doc.type, (counts.get(doc.type) ?? 0) + 1);

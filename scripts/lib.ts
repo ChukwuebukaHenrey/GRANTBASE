@@ -1,4 +1,5 @@
 // Build-time and post-deploy scripts. Pure logic is exported and tested (scripts/test); I/O is injected.
+import { isOpen } from '../packages/catalogue/src/display.ts';
 import type { PublicDoc } from '../packages/catalogue/src/index.ts';
 import { cyclePath } from '../packages/catalogue/src/routes.ts';
 
@@ -79,11 +80,13 @@ export interface CatalogueScreen {
 export function screenCatalogue(rows: CatalogueRow[], previousCount: number | null, opts: CatalogueOptions = {}): CatalogueScreen {
   const errors: string[] = [], excluded: CatalogueScreen['excluded'] = [], kept: CatalogueRow[] = [];
   const ids = new Set<string>();
+  const now = new Date().toISOString();
   for (const r of rows) {
     const d = r.doc;
     const who = d.programme_slug;
     const bad: string[] = [];
     try { cyclePath(d); } catch { bad.push(`bad slug or cycle id on ${who}`); }
+    if (!isOpen(d, now)) bad.push('not currently open');
     if (!/^https:\/\//.test(d.official_url)) bad.push(`non-https official_url on ${who}`);
     if (!/^[0-9a-f]{64}$/.test(r.snapshot_hash)) bad.push(`missing hash on ${who}`);
     // a programme may legitimately have two open cycles (recurring: biannual); only the same cycle twice is an error

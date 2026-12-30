@@ -80,8 +80,8 @@ export function shortDate(iso: string): string {
 }
 
 /** True when the listing is published and its deadline (if any) has not passed. */
-export function isOpen(d: Pick<PublicDoc, 'status' | 'deadline_at' | 'deadline_on' | 'open_when_checked'> & { last_checked_at?: string | null }, nowIso: string): boolean {
-  if (d.status !== 'published') return false;
+export function isOpen(d: Pick<PublicDoc, 'status' | 'deadline_at' | 'deadline_on' | 'open_when_checked'> & { last_checked_at?: string | null; opens_at?: string | null; opens_confirmed?: boolean }, nowIso: string): boolean {
+  if (d.status !== 'published' || (d.opens_confirmed && !(Date.parse(d.opens_at ?? '') <= Date.parse(nowIso)))) return false;
   const end = listingBoundary(d) ?? reviewExpiry({ ...d, last_checked_at: d.last_checked_at ?? null });
   return !end || Date.parse(end) > Date.parse(nowIso);
 }
