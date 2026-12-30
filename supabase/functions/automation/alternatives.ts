@@ -1,3 +1,4 @@
+import {nlngEnquiry} from './contacts.ts';
 import {styled} from './format.ts';
 import {withoutTags} from './access.ts';
 import {noticeLink} from './discovery.ts';
@@ -21,13 +22,17 @@ function validTopic({host,query}:Search) {
 
 // Only a reviewed programme mapping or an explicit /find may generate an
 // external search. An arbitrary application URL is never a search query.
+function undergraduate(url:URL) {
+  return url.hostname==='nlngscholarships.smapply.io' && /^\/prog\/ugss\/?$/i.test(url.pathname);
+}
+
 function publisher(target:string) {
   const u=new URL(target);
   if(u.hostname!=='nlngscholarships.smapply.io') return;
-  const query=/^\/prog\/ugss\/?$/i.test(u.pathname)
+  const query=undergraduate(u)
     ? 'Nigeria LNG Undergraduate Scholarship Scheme UGSS applications deadline'
     : 'Nigeria LNG scholarship applications eligibility deadline';
-  return {query,hosts:['www.nigerialng.com','nigerialng.com']};
+  return {query,hosts:['www.nlng.com','nlng.com']};
 }
 
 export async function holdAlternatives(lease:Lease,target:string,original:string,rpc:Rpc,
@@ -61,23 +66,24 @@ export function alternativeMessage(id:string,key:string,offer:AlternativeOffer,s
   const ref=id.slice(0,8);
   const choices=offer.urls.slice(0,3);
   const url=new URL(offer.target);
-  const nlng=url.hostname==='nlngscholarships.smapply.io' && /^\/prog\/ugss\/?$/i.test(url.pathname);
+  const nlng=undergraduate(url);
+  const contact=nlng?nlngEnquiry():undefined;
   const title=nlng?'NLNG undergraduate scholarship':'Official announcement needed';
   const reason=restrictedPortal(offer.target)?
     'SurveyMonkey hosts the application form. I can’t use the form to verify this opportunity.':offer.reason;
   const next=choices.length?
     '1. Check the organiser, programme and year.\n2. Tap the matching notice below to check permissions.':
-    '1. Find '+(nlng?'the current scholarship announcement on nigerialng.com.':'the current announcement on the organiser’s website.')+
+    (nlng?'1. Tap Email in Gmail to ask NLNG for the current announcement.':'1. Find the current announcement on the organiser’s website.')+
     '\n2. Copy the command below. Add a space and the announcement link, then send it here.';
-  const text=[title,reason,next,
+  const text=[title,reason,...(contact?[contact.line]:[]),next,
     ...choices.map((link,index)=>(index+1)+'. '+link),
     ...(choices.length?['If none match, add the official link after this command.']:[]),
     '/notice '+ref,
     ...(!choices.length && searchEnabled?['Optional search · Send a public domain and topic only. A search provider receives them.',findFormat(ref)]:[]),
-    'This stays on hold until I can check the official page.',
+    nlng?'If this request expires, paste the official link on its own.':'This stays on hold until I can check the official page.',
   ].join('\n\n');
-  const buttons=choices.map((_,i)=>[button('uvw'[i],'Review notice '+(i+1),id,key)]);
-  return {...styled(text),...quiet,...(buttons.length?{reply_markup:{inline_keyboard:buttons}}:{})};
+  const buttons=[...choices.map((_,i)=>[button('uvw'[i],'Review notice '+(i+1),id,key)]),...(contact?.buttons??[])];
+  return {...styled(text,[],undefined,...(contact?[contact.link]:[])),...quiet,...(buttons.length?{reply_markup:{inline_keyboard:buttons}}:{})};
 }
 
 function notes(ref:string,values:string[]) {

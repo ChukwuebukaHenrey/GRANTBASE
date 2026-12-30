@@ -30,6 +30,18 @@ Owner paste → private, replay-safe queue → policy and source decision
 
 The extractor uses deterministic English patterns. It recognises selected scholarship, grant, internship and fellowship notices, worldwide or explicit Nigerian eligibility, named subjects, costs and benefits, application materials, direct, email, nomination and referee routes. Ambiguous conditions are held. Date-only notices keep an unspecified time. Supported timed deadlines keep their UTC instant and WAT display. Line numbers refer to normalised visible blocks on the captured official HTML. The portal itself is never submitted to or tested for accepting applications.
 
+## Email from a review card
+
+Tap **Email in Gmail** to open a draft with the recipient, subject and message filled in. Review it before sending. For university permissions, **Draft request** previews the same text in Telegram for use in another mail app. Send `/requested REF` only after you send the email. The button never marks a request as sent, grants permission or publishes a listing. Gmail may ask you to sign in or choose an account.
+
+These role addresses were checked on 30 December 2026. The linked team name opens the official contact page. Only reviewed contacts in `supabase/functions/automation/contacts.ts` receive a compose button. Unknown publishers retain the copyable draft. Telegram controls and private references stay out of the compose URL.
+
+| Recipient | Scope |
+| --- | --- |
+| [WebEditors@kent.ac.uk](https://www.kent.ac.uk/legal/copyright) | University of Kent website reuse |
+| [copyright@lboro.ac.uk](https://www.lboro.ac.uk/services/library/copyright/copyright-policy/) | Loughborough University copyright and licensing enquiries |
+| [Contact@nlng.com](https://www.nlng.com/contact-us) | NLNG general enquiries, to request the UGSS announcement |
+
 ## Scheduled discovery on staging
 
 The [daily search](research-handoff.md) and approved RSS feeds supply private leads. Every 15 minutes the staging scheduler checks recent links from the last seven Lagos dates, with permitted pages first. It queues at most ten per Lagos day, including at most two requests for new source rights. Automatic prompts for the same host are spaced at least seven days apart. Listings from Hack Club’s API stay in the [credited staff queue](https://grantbase-staging.pages.dev/admin?queue=hackathons). Event dates alone do not establish application deadlines.
@@ -56,13 +68,13 @@ Run `npm run test:db` on a disposable local database and then `node scripts/test
 
 ## When the link is an application form
 
-A public SurveyMonkey or SurveyMonkey Apply URL is a private lead. The worker skips the form, its policies and its DNS lookup. It checks approved organiser records locally. For the NLNG Apply tenant it can also look for an announcement on `nigerialng.com` or `www.nigerialng.com`. UGSS uses a fixed undergraduate scholarship query. Unrecognised tenants stay local unless you explicitly request a public search. A policy refusal, a permanent HTTP refusal or an ambiguous directory link can also lead to **Alternative source**.
+A public SurveyMonkey or SurveyMonkey Apply URL is a private lead. The worker skips the form, its policies and its DNS lookup. It checks approved organiser records locally. For the NLNG Apply tenant it can also look for an announcement on `nlng.com` or `www.nlng.com`. UGSS uses a fixed undergraduate scholarship query. Unrecognised tenants stay local unless you explicitly request a public search. A policy refusal, a permanent HTTP refusal or an ambiguous directory link can also lead to **Alternative source**.
 
 1. Check the publisher, programme and cycle. **Review notice 1** selects a possible notice. Each button is bound to this private review and expires after 24 hours. A search result has no evidentiary value. The [NLNG background pages](research/COMPETITORS.md) disagree on award amounts. Require a current, specific notice before approving.
 2. If the match is wrong, send one of the following commands using your eight-character reference. Use the exact publisher domain, including `www` where applicable. `/find` shares the supplied public topic and domain with enabled search providers. Never include personal information. `/notice` attaches a public HTML page, preserving the original lead. PDFs and application portals cannot supply evidence.
 
    ```text
-   /find 12ab34cd www.nigerialng.com NLNG Undergraduate Scholarship
+   /find 12ab34cd www.nlng.com NLNG Undergraduate Scholarship
    /notice 12ab34cd https://fund.example.org/announcements/award
    /facts 12ab34cd Award name | Nigerian students | Tuition | ? | 2027-02-15 | Prepare your transcript
    ```

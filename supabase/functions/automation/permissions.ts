@@ -1,3 +1,4 @@
+import {permissionEmail} from './contacts.ts';
 import {styled} from './format.ts';
 import {searchConfiguration} from './providers.ts';
 import {publicLink} from './access.ts';
@@ -16,18 +17,12 @@ const missing='This request is no longer available.\n\nSend /permissions to see 
 const quiet={link_preview_options:{is_disabled:true}};
 function draft(p:Permission) {
   const sent=p.state==='requested';
-  const body=[
-    sent?'Hello, I’m following up on my earlier request for GrantBase.':'Hello, I’m writing on behalf of GrantBase. We help Nigerian students find verified opportunities.',
-    'May we automatically check this page for up to 30 days?',
-    p.url,
-    'We’d keep short excerpts privately to check facts and write our own summaries, with credit and a link to you. This may include commercial use. We won’t republish your articles or images.',
-    'Please confirm in writing which pages we may check, how often, how long we may keep the excerpts, how to credit you and when permission expires.',
-    'Thank you,\nGrantBase',
-  ].join('\n\n');
+  const {subject,body,contact}=permissionEmail(p.url,sent);
   const text=[
     sent?'Follow-up draft · not sent':'Permission draft · not sent',
-    '1. Copy this into an email to the publisher.',
-    'Subject · Permission to list opportunities from '+p.host,
+    ...(contact?[contact.line]:[]),
+    contact?.buttons.length?'1. Tap Email in Gmail to open this draft.':'1. Copy this into an email to the publisher.',
+    'Subject · '+subject,
     body,
     sent?'2. Review and send it yourself. The original request is already marked as sent.':
       '2. Review and send it yourself. Then tell me you sent it with\n/requested '+p.ref,
@@ -35,14 +30,17 @@ function draft(p:Permission) {
       '3. If they agree, check the terms with\n/policy '+p.ref,
     'If they refuse, stop discovery for this whole site with\n/declined '+p.ref,
   ].join('\n\n');
-  return styled(text,[],body);
+  return {...styled(text,[],body,...(contact?[contact.link]:[])),
+    ...(contact?.buttons.length?{reply_markup:{inline_keyboard:contact.buttons}}:{})};
 }
 
 export function policyGuide(ref:string,target:string,official:boolean) {
   const host=new URL(target).hostname;
   const label='View page on '+host;
+  const {contact}=permissionEmail(target);
   const text=[
     'Check the publisher’s terms',label,
+    ...(contact?[contact.line]:[]),
     '1. Find the terms or copyright page on '+host+'. Only continue if you’re allowed to check it.',
     '2. Copy the command below. Replace POLICY_URL with the full https link and NAME with the publisher’s name.',
     '/source '+ref+' official POLICY_URL NAME',
@@ -51,24 +49,29 @@ export function policyGuide(ref:string,target:string,official:boolean) {
     'Send the completed command. I’ll check the terms before asking for access. Publishing is a separate decision.',
     'Wrong page? Send this command followed by a space and the official announcement link.\n/notice '+ref,
   ].join('\n\n');
-  return styled(text,[],undefined,{label,url:target});
+  return {...styled(text,[],undefined,{label,url:target},...(contact?[contact.link]:[])),
+    ...(contact?.buttons.length?{reply_markup:{inline_keyboard:contact.buttons}}:{})};
 }
 
 export function permissionPrompt(ref:string,target:string) {
   const host=new URL(target).hostname;
   const label='Open the page on '+host;
+  const {contact}=permissionEmail(target);
   const text=[
     'Permission needed',label,
-    'I need permission to check this page automatically. Nothing has been published.',
-    '1. Tap Draft request.\n2. Review the email. If you want to proceed, send it to the publisher yourself.',
+    ...(contact?[contact.line]:[]),
+    contact?.buttons.length?
+      '1. Tap Email in Gmail to request automatic checks of this page.\n2. Review and send the email yourself.':
+      '1. Tap Draft request to ask about automatic checks.\n2. Review and send the email yourself.',
     'Already have permission? Tap Check terms.',
-    'Reference · '+ref,
+    contact?.buttons.length?'After sending, tell me with\n/requested '+ref:'Reference · '+ref,
   ].join('\n\n');
   const suffix='.'+ref+'.'+sha(target).slice(0,16);
-  return {...styled(text,[],undefined,{label,url:target}),...quiet,
+  return {...styled(text,[],undefined,{label,url:target},...(contact?[contact.link]:[])),...quiet,
     reply_markup:{inline_keyboard:[
-      [{text:'Draft request',callback_data:'help.draft'+suffix}],
-      [{text:'Check terms',callback_data:'help.policy'+suffix}],
+      ...(contact?.buttons??[]),
+      [{text:'Draft request',callback_data:'help.draft'+suffix},
+       {text:'Check terms',callback_data:'help.policy'+suffix}],
     ]}};
 }
 

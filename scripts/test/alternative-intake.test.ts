@@ -101,8 +101,8 @@ test('choice cards fit Telegram and carry only nonce-bound review actions',()=>{
   assert.ok(msg.text.length<=4096 && urls.every(url=>msg.text.includes(url)));
   assert.ok(msg.link_preview_options.is_disabled);
   const buttons=msg.reply_markup!.inline_keyboard.flat();
-  assert.deepEqual(buttons.map(b=>b.callback_data[0]),['u','v','w']);
-  assert.ok(buttons.every(b=>b.callback_data.endsWith(key) && b.callback_data.length<=64 && !/approve/i.test(b.text)));
+  assert.deepEqual(buttons.map(b=>'callback_data' in b && b.callback_data[0]),['u','v','w']);
+  assert.ok(buttons.every(b=>'callback_data' in b && b.callback_data.endsWith(key) && b.callback_data.length<=64 && !/approve/i.test(b.text)));
   assert.equal(alternativeMessage(id,key,{...offer,urls:[]}).reply_markup,undefined);
 });
 
@@ -175,7 +175,19 @@ test('NLNG holds show a single copyable notice command and hide disabled search'
   assert.equal(spans('bold')[0],'NLNG undergraduate scholarship');
   assert.deepEqual(spans('code'),['/notice '+ref]);
   assert.match(card.text,/SurveyMonkey hosts the application form/);
-  assert.match(card.text,/nigerialng\.com/);
+  assert.match(card.text,/NLNG · General enquiries\nContact@nlng\.com/);
+  const button=card.reply_markup!.inline_keyboard.flat()[0];
+  assert.ok('url' in button);
+  const url=new URL(button.url);
+  assert.equal(url.origin,'https://mail.google.com');
+  assert.equal(url.searchParams.get('to'),'Contact@nlng.com');
+  assert.match(url.searchParams.get('su')!,/Undergraduate Scholarship/);
+  assert.match(url.searchParams.get('body')!,/official link/);
+  assert.doesNotMatch(decodeURIComponent(button.url),/smapply|notice abcde715|\/facts|\/find/);
+  for(const target of [portal.replace('ugss','other'),portal.replace('nlngscholarships','unrelated')]){
+    const other=alternativeMessage(id,nonce(),{...offer,target});
+    assert.ok(!other.text.includes('@nlng.com') && !other.reply_markup);
+  }
   assert.doesNotMatch(card.text,/\/find|\/facts|smapply/);
   assert.match(alternativeMessage(id,nonce(),offer,true).text,/\/find /);
   assert.match(await command(spans('code')[0]),/^Add the link/);

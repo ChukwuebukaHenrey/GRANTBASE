@@ -5,7 +5,7 @@ type Link={label:string;url:string};
 const label=/^(?:Category|Original lead|Organiser|Eligibility|Funding|Deadline|Fee|Cost|Conditions|Route|Approve|Reject|Open editor|Manual review|Check|Policy|Website|Subject|Source|Reference|Status|Last check|Today|Waiting|Held|Permission requests|Backup search configured|Hack Club Hackathons)(?= · )/;
 const command=/^\/(?:source|revoke|notice|find|facts|draft|requested|declined|refresh|policy|permissions|status|pipeline)\b/;
 
-export function styled(text:string,headings:string[]=[],block?:string,link?:Link) {
+export function styled(text:string,headings:string[]=[],block?:string,...links:Link[]) {
   const entities:Entity[]=[];
   const start=block?text.indexOf(block):-1;
   const end=start+(block?.length??0);
@@ -14,7 +14,8 @@ export function styled(text:string,headings:string[]=[],block?:string,link?:Link
     const field=label.exec(line)?.[0];
     if(offset===start && block) entities.push({type:'pre',offset,length:block.length});
     if(offset<start || offset>=end) {
-      if(link && line===link.label) entities.push({type:'text_link',url:link.url,offset,length:line.length});
+      const link=links.find(l=>l.label===line);
+      if(link) entities.push({type:'text_link',url:link.url,offset,length:line.length});
       else if(command.test(line)) entities.push({type:'code',offset,length:line.length});
       else if(line && (offset===0 || headings.includes(line) || line==='How to apply' || line==='Proposed corrections'))
         entities.push({type:'bold',offset,length:line.length});

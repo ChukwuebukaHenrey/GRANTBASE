@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {automation} from '../../supabase/functions/automation/handler.ts';
+import {permissionPrompt,permissionPreview,policyGuide} from '../../supabase/functions/automation/permissions.ts';
 import {nonce,sha,type Rpc} from '../../supabase/functions/automation/telegram.ts';
 
 const source={host:'publisher.example.org',url:'https://publisher.example.org/scholarships/one',
@@ -124,4 +125,52 @@ test('preview buttons require the private owner, stay bound to their URL and nev
   assert.equal(sent[2],sent[3]);
   assert.doesNotMatch(sent[2],/\/source /);
   assert.deepEqual(calls,Array(4).fill('research_permission_queue'));
+});
+
+test('university buttons open the same email as the private draft and never include Telegram commands',async()=>{
+  const {config}=setup();
+  for (const [host,address,evidence] of [
+    ['www.kent.ac.uk','WebEditors@kent.ac.uk','https://www.kent.ac.uk/legal/copyright'],
+    ['www.lboro.ac.uk','copyright@lboro.ac.uk','https://www.lboro.ac.uk/services/library/copyright/copyright-policy/'],
+  ]) {
+    const url='https://'+host+'/scholarships/award';
+    const prompt=permissionPrompt(source.ref,url);
+    const keyboard=prompt.reply_markup.inline_keyboard.flat();
+    assert.deepEqual(keyboard.map(b=>b.text),['Email in Gmail','Draft request','Check terms']);
+    const email=keyboard[0];
+    assert.ok('url' in email && !('callback_data' in email));
+    assert.ok(prompt.text.includes(address));
+    assert.ok(prompt.entities.some(e=>e.url===evidence));
+    assert.deepEqual(policyGuide(source.ref,url,true).reply_markup?.inline_keyboard.flat(),[email]);
+    const link=new URL(email.url);
+    assert.equal(link.origin+link.pathname,'https://mail.google.com/mail/');
+    assert.equal(link.searchParams.get('view'),'cm');
+    assert.deepEqual(link.searchParams.getAll('to'),[address]);
+    assert.deepEqual([...link.searchParams.keys()],['view','fs','to','su','body']);
+    assert.match(link.searchParams.get('su')!,/Permission to list/);
+    assert.ok(link.searchParams.get('body')!.includes(url));
+    assert.ok(!decodeURIComponent(link.href).includes(source.ref));
+    for (const state of ['pending','requested']) {
+      const messages:Record<string,unknown>[]=[];
+      await permissionPreview('draft',source.ref,sha(url).slice(0,16),config,async name=>{
+        assert.equal(name,'research_permission_queue');
+        return [{...source,host,url,state}];
+      },async(method,data)=>{assert.equal(method,'sendMessage');messages.push(data);});
+      assert.equal(messages.length,1);
+      const draft=messages[0] as {text:string;entities:{type:string;offset:number;length:number}[];reply_markup:typeof prompt.reply_markup};
+      const block=draft.entities.find(e=>e.type==='pre')!;
+      const action=draft.reply_markup.inline_keyboard.flat()[0];
+      assert.ok('url' in action);
+      const compose=new URL(action.url);
+      assert.equal(compose.searchParams.get('body'),draft.text.slice(block.offset,block.offset+block.length));
+      assert.equal(compose.searchParams.get('to'),address);
+      assert.equal(compose.searchParams.get('body')!.includes('following up'),state==='requested');
+      if(state==='pending') assert.equal(action.url,email.url);
+    }
+  }
+  for(const url of ['https://www.kent.ac.uk.somewhere.org/page','https://department.lboro.ac.uk/page',
+    'https://www.kent.ac.uk/award?to=someone@other.example','https://www.kent.ac.uk/private/data']){
+    const prompt=permissionPrompt(source.ref,url);
+    assert.ok(prompt.reply_markup.inline_keyboard.flat().every(b=>'callback_data' in b));
+  }
 });

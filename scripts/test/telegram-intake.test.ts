@@ -193,8 +193,8 @@ test('long corrections keep full values and line numbers next to short, unambigu
   assert.ok('reply_markup' in message && message.reply_markup);
   const controls=message.reply_markup.inline_keyboard.flat();
   assert.deepEqual(controls.map(b=>b.text),['Confirm 1 · fields','Confirm fee · NGN 2500','Decline']);
-  assert.deepEqual(controls.map(b=>b.callback_data.split('.')[0]),['0','1','x']);
-  assert.ok(controls.every(b=>b.text.length<=32 && b.callback_data.length<=64));
+  assert.deepEqual(controls.map(b=>'callback_data' in b && b.callback_data.split('.')[0]),['0','1','x']);
+  assert.ok(controls.every(b=>'callback_data' in b && b.text.length<=32 && b.callback_data.length<=64));
 });
 
 test('the ready card includes cost, conditions, second cutoff and action evidence without copying private quotes',()=>{
