@@ -10,7 +10,8 @@ import {
 import { isCountryCode, profileCountryCode } from './countries.ts';
 
 export type Tri = 'T' | 'F' | 'U';
-export const T: Tri = 'T', F: Tri = 'F', U: Tri = 'U';
+const T: Tri = 'T', F: Tri = 'F';
+export const U: Tri = 'U';
 
 export const REASON = {
   MISSING_PROFILE: 'missing_profile_field',
@@ -25,8 +26,7 @@ export const REASON = {
 export type Reason = (typeof REASON)[keyof typeof REASON];
 
 /** Qualification ladder (shared with the taxonomy: see vocab.ts). */
-export const LEVELS: Record<string, number> = EDU_LEVELS;
-export const EQUIVALENCE: Record<string, { level: number; status: 'standard' | 'contested' }> = {
+const EQUIVALENCE: Record<string, { level: number; status: 'standard' | 'contested' }> = {
   hnd: { level: EDU_LEVELS.bachelor, status: 'contested' },
   pgd: { level: EDU_LEVELS.bachelor, status: 'standard' },
 };
@@ -422,7 +422,7 @@ export interface RuleProblem {
 
 /** Structural and vocabulary check of a rule. Returns [] for a rule the engine can evaluate without any U caused by
  *  the rule itself. Publishers (admin console, catalogue check) must refuse a rule with any `error` problem. Never throws. */
-export function validateRule(rule: unknown): RuleProblem[] {
+export function validateRule(rule: unknown, source: 'authoring' | 'public-snapshot' = 'authoring'): RuleProblem[] {
   const out: RuleProblem[] = [];
   const ids = new Set<string>();
   let required = 0;
@@ -489,8 +489,16 @@ export function validateRule(rule: unknown): RuleProblem[] {
       if (n.pred == null || typeof n.pred !== 'object') add(path + '.pred', 'missing_pred', 'leaf has no predicate');
       else checkPred(n.pred as Record<string, unknown>, path);
       if (n.verified !== false) {
-        const ev = n.evidence as Partial<Evidence> | undefined;
-        if (!ev || typeof ev.url !== 'string' || !ev.url || typeof ev.quote !== 'string' || !ev.quote) add(path + '.evidence', 'missing_evidence', 'a leaf that is not marked unverified needs evidence with a url and a quote');
+        const ev = n.evidence as (Partial<Evidence> & { quote_hash?: unknown }) | undefined;
+        const url = typeof ev?.url === 'string' && URL.canParse(ev.url) ? new URL(ev.url) : null;
+        const quote = typeof ev?.quote === 'string' && !!ev.quote.trim();
+        // A digest is evidence only after editorial review and public projection.
+        const reference = source === 'public-snapshot' && ev?.quote === undefined &&
+          typeof ev?.quote_hash === 'string' && /^[a-f0-9]{64}$/.test(ev.quote_hash);
+        const valid = url?.protocol === 'https:' && !url.username && !url.password && !url.port && (quote || reference);
+        if (!valid) add(path + '.evidence', 'missing_evidence', source === 'public-snapshot'
+          ? 'a verified public leaf needs a source URL and a quote or valid quote hash'
+          : 'a leaf that is not marked unverified needs evidence with a url and a quote');
       }
       return;
     }
@@ -509,18 +517,11 @@ export function validateRule(rule: unknown): RuleProblem[] {
   return out;
 }
 
-export type UrgencyBand = 'closed' | 'closing_now' | 'soon' | 'plan_now' | 'later' | 'rolling_or_unknown';
+type UrgencyBand = 'closed' | 'closing_now' | 'soon' | 'plan_now' | 'later' | 'rolling_or_unknown';
 export function urgency(deadlineIso: string | null | undefined, nowIso: string): { band: UrgencyBand; days: number | null } {
   if (!deadlineIso) return { band: 'rolling_or_unknown', days: null };
   const ms = Date.parse(deadlineIso) - Date.parse(nowIso);
   const days = Math.floor(ms / 86_400_000);
   const band: UrgencyBand = ms < 0 ? 'closed' : days <= 3 ? 'closing_now' : days <= 14 ? 'soon' : days <= 45 ? 'plan_now' : 'later';
   return { band, days };
-}
-
-export function relevance(opp: { disciplines?: string[]; type?: string; local?: boolean }, profile: Profile): number {
-  const interests = new Set(profile.interests ?? []);
-  const hits = (opp.disciplines ?? []).filter((d) => interests.has(d)).length;
-  const typeHit = opp.type && (profile.preferred_types ?? []).includes(opp.type) ? 1 : 0;
-  return hits * 2 + typeHit + (opp.local ? 1 : 0);   // ordering key only; never shown to users
 }

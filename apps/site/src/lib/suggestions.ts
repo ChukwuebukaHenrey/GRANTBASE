@@ -3,7 +3,7 @@ import { graduateOverlap } from '../../../../packages/eligibility/src/vocab.ts';
 
 // The preview and Discover must match the same open records. Profile fields
 // stay on this device. ?suggested=1 signals a *mode*, never a public profile.
-export type PreferenceChoices = {
+type PreferenceChoices = {
   types: string[];
   discipline?: string;
   level?: string;

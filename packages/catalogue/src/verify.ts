@@ -14,7 +14,7 @@ export function readVersionMeta(html: string): { version: number | null; hash: s
 // ---------------------------------------------------------------- post-deploy verification (LOG-21)
 /** The facts a reader relies on, in canonical form. Hashed from BOTH the approved snapshot and the live HTML, so the comparison
  *  proves what the page shows, not that the build saw the row (the gb-hash meta is an echo and is no longer trusted). */
-export interface Facts { version: number | null; name: string | null; deadline: string | null; official_url: string | null; free: boolean | null }
+interface Facts { version: number | null; name: string | null; deadline: string | null; official_url: string | null; free: boolean | null }
 const iso = (v: unknown) => { if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v; const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : new Date(t).toISOString(); };
 
 export function approvedFacts(doc: Record<string, unknown>, version: number): Facts {
@@ -86,13 +86,13 @@ function guideMatches(html: string, doc: Record<string, unknown>): boolean {
     decode(gated ? labels[i][1] : links[i][2]) === 'Source · ' + s.source);
 }
 
-export interface VerifyOptions {
+interface VerifyOptions {
   /** Loads the approved snapshot document for a version (service-key read of publication_version.snapshot). */
   loadApproved: (versionId: number) => Promise<Record<string, unknown> | null>;
   timeoutMs?: number; intervalMs?: number;
   sleep?: (ms: number) => Promise<void>; now?: () => number;
 }
-export type VerifyResult = { version: number; slug: string; outcome: string };
+type VerifyResult = { version: number; slug: string; outcome: string };
 
 /** Post-deploy verification. Polls until each pending version is served (or the timeout passes). A version that shows the right
  *  version number but different facts is a 'mismatch' (recorded in the DB); one that never goes live is 'not live' and fails the job. */

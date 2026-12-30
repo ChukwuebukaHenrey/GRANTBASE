@@ -3,7 +3,7 @@ import { isOpen } from '../packages/catalogue/src/display.ts';
 import type { PublicDoc } from '../packages/catalogue/src/index.ts';
 import { cyclePath } from '../packages/catalogue/src/routes.ts';
 
-export interface Rpc { (fn: string, args: Record<string, unknown>): Promise<unknown> }
+interface Rpc { (fn: string, args: Record<string, unknown>): Promise<unknown> }
 export const postgrest = (url: string, key: string, fetcher: typeof fetch = fetch) => ({
   rpc: (async (fn, args) => {
     const r = await fetcher(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
@@ -41,7 +41,7 @@ export async function selectAll<T>(fetcher: typeof fetch, url: string, key: stri
 /** Row shape of v_public_cycle as fetched by the site build (anon key; RLS + view expose only approved snapshots). */
 export interface CatalogueRow { doc: PublicDoc; snapshot_hash: string }
 
-export interface CatalogueOptions {
+interface CatalogueOptions {
   /** Explicitly allow a catalogue with zero rows (default: an empty catalogue fails the build). */
   allowEmpty?: boolean;
   /** Explicitly accept a large drop against the previous live count (seasonal archive wave, deliberate mass withdrawal). */
@@ -65,7 +65,7 @@ function* strings(v: unknown, path = '', key = ''): Generator<[string, string, s
 }
 const hostOf = (u: string) => { try { return new URL(u).hostname; } catch { return null; } };
 
-export interface CatalogueScreen {
+interface CatalogueScreen {
   /** Rows that may be published. */
   rows: CatalogueRow[];
   /** Whole-build failures: fixture rows (I14), an empty or collapsed catalogue. */

@@ -130,10 +130,12 @@ test('recipient payments and confirmed application charges are independent of fu
   assert.deepEqual(browse(rows, {recipientPayment:true, feeRequired:true}, now), [paid]);
   assert.deepEqual(browse(rows, {noFee:true}, now), [free]);
   const qualified = {field:'benefit', url:'https://www.rockefeller.edu/surf/',
-    quote:'SURF students receive a stipend of $6,500.00. Free housing will be provided for students who cannot commute.'};
+    quote_hash:'b7a83005e71e1e262842aef81305fc354b1458a4f348a58930538fa7c42387cb'};
   const legacy = doc({evidence:[qualified]});
-  const revised = doc({evidence:[{...qualified, quote:'Free housing will be provided.'}]});
-  assert.deepEqual(browse([legacy, revised], {recipientPayment:true}, now), [legacy]);
+  const revised = doc({evidence:[{...qualified, quote_hash:'0'.repeat(64)}]});
+  const missing = doc({evidence:[{field:'benefit',url:'https://example.org/'}]});
+  const moved = doc({evidence:[{...qualified,url:'https://example.org/'}]});
+  assert.deepEqual(browse([legacy, revised, missing, moved], {recipientPayment:true}, now), [legacy]);
   const shared = parseDiscover(new URLSearchParams('fee=1&nofee=1&paid=1&placements=1'));
   assert.equal(discoverQuery(shared), '?fee=1&paid=1&placements=1');
   assert.equal(appliedFilterCount(shared), 3);

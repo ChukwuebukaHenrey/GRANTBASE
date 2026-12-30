@@ -10,16 +10,16 @@ import type { OutboxRow, Rendered } from './dispatch.ts';
 export interface CycleCtx { programme_name: string; label: string; deadline_at?: string | null; deadline_on?: string | null; deadline_tz?: string;
   open_when_checked?: boolean; last_checked_at?: string | null; rolling?: boolean | null; page_url: string; go_url?: string; status?: string; organisation_name?: string | null; org_name?: string | null;
   fee_required?: boolean | null; fee_note?: string | null }
-export interface EmailDeps { paidPlacementsEnabled?: boolean; origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
+interface EmailDeps { paidPlacementsEnabled?: boolean; origin: string; unsubscribeSecret: string; loadCycle(id: string): Promise<CycleCtx | null>; now?: Date; reminderCheck?: boolean }
 
 /** Reminder headline from the REAL time left at send time (Lagos calendar days), never from the planned offset:
  *  a reminder planned late, or delayed in the queue, still tells the truth (LOG-11). */
-export function reminderPhrase(deadlineIso: string, now: Date): string {
+function reminderPhrase(deadlineIso: string, now: Date): string {
   const d = daysLeft(deadlineIso, now.toISOString());
   return d <= 0 ? 'Closes today' : d === 1 ? 'Closes tomorrow' : `Closes in ${d} days`;
 }
 /** Deadline line. A missing date is only "Rolling" when the approved snapshot says the cycle is rolling (LOG-20). */
-export function deadlineText(c: CycleCtx): string {
+function deadlineText(c: CycleCtx): string {
   if (c.deadline_at) return c.rolling ? `${formatDeadline(c.deadline_at)} (final date; applications reviewed as they arrive)` : formatDeadline(c.deadline_at);
   if (c.deadline_on) return c.deadline_on + ' (time not stated)';
   if (c.open_when_checked) return 'Deadline not listed. Check with the organiser before applying.';

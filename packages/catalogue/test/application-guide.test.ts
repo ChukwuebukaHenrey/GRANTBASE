@@ -1,7 +1,9 @@
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { applicationGuide, guideFingerprint } from '../src/application-guide.ts';
+import { applicationGuide, evidenceHash, guideFingerprint } from '../src/application-guide.ts';
 import { verifiedGuides } from '../src/verified-guides.ts';
+import { needsStagingFeeReview } from '../../../apps/site/src/lib/staging-listing.ts';
 import type { PublicDoc } from '../src/index.ts';
 
 const url = 'https://awards.example.org/apply';
@@ -29,11 +31,24 @@ test('only complete, distinct, official steps on a published intake are shown', 
 });
 
 test('an editorial guide is bound to the actual cycle, version, destinations and ordered evidence', () => {
-  verifiedGuides[doc.programme_slug] = {version:42,fingerprint:guideFingerprint(doc),route,summary,watchOut,
+  const fingerprint = guideFingerprint(doc);
+  assert.ok(fingerprint);
+  verifiedGuides[doc.programme_slug] = {version:42,fingerprint,route,summary,watchOut,
     audience:{text:'Applicants with the required qualification.',evidence:[0]},
     steps:steps.map(({text},evidence)=>({text,evidence}))};
   try {
     assert.deepEqual(applicationGuide(doc)?.steps.map(s=>s.url),[url,url]);
+    const evidence = doc.evidence!.map(({field,url,quote}) => ({
+      field, url, quote_hash: createHash('sha256').update(quote!).digest('hex'),
+    }));
+    assert.deepEqual(applicationGuide({...doc,evidence}),applicationGuide(doc));
+    for (const changed of [
+      [...evidence].reverse(),
+      [{...evidence[0],quote_hash:'0'.repeat(64)},evidence[1]],
+      [{...evidence[0],quote:'New eligibility'},evidence[1]],
+      [{...evidence[0],field:'other'},evidence[1]],
+      [evidence[0],{...evidence[1],url:url+'?edited'}],
+    ]) assert.equal(applicationGuide({...doc,evidence:changed}),null);
     const entry = verifiedGuides[doc.programme_slug];
     assert.equal(applicationGuide(doc)?.audience, entry.audience.text);
     for (const invalid of [[], [1], [0,2]]) {
@@ -60,4 +75,30 @@ test('every editorial record names distinct actions and has review evidence', ()
     assert.equal(new Set(guide.steps.map(s=>s.text)).size,guide.steps.length);
     for(const s of guide.steps) assert.ok(s.text.trim().length>10 && Number.isInteger(s.evidence) && s.evidence>=0);
   }
+});
+
+test('the public hash must represent the exact UTF-8 evidence or stay unconfirmed', () => {
+  const quote = '  Test fee ₦250.\n';
+  const quote_hash = createHash('sha256').update(quote,'utf8').digest('hex');
+  const entry = {field:'fee',url,quote_hash};
+  assert.equal(evidenceHash({...entry,quote}),quote_hash);
+  assert.equal(evidenceHash(entry),quote_hash);
+  assert.equal(evidenceHash({...entry,quote:quote.trim()}),null);
+  assert.equal(evidenceHash({...entry,quote:'   '}),null);
+  assert.equal(evidenceHash({...entry,url:'http://awards.example.org/'}),null);
+  for (const invalid of [undefined,'',quote_hash.toUpperCase(),quote_hash.slice(1),'x'.repeat(64)]) {
+    assert.equal(evidenceHash({...entry,quote_hash:invalid}),null);
+  }
+});
+
+test('redacting fee evidence cannot remove a warning or create a false application prompt', () => {
+  const row = {...doc,fee_required:false,fee_note:null,benefit:null,summary:'Application details.'};
+  const evidence = [{field:'fee',url,quote_hash:'1'.repeat(64)}];
+  assert.equal(needsStagingFeeReview({...row,evidence}),true);
+  assert.equal(needsStagingFeeReview({...row,evidence,fee_review:true}),true);
+  assert.equal(needsStagingFeeReview({...row,evidence,fee_review:false}),false);
+  assert.equal(needsStagingFeeReview({...row,evidence,fee_review:false,fee_required:true}),true);
+  assert.equal(needsStagingFeeReview({...row,evidence,fee_review:false,summary:'Pay a fee.'}),true);
+  assert.equal(needsStagingFeeReview({...row,evidence:[{field:'fee',url,quote:'Pay a fee.'}]}),true);
+  assert.equal(needsStagingFeeReview({...row,evidence:[],fee_review:false}),false);
 });

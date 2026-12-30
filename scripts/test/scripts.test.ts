@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { safeJson } from '../../packages/catalogue/src/web.ts';
 import { eligibilityRuleProblems } from '../../packages/catalogue/src/check.ts';
+import { validateRule } from '../../packages/eligibility/src/engine.ts';
 import { checkCatalogue, screenCatalogue, readVersionMeta, verifyDeploy, verifyBuild, verifyExitCode, selectAll, liveFacts, approvedFacts, type CatalogueRow } from '../lib.ts';
 
 const H = 'a'.repeat(64);
@@ -29,6 +30,28 @@ test('GB-F-041 public catalogue excludes malformed eligibility rules but allows 
   assert.deepEqual(eligibilityRuleProblems({ eligibility: { rule: age } }), []);
   const invalid = eligibilityRuleProblems({ eligibility: { rule: leaf('citizenship', 'NGA') } });
   assert.ok(invalid.some((problem) => problem.includes('unknown_value')), invalid.join('\n'));
+});
+test('0042 public eligibility accepts a reference from R21 while authoring still requires the original quote', () => {
+  const url = 'https://lifecycle.example.org/p1717';
+  const quote_hash = '228c78811f37f39609dfce6440200536782cc9823ec5fd4894b92c303fe1ed7b';
+  const rule = (evidence: unknown) => ({ kind: 'all', children: [
+    { kind: 'pred', id: 'year', verified: true, pred: { field: 'level', value: ['200L', '300L'] }, evidence },
+  ] });
+  const problems = (evidence: unknown) => eligibilityRuleProblems({ eligibility: { rule: rule(evidence) } });
+  const raw = { url, quote: 'Only 200L and 300L students may apply.' };
+  assert.deepEqual(validateRule(rule(raw)), []);
+  assert.deepEqual(problems(raw), []);
+  for (const bad of [{url, quote:'   '}, {url:'http://example.org/',quote:'A rule'}]) {
+    assert.ok(validateRule(rule(bad)).some(p => p.code === 'missing_evidence'));
+    assert.match(problems(bad).join(), /missing_evidence/);
+  }
+  assert.deepEqual(validateRule(rule({ url, quote_hash })).map(p => [p.code,p.severity]), [['missing_evidence','error']]);
+  assert.deepEqual(problems({ url, quote_hash }), []);
+  for (const evidence of [
+    { quote_hash }, { url: ' ', quote_hash }, { url: 'invalid', quote_hash }, { url: 'http://example.org', quote_hash },
+    { url, quote_hash: quote_hash.toUpperCase() }, { url, quote_hash: quote_hash.slice(1) },
+    { url, quote_hash: 'g'.repeat(64) }, { url, quote_hash: [quote_hash] }, { url, quote_hash, quote: '' },
+  ]) assert.match(problems(evidence).join(), /children\[0\]\.evidence: missing_evidence/);
 });
 test('LOG-05a two open cycles of one programme no longer freeze the build; the same cycle twice does', () => {
   assert.deepEqual(checkCatalogue([mk('nnpc'), mk('nnpc'), ...many(30)], 32), []);

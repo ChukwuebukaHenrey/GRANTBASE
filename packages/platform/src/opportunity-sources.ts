@@ -23,8 +23,8 @@ export const sources = {
   },
 } as const;
 
-export type SourceKey = keyof typeof sources;
-export type OpportunityLead = {
+type SourceKey = keyof typeof sources;
+type OpportunityLead = {
   external_id: string;
   url: string;
   title: string;

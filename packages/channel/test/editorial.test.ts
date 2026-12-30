@@ -188,6 +188,7 @@ test('foreign restrictions and contradictory exclusion evidence block eligibilit
 
 test('paid and unclear applications are held while other incidental costs can be disclosed', () => {
   reject(listing({ fee_required: true }));
+  reject(listing({ fee_review: true, summary: 'Applicants pay an admin fee.' }));
   reject(listing({ fee_note: 'Application costs are unconfirmed.' }));
   reject(listing({ fee_note: 'No application fee unless applying from Nigeria.' }));
   reject(listing({ summary: 'This scholarship requires a processing fee before applications can be submitted.' }));

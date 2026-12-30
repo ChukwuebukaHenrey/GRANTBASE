@@ -45,7 +45,7 @@ export function graduateOverlap(a: string, b: string): boolean {
  *  `secondary`, `masters` and `phd` are also study_level codes; `phd` is stored as `doctorate` here. */
 export const EDU_LEVELS: Record<string, number> = { secondary: 1, ond: 2, nce: 2, hnd: 3, bachelor: 4, pgd: 4.5, masters: 5, doctorate: 6 };
 /** Spellings accepted for the same qualification (taxonomy code or older engine spelling -> canonical key). */
-export const EDU_ALIASES: Record<string, string> = { master: 'masters', phd: 'doctorate' };
+const EDU_ALIASES: Record<string, string> = { master: 'masters', phd: 'doctorate' };
 export const normEdu = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const k = Object.hasOwn(EDU_ALIASES, v) ? EDU_ALIASES[v] : v;

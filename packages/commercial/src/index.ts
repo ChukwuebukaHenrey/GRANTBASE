@@ -2,7 +2,7 @@
 // Reports never claim people reached on third-party platforms, site visits on the organiser's side, or applications.
 
 export interface ClickRow { token: string | null; channel: string; is_filtered: boolean; at: string; placement_id?: number | null }
-export interface SponsorReport {
+interface SponsorReport {
   raw_clicks: number; filtered_out: number; filtered_clicks: number;
   token_unique_clicks: number; by_channel: Record<string, number>; by_day: Record<string, number>;
   definitions: Record<string, string>; not_measured: string[];

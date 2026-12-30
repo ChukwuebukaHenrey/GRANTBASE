@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Page } from 'playwright';
+import type { Page } from '@playwright/test';
 import type { Card, CardItem } from './types.ts';
 import { citron, clay, forest, illustration, ivory } from './artwork.ts';
 

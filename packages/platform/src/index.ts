@@ -86,7 +86,7 @@ export async function unsubscribeToken(email: string, secret: string): Promise<s
   return b64url((await hmac(secret, 'unsub:' + email.trim().toLowerCase())).slice(0, 16));
 }
 
-export type UaClass = 'browser' | 'bot' | 'scanner' | 'preview';
+type UaClass = 'browser' | 'bot' | 'scanner' | 'preview';
 const SCANNER = /(safelinks|barracuda|mimecast|proofpoint|symantec|forcepoint|trendmicro|microsoft office|outlook-ios-linkscanner|google-safety|bitdefender|zscaler|urlscan|netcraft|sophos|trustwave|paloalto)/i;
 const PREVIEW = /(whatsapp|telegrambot|facebookexternalhit|twitterbot|slackbot|linkedinbot|discordbot|skypeuripreview|applebot)/i;
 // "bot" counts only as a word-ish token (Googlebot, bingbot/2.0, AhrefsBot, "bot;" ...), never inside a brand or model name.
@@ -121,14 +121,14 @@ export function classifyRequest(ua: string | null | undefined, headers?: { get(n
 }
 
 // ---------------------------------------------------------------- redirect target safety (GB-F-011, SEC-02)
-export interface ApprovedHosts {
+interface ApprovedHosts {
   /** The organisation's own domain: the target host may equal it or its www. twin. Other subdomains are NOT trusted (SEC-44). */
   orgDomain?: string | null;
   /** Hosts explicitly trusted for this listing (exact match only): the organisation's admin-listed subdomains and the host of an
    *  admin-approved link. Returned by go_resolve as allowed_domains. */
   allowedHosts?: readonly string[] | null;
 }
-export type SafeTarget = { ok: true; href: string; host: string } | { ok: false; reason: string };
+type SafeTarget = { ok: true; href: string; host: string } | { ok: false; reason: string };
 
 /** Normalise a configured domain: trim, lowercase, strip ONE trailing dot. Returns null for anything that is not a plain ASCII hostname. */
 export function normaliseHost(h: unknown): string | null {
@@ -174,13 +174,13 @@ export function safeTarget(input: unknown, approved: ApprovedHosts): SafeTarget 
 }
 
 // ---------------------------------------------------------------- /go decision (ADR-14), fail closed
-export interface GoState {
+interface GoState {
   dbReachable: boolean; found?: boolean; status?: string; blocklisted?: boolean; allowed?: boolean;
   riskScore?: number; publishedHoursAgo?: number;
   /** The approved target and the hosts it must match, as returned by the database (latest approved snapshot). */
   url?: string | null; approved?: ApprovedHosts;
 }
-export type GoAction = 'redirect' | 'interstitial' | 'blocked' | 'closed' | 'not_found';
+type GoAction = 'redirect' | 'interstitial' | 'blocked' | 'closed' | 'not_found';
 
 export function decideRedirect(s: GoState): { action: GoAction; reason: string } {
   if (s.blocklisted) return { action: 'blocked', reason: 'listing withdrawn or unsafe' };

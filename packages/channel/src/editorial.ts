@@ -122,7 +122,7 @@ function supportsFunding(benefit: string, quotes: string[]): boolean {
 function knowsFee(doc: PublicDoc): boolean {
   const note = doc.fee_note ?? '';
   const feeText = [note, doc.summary, doc.benefit, ...(doc.evidence ?? []).map(e => e.quote)].filter(Boolean).join('\n');
-  if (doc.fee_required !== false || FEE.test(feeText.replace(NO_FEE, ' ')) || /\b(?:no application fee|free to apply)\b[^.!?]*\b(?:except|unless|if)\b/i.test(note)) return false;
+  if (doc.fee_review || doc.fee_required !== false || FEE.test(feeText.replace(NO_FEE, ' ')) || /\b(?:no application fee|free to apply)\b[^.!?]*\b(?:except|unless|if)\b/i.test(note)) return false;
   // Extra costs (such as visa or test charges) don't require payment to submit the application.
   return freeToApply(doc) === true || /\b(?:no application fee|free to apply|application (?:is free|process is free))\b/i.test(note);
 }
@@ -216,8 +216,9 @@ function candidate(doc: EditorialDoc, now: number, demo: boolean): Candidate | n
       typeof doc.summary !== 'string' || /[<>\p{Cf}]/u.test(doc.summary) ||
       (!demo && ('fixture_marker' in doc || [title, doc.org_name, doc.summary, benefit].some(s => s && FIXTURE.test(s))))) return null;
   const evidence = doc.evidence;
-  if (!Array.isArray(evidence) || evidence.some(e => !e || typeof e.field !== 'string' || typeof e.quote !== 'string' ||
-      !e.quote.trim() || !safeUrl(e.url, demo) || (!demo && FIXTURE.test(e.quote))) || !knowsFee(doc)) return null;
+  if (!Array.isArray(evidence) || !evidence.every((e): e is typeof e & {quote:string} =>
+      !!e && typeof e.field === 'string' && typeof e.quote === 'string' && !!e.quote.trim() &&
+      !!safeUrl(e.url, demo) && (demo || !FIXTURE.test(e.quote))) || !knowsFee(doc)) return null;
 
   const checkedAt = timestamp(doc.last_checked_at);
   if (!Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > 30 * 24 * HOUR) return null;

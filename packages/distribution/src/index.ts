@@ -8,8 +8,8 @@ const RANK: Record<Priority, number> = { P0: 0, P1: 1, P2: 2, P3: 3, P4: 4 };
 const MARKETING = new Set<Priority>(['P3', 'P4']);
 
 export interface QueuedMessage { id: string; member: string; priority: Priority; dedupeKey: string; createdAt: number }
-export interface Quota { remainingToday: number; reservedForP0P1: number; hourlyCap?: number }
-export interface AllocState { sentKeys: Set<string>; suppressed: Set<string>; unsubscribedMarketing: Set<string> }
+interface Quota { remainingToday: number; reservedForP0P1: number; hourlyCap?: number }
+interface AllocState { sentKeys: Set<string>; suppressed: Set<string>; unsubscribedMarketing: Set<string> }
 
 export function allocate(queue: QueuedMessage[], quota: Quota, state: AllocState) {
   const send: QueuedMessage[] = [], defer: QueuedMessage[] = [], drop: Array<{ id: string; reason: string }> = [];

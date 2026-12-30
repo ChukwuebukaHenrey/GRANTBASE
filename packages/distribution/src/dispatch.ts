@@ -83,8 +83,7 @@ export async function dispatchOnce(d: DispatchDeps): Promise<{ sent: number; fai
 }
 
 // ---------------------------------------------------------------- template rendering
-export interface CycleContext { programme_name: string; label: string; deadline_at?: string; page_url: string; go_url?: string; status?: string }
-export interface Templates { [name: string]: { subject: string; html: string; text: string } }
+interface Templates { [name: string]: { subject: string; html: string; text: string } }
 
 export function renderTemplate(t: Templates, name: string, vars: Record<string, string>): { subject: string; html: string; text: string } {
   const tpl = t[name];

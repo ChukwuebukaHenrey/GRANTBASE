@@ -1,11 +1,11 @@
 // WCAG 2.2 AA scan (axe-core) on every page at three viewports. Violations are written to
 // tests/e2e/artifacts/axe/<project>-<page>.json with impact; the test fails when any exist (known ones are marked).
 import { test, expect, AUDIT_PAGES, seedSession, isolate, known, ART } from './lib/base.ts';
-import { createRequire } from 'node:module';
+import axe from 'axe-core';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const axeSource = axe.source;
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 /** Page key -> known finding. Entries appear only after a run showed the violation (see docs/audit/QA-H1.md). */

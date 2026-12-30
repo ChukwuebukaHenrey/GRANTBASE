@@ -2,7 +2,7 @@
 // The copy is part of the product's safety case: no verdict may promise eligibility the source does not state.
 import { verdict, type EligibilityInput, type Profile, type Rule, type VerdictResult, VERDICT } from './engine.ts';
 
-export interface SnapshotEligibility { rule: Rule; verified: boolean; source_conflict: boolean; version: number }
+interface SnapshotEligibility { rule: Rule; verified: boolean; source_conflict: boolean; version: number }
 
 /** A rule that has not been encoded by two people (verified=false) is never used for a verdict. */
 export function inputFromSnapshot(e: SnapshotEligibility | null | undefined, completeness: string | null | undefined): EligibilityInput {
@@ -22,7 +22,7 @@ export const VERDICT_COPY: Record<string, { badge: string; tone: 'ok' | 'neutral
     line: 'Based on what you told us, one or more listed requirements don\'t match. If your profile is out of date, update it and check again.' },
 };
 
-export interface FitView { badge: string; tone: string; line: string; reasons: string[]; ask: string[]; advantages: string[] }
+interface FitView { badge: string; tone: string; line: string; reasons: string[]; ask: string[]; advantages: string[] }
 
 /** What the "Check my fit" panel shows. Never claims eligibility from an unverified or conflicting rule.
  *  `reasons` lists unmet required criteria and is non-empty only for the "doesn't match" badge; unknowns are

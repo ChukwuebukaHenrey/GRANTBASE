@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReport, costPerClick, lagosDay, type ClickRow } from '../src/index.ts';
+import { DEFINITIONS, NOT_MEASURED, buildReport, costPerClick, lagosDay, type ClickRow } from '../src/index.ts';
 
 test('report ladder: raw >= filtered >= token-unique, and labels what is not measured', () => {
   const rows: ClickRow[] = [
@@ -13,6 +13,10 @@ test('report ladder: raw >= filtered >= token-unique, and labels what is not mea
   const r = buildReport(rows);
   assert.equal(r.raw_clicks, 5); assert.equal(r.filtered_clicks, 4); assert.equal(r.token_unique_clicks, 2);
   assert.ok(r.raw_clicks >= r.filtered_clicks && r.filtered_clicks >= r.token_unique_clicks);
+  assert.match(DEFINITIONS.filtered_clicks, /scanners.*bots.*10 seconds/);
+  assert.match(DEFINITIONS.token_unique_clicks, /per post/);
+  assert.deepEqual(r.definitions, DEFINITIONS);
+  assert.deepEqual(r.not_measured, NOT_MEASURED);
   assert.ok(r.not_measured.some((s) => /Applications/.test(s)));
   assert.equal(costPerClick(12000, r), 3000);
 });

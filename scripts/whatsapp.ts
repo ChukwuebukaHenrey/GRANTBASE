@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { chromium, type Page } from 'playwright';
+import { chromium, type Page } from '@playwright/test';
 import { listingBoundary } from '../packages/catalogue/src/index.ts';
 import { cyclePath } from '../packages/catalogue/src/routes.ts';
 import { approvedFacts, factsHash, liveFacts } from '../packages/catalogue/src/verify.ts';
 import { postgrest, type CatalogueRow } from './lib.ts';
 import { composePost, timestamp } from '../packages/channel/src/editorial.ts';
+import { channelEvidence } from '../packages/channel/src/evidence.ts';
 import { gallery } from '../packages/channel/src/gallery.ts';
 import { planPost, recheck, reviewId, type Plan } from '../packages/channel/src/pipeline.ts';
 import { renderBrand, renderCard } from '../packages/channel/src/render.ts';
@@ -24,7 +25,12 @@ async function catalogue() {
     throw new Error('Use the approved GrantBase staging site, Supabase project and public anon key.');
   }
   const db = postgrest(url,key,(input,init)=>fetch(input,{...init,redirect:'error',signal:AbortSignal.timeout(12_000)}));
-  return db.selectAll<CatalogueRow>('v_public_cycle?select=doc,snapshot_hash&status=eq.published&order=deadline_at.asc.nullslast,version_id.asc');
+  const rows = await db.selectAll<CatalogueRow>('v_public_cycle?select=doc,snapshot_hash&status=eq.published&order=deadline_at.asc.nullslast,version_id.asc');
+  const scholarships = rows.filter(row => row.doc.type === 'scholarship');
+  if (!scholarships.some(r => r.doc.evidence?.some(e => e.quote_hash))) return scholarships;
+  const file = join(root,'evidence.json');
+  if (!existsSync(file)) throw new Error('Staff evidence is required. See WHATSAPP_CHANNEL_REPORT.md.');
+  return channelEvidence(scholarships,JSON.parse(await readFile(file,'utf8')));
 }
 
 async function atomicFolder(destination:string, write:(folder:string)=>Promise<void>) {
@@ -78,7 +84,7 @@ async function demo(page:Page) {
 }
 
 async function preview(page:Page, kind:Card['kind'], due:Date) {
-  const rows = (await catalogue()).filter(row => row.doc.type === 'scholarship');
+  const rows = await catalogue();
   const selected: CatalogueRow[] = [];
   let count = 0;
   async function stage(plan:Plan) {

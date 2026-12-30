@@ -5,7 +5,7 @@ export const MARKER = 'GRANTBASE-FIXTURE-DO-NOT-PUBLISH';
 const WAT_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 /** YYYY-MM-DD of `now` in WAT, shifted by `days`. */
-export function watDate(now, days = 0) {
+function watDate(now, days = 0) {
   const [y, m, d] = WAT_FMT.format(now).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }

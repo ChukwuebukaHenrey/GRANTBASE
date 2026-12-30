@@ -26,6 +26,7 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm run check:intake
+      - run: npm run check:dead
       - run: pip install pyyaml && python3 scripts/check-openapi.py
       - run: npm test
       - name: Check the bundled Edge Function and exercise offline dispatch

@@ -6,7 +6,7 @@ import { validateRule } from '../../eligibility/src/engine.ts';
 export function eligibilityRuleProblems(doc: { eligibility?: { rule?: unknown } | null }): string[] {
   const rule = doc.eligibility?.rule;
   if (rule === undefined || rule === null) return [];
-  return validateRule(rule)
+  return validateRule(rule, 'public-snapshot')
     .filter((problem) => problem.severity === 'error')
     .map((problem) => `${problem.path}: ${problem.code} (${problem.message})`);
 }

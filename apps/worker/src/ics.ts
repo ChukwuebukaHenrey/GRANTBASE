@@ -1,5 +1,5 @@
 // RFC 5545 calendar feed for saved deadlines. Minimal fields only (title, deadline, link): v3 §11.
-export interface CalRow { title: string; label: string; deadline_at: string | null; deadline_tz: string; url: string }
+interface CalRow { title: string; label: string; deadline_at: string | null; deadline_tz: string; url: string }
 
 const escText = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}/, '').replace(/Z?$/, 'Z');

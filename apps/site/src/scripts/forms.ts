@@ -1,7 +1,7 @@
 // Shared behaviour for public forms (docs/05 "Shared form states").
 import { connectVerification } from './turnstile';
 
-export const FORM_COPY = {
+const FORM_COPY = {
   sending: 'Sending…',
   403: 'Please complete the verification check.',
   429: 'Too many requests. Try again in a minute.',
@@ -11,10 +11,10 @@ export const FORM_COPY = {
   fallback: 'Something went wrong. Please try again.',
 } as const;
 
-export interface PostResult { ok: boolean; message: string; reference?: string }
+interface PostResult { ok: boolean; message: string; reference?: string }
 
 /** Only the expected acknowledgement for this endpoint may clear a form. Never retry a write automatically. */
-export async function postForm(endpoint: string, body: Record<string, unknown>): Promise<PostResult> {
+async function postForm(endpoint: string, body: Record<string, unknown>): Promise<PostResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {

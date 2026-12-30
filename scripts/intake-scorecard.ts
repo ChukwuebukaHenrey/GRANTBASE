@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { applicationGuide } from '../packages/catalogue/src/application-guide.ts';
+import { applicationGuide, evidenceHash } from '../packages/catalogue/src/application-guide.ts';
 import type { PublicDoc } from '../packages/catalogue/src/index.ts';
 
 // Only accepts an existing public export. No service role, network or private data.
@@ -17,8 +17,11 @@ for (const doc of open) {
   const lines=(doc as PublicDoc & {source_lines?:Record<string,number>}).source_lines;
   for (const fields of [['eligibility'],['benefit','funding'],['fee'],...(doc.deadline_at||doc.deadline_on ? [['deadline']] : [])]) {
     checked++;
-    const found = fields.some(f => lines?.[f] || doc.evidence?.some(e =>
-      e.field.split('.')[0]===f && e.quote.trim() && e.url.startsWith('https://')));
+    const found = fields.some(f => {
+      const line = lines?.[f];
+      return (typeof line === 'number' && Number.isInteger(line) && line > 0) ||
+        doc.evidence?.some(e => e.field.split('.')[0]===f && evidenceHash(e));
+    });
     if (!found) missing++;
   }
 }

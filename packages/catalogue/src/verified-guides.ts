@@ -10,7 +10,7 @@ export const verifiedGuides: Record<string, {
 }> = {
   'vienna-biocenter-talents-for-future': {
     audience: { text: 'Students in eligible countries including Nigeria with limited access to research. Complete two years by 31 May 2027 and stay enrolled at the start.', evidence: [1, 2, 3, 5] },
-    fingerprint: 'q7pBKoRpdMExu47VGbA6tQzO9ZwQLsKMAczq62gXXPY',
+    fingerprint: 'fXWTxKxmjAD0gK7O01BWiHiYJDvV3bdCqf27ZnJ8KlY',
     version: 1,
     route: 'Vienna BioCenter online application',
     summary: 'Check your university and research experience against the eligibility rules before opening the online application.',
@@ -23,7 +23,7 @@ export const verifiedGuides: Record<string, {
   },
   'world-press-photo-contest': {
     audience: { text: 'Professional photojournalists and documentary photographers with dated proof of their professional status.', evidence: [1, 2] },
-    fingerprint: 'Z_SctF6re3KJ6V0ByjkXPz_phANKrDdOHhcEVe6R6rc',
+    fingerprint: 'fdBHIryinKo2GPM7Wof6yvlTr9r33mJv-JBjwZnj3rw',
     version: 2,
     route: 'Picter via World Press Photo',
     summary: 'Prepare proof of your professional status before entering through the organiser’s Picter route.',
@@ -35,7 +35,7 @@ export const verifiedGuides: Record<string, {
   },
   'cern-openlab-summer-student-programme': {
     audience: { text: 'Full-time computing or related students with six semesters completed by summer. Prior CERN participation can disqualify you.', evidence: [2, 3, 4, 5] },
-    fingerprint: 'MvIsRAKZnFNDPDHMLj9KMhymCpk1uye3r_OIwfkBm3Q',
+    fingerprint: '2ZJ9FfVfm4Lb8lGlXfpC5bjuwBu2cZp0S3zjg-PQugE',
     version: 4,
     route: 'CERN’s vacancy for the 2027 Openlab intake',
     summary: 'Read the Openlab vacancy and establish your academic eligibility before submitting an application.',
@@ -48,7 +48,7 @@ export const verifiedGuides: Record<string, {
   },
   'mext-nigeria-teacher-training': {
     audience: { text: 'Teachers generally born on or after 2 April 1992 who will have at least five years of teaching experience by 1 October 2027.', evidence: [1, 2] },
-    fingerprint: 'WvazXfzPbuTNZuyFNWtTo4kdr4LuXb-5GGIGH0ukwgc',
+    fingerprint: 'RIpFmgpoSdmrYA9cFUM9FJAJgbaPYz9cRuji0FqIrrs',
     version: 5,
     route: 'Paper submission to the Embassy of Japan in Abuja',
     summary: 'Use the embassy’s 2027 Teacher Training notice for the application instructions. Submit the hard copy in person or by post.',
@@ -62,7 +62,7 @@ export const verifiedGuides: Record<string, {
   },
   'nnpc-totalenergies-international-scholarship': {
     audience: { text: 'Nigerian graduates who completed NYSC and earned at least a second-class upper degree within the past five years.', evidence: [2, 3, 4] },
-    fingerprint: 'haAL8xv237jo2BXBWCZVBiBN0iDFc2xcR2bNM6YSBxo',
+    fingerprint: 'AO1ULFu7Cx7jl7Y6PvHcfQlwZLFWI5tKSlKHKPZNFRk',
     version: 8,
     route: 'TotalEnergies’ Nigerian scholarship portal',
     summary: 'Use the international scholarship listing on the TotalEnergies portal after checking your degree and NYSC eligibility.',
@@ -75,7 +75,7 @@ export const verifiedGuides: Record<string, {
   },
   'cosmo-hacks': {
     audience: { text: 'Students worldwide in the school division (ages 13 to 18) or the university division (undergraduate to PhD).', evidence: [0, 1] },
-    fingerprint: '6pOyactWCIMwZs_L2LeS_UXQXNEluuj5dd7fpIckL4Y',
+    fingerprint: 'DMaxzYYQrgRf9XCvp2npnEGAotpaioDYX9Xtc3Zdcpo',
     version: 10,
     route: 'Devpost via the Cosmo Hacks organiser',
     summary: 'Choose your division, register through the organiser and plan a project demo before the shared registration and submission cutoff.',
@@ -89,7 +89,7 @@ export const verifiedGuides: Record<string, {
   },
   'checkpoint-01-games-for-good': {
     audience: { text: 'Young people aged 13 to 18 anywhere in the world. This event runs online.', evidence: [0, 2] },
-    fingerprint: 'WJPKYdViagtkNZLcTFv2iH1h6OqlDNOydiFskYWXJl8',
+    fingerprint: '1jEHmejOsS0ZGLIgQgVE6W620fPPGHIzk0RD-gqQTxs',
     version: 11,
     route: 'Devpost via the Checkpoint organiser',
     summary: 'Use the organiser’s event link for the Devpost rules and submission. Kickoff is at 1 pm WAT on 8 January, two days before submissions close.',
@@ -103,7 +103,7 @@ export const verifiedGuides: Record<string, {
   },
   'gates-cambridge-january': {
     audience: { text: 'Non-UK citizens applying for an eligible Cambridge PhD, full-time MLitt or qualifying one-year postgraduate course.', evidence: [2, 3] },
-    fingerprint: 'Ys1N4sB4HMrfbcfJzpW6ThPm30AS6ZuXyGIv0KML5dY',
+    fingerprint: '27a_GUvyweckML2SK548E3xl_I4rGNQnd5dIA23hT2E',
     version: 14,
     route: 'Funding section of the Cambridge course application',
     summary: 'Start by checking your course in the Cambridge Course Directory. The January date applies only to courses using that funding round.',
@@ -115,7 +115,7 @@ export const verifiedGuides: Record<string, {
   },
   'desy-summer-student-programme': {
     audience: { text: 'Students in physics, related sciences or computing who will have studied full-time for three years by summer and stay enrolled throughout.', evidence: [1, 2] },
-    fingerprint: '9z89wLO5RNr9UzBx9l9oHN1xFP5hIGSel9fNZQGlJMA',
+    fingerprint: 'Sc11EwU64LsPbsTe83eoYSmr7fFkxtmShT2zAIlQbQg',
     version: 15,
     route: 'DESY Summer Student Programme application',
     summary: 'Check whether your degree stage and enrolment fit the programme, then use the 2027 application on the DESY site.',
@@ -128,7 +128,7 @@ export const verifiedGuides: Record<string, {
   },
   'kaust-visiting-student-research': {
     audience: { text: 'Undergraduates in year three or above and master’s students. You need a GPA equivalent to 3.5/4 and proof of English proficiency.', evidence: [1] },
-    fingerprint: 'CNpT0LEUGGqKxwqhKlQc7cJOAW2Ye8rbU1vblSRCFFg',
+    fingerprint: 'H55Eh_81PtQDrfh1VwlxGTBDcHMIe0anbyOC7YpX5fg',
     version: 17,
     route: 'KAUST faculty-project application',
     summary: 'Choose a faculty project and apply for a two- to six-month placement. Applications run year-round.',
@@ -141,7 +141,7 @@ export const verifiedGuides: Record<string, {
   },
   'ista-scientific-internships': {
     audience: { text: 'Students and recent graduates in science, maths, computing or a related field. You cannot have another job or other funding during the internship.', evidence: [1, 2, 3] },
-    fingerprint: 'Y-YTjqrlL0f6qSz1hNNfhmZ6E5UjBpt-q8FQMH96C08',
+    fingerprint: 'yjR1HPardKUy1yzmTE4rke4MWb1CWzC39lTApUu9b9k',
     version: 18,
     route: 'Email the ISTA group leader or staff scientist',
     summary: 'Choose a group that matches your research interests. Prepare a PDF CV, your motivation and proposed dates for the email.',
@@ -154,7 +154,7 @@ export const verifiedGuides: Record<string, {
   },
   'notion-education-individual': {
     audience: { text: 'Students at accredited institutions in the World Higher Education Database. Use your school email as your primary Notion address.', evidence: [1, 3] },
-    fingerprint: '0xtF1GjQ5mKDHtZ9q0NbvopOWaCKD_6G2OpGIAY3l0A',
+    fingerprint: 'izH-k5eHqF5qEdHGTCpPny8gOHY0dT-8V5gFCInnxNI',
     version: 19,
     route: 'Notion web or desktop account',
     summary: 'Upgrade one workspace through your Notion account using an eligible school email.',
@@ -169,7 +169,7 @@ export const verifiedGuides: Record<string, {
   },
   'syntax-hacks-2026': {
     audience: { text: 'Secondary school and university students aged 13 or over, subject to the standard Devpost exclusions.', evidence: [0] },
-    fingerprint: 'OXgxNs3bPrSZLO4RW_AHT9hNhnKLN7OQ2YBEc3afu3s',
+    fingerprint: '_-pjiavyBY_5URAZdnmInzVO62imQdxO4nqyFXFSD2M',
     version: 22,
     route: 'Devpost via the Syntax Hacks organiser',
     summary: 'Choose whether to build solo or form a team. Register and prepare your submission for the same cutoff.',
@@ -183,7 +183,7 @@ export const verifiedGuides: Record<string, {
   },
   'rockefeller-surf': {
     audience: { text: 'Undergraduates at the equivalent of second or third year. International applicants can take part.', evidence: [1, 2] },
-    fingerprint: 'j0GswElrOhJYS_dC-pKTyZEhCn2esFlQDvRuGV4Am38',
+    fingerprint: 'y9o8cc27KOD37IVs6F9zDXruep_lrZkZ6eg7lhSAF2c',
     version: 24,
     route: 'Rockefeller University’s SURF online application',
     summary: 'Check that your year of study fits the programme and that you can spend the full placement in New York.',
@@ -197,7 +197,7 @@ export const verifiedGuides: Record<string, {
   },
   'thiel-fellowship': {
     audience: { text: 'Applicants aged 22 or younger who have no university degree and can show progress on a project. Students must leave school to accept.', evidence: [2, 3, 4] },
-    fingerprint: '9RduRIMT7B44uxdX_UxoipCfVb8h4ygfwp-gtJQfJMU',
+    fingerprint: 'qu6k2cJW-Ra_3RBCJvENqYGgWD3ZTQsXUQU5SxJ0Q4w',
     version: 25,
     route: 'Thiel Fellowship year-round application',
     summary: 'Gather evidence of progress on your project before applying. Enrolled students can apply while continuing their studies.',
@@ -208,22 +208,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Decide whether you could leave school if offered the fellowship before accepting it.', evidence: 3 },
     ],
   },
-  'yc-spring-2027': {
-    audience: { text: 'Founders anywhere, including current students. If selected, plan to work full-time on the startup during and after the programme.', evidence: [4, 5] },
-    fingerprint: '5r5nG3ZfzzPlm9Cut88sCTIYFqvrdEzSJn3esUPZcxE',
-    version: 26,
-    route: 'Y Combinator’s Spring 2027 application',
-    summary: 'Apply for the Spring 2027 batch and decide in advance whether the founders could work full-time if accepted.',
-    watchOut: 'YC charges no participation fee. The investment involves equity, and the batch takes place in San Francisco.',
-    steps: [
-      { text: 'Confirm whether the founders can work full-time on the company during the batch and afterwards.', evidence: 5 },
-      { text: 'Submit the application by 5 am WAT on 16 February 2027 for on-time consideration.', evidence: 1 },
-      { text: 'If you miss the on-time cutoff, you can still submit. YC gives no firm response timeline for late applications.', evidence: 2 },
-    ],
-  },
   'bridport-prize-short-story': {
     audience: { text: 'Writers from any country who are at least 16 years old.', evidence: [1] },
-    fingerprint: 'A2JoDAut4aew15-z7ze6okpryLWI6dnqhu1n6lKaAqE',
+    fingerprint: 'eMdolW63g6wXQroFAytUxvmEUkqV-DFsNzDWnhDC5ms',
     version: 29,
     route: 'Bridport Prize short-story competition',
     summary: 'Use the short-story competition page for the rules and entry. Budget for the per-story entry fee.',
@@ -236,7 +223,7 @@ export const verifiedGuides: Record<string, {
   },
   'bristol-think-big-scholarships': {
     audience: { text: 'Overseas fee payers who have applied for a qualifying undergraduate or master’s course at Bristol. An offer can follow later.', evidence: [2, 3] },
-    fingerprint: 'K6oSp2T5w3CN9V7BFsZzsod9KydOQxaDV1e70ws04Bs',
+    fingerprint: 'eZ_iiA8yYFarj9MV79XNFvJFaWqkqKm_KPOxq7IN9hU',
     version: 31,
     route: 'Bristol course application, then the Think Big form',
     summary: 'Apply to an eligible Bristol course first. You can then submit the scholarship form while you wait for your admission decision.',
@@ -250,7 +237,7 @@ export const verifiedGuides: Record<string, {
   },
   'diamond-challenge-high-school-entrepreneurs': {
     audience: { text: 'Teams of two to four secondary students aged 14 to 18 at the deadline, with an adviser aged 21 or older.', evidence: [3] },
-    fingerprint: 'q5KsjOoEftAp61Hjwbhb-8vV9dCvMz81WY4nGpwjyGE',
+    fingerprint: '0Du6vyGAPuuBAPhj8RZ4NnJJx22aoFqXmx-5HTqH0HA',
     version: 32,
     route: 'Diamond Challenge team entry',
     summary: 'Build an eligible team with an adult adviser, then check whether an in-person pitch or a recorded pitch works for your team.',
@@ -263,7 +250,7 @@ export const verifiedGuides: Record<string, {
   },
   'drk-social-enterprise-funding': {
     audience: { text: 'Organisations operating in Africa, Europe, India or the United States. Check the foundation’s other funding requirements.', evidence: [1] },
-    fingerprint: 'ScQDIs7KkwWFmp47oZfG97cOr7aJ2Ab0FVmMBT4P2mw',
+    fingerprint: 'DywWnoBBNxOScc5WFlgf5dQp6yaCNL7c8WviDb2kGBo',
     version: 33,
     route: 'DRK Foundation’s rolling application',
     summary: 'Start by checking where your organisation operates and whether DRK’s funding model suits it.',
@@ -276,7 +263,7 @@ export const verifiedGuides: Record<string, {
   },
   'emai-artificial-intelligence-tuition-waiver': {
     audience: { text: 'Applicants with at least 180 ECTS in a qualifying technical field. Check the separate maths, programming and computing credit minimums.', evidence: [3, 4, 5, 6] },
-    fingerprint: 'ciztqOBRPg0i3zWOy4JfrqAxKkzQF60lbe9DGNEK1oE',
+    fingerprint: 'G5zOKDMuIrGaz10PUCmaoQCGKZxGPqx-Ld07fuSP7Gg',
     version: 34,
     route: 'UPF admissions for the EMAI tuition waiver',
     summary: 'Check your degree and transcript against the eligibility rules before applying to the tuition-waiver round.',
@@ -291,7 +278,7 @@ export const verifiedGuides: Record<string, {
   },
   'embo-postdoctoral-fellowships': {
     audience: { text: 'PhD holders moving countries for research. Check the two-year limit after your PhD and the first-author publication requirement.', evidence: [2, 3, 4, 5] },
-    fingerprint: '3E09rFqQyEqnPv8nCywb_bK1-FDRHolm3Lz8xKlL1m4',
+    fingerprint: '9fJYn7cCfnoONQGdn6BjlhElJpHZf3-u_I2ImeAF9Eg',
     version: 35,
     route: 'EMBO fellowship application with a host laboratory',
     summary: 'Check that your move and your publication record qualify before committing to a host laboratory.',
@@ -306,7 +293,7 @@ export const verifiedGuides: Record<string, {
   },
   'europubhealth-erasmus-mundus-scholarship': {
     audience: { text: 'Graduates with a bachelor’s degree worth 180 ECTS or equivalent who meet the language requirements. Previous EMJM scholars are excluded.', evidence: [2, 3, 5, 7] },
-    fingerprint: 'j5kwOuIzzuRzbbLkczNKVIJOIWhyr91ErERaS429bSk',
+    fingerprint: '_u5_v5-2QViqiSFIx2KHZOUs7d_aDiyc8WxlAjZY4w4',
     version: 37,
     route: 'eMundus through Europubhealth+',
     summary: 'Choose your study countries, check the language rules and complete the English-language application in eMundus.',
@@ -320,7 +307,7 @@ export const verifiedGuides: Record<string, {
   },
   'eui-economics-phd-italian-government-grants': {
     audience: { text: 'Nigerians are among the eligible nationalities. Applicants who also hold citizenship of an EU country cannot receive this scholarship.', evidence: [3, 4] },
-    fingerprint: 'hLN2OOiK4cP_FeO1I2c_VV_joiES4cLfzrv68jnpD3U',
+    fingerprint: 'oP4FCM8F437PZO-pPU2NeGHODvO-LGjetq2Mb5mcnZY',
     version: 39,
     route: 'EUI PhD application with the Grants for Foreigners option',
     summary: 'Apply for the Economics PhD and use the Italian government funding option that lists NGA for Nigeria.',
@@ -333,7 +320,7 @@ export const verifiedGuides: Record<string, {
   },
   'femi-bewaji-undergraduate-scholarship': {
     audience: { text: 'Nigerians aged 15 to 24 living in Nigeria, already studying at a public university. Check the financial need and 3.0/4 CGPA rules.', evidence: [0, 1, 2, 7, 9] },
-    fingerprint: 'UQE18pilkZsgSoxPeq_tSzVtyJujklibM-FgS3ejxvA',
+    fingerprint: 'ClTXVamn4_xsvllAI8dteiuglorqPswst5e5vWEK-wI',
     version: 40,
     route: 'Femi Bewaji Foundation’s undergraduate scholarship',
     summary: 'Prepare your current academic result and one of the foundation’s accepted proofs of financial need.',
@@ -346,7 +333,7 @@ export const verifiedGuides: Record<string, {
   },
   'hansen-leadership-institute': {
     audience: { text: 'Applicants aged 20 to 25 on 1 July 2027 with at least a year of university study. If no longer enrolled, you must have graduated in 2025 or 2026.', evidence: [2, 3, 4] },
-    fingerprint: 'VzWWeoG6VAbArhcp-CW2VpggGjZDJBXQ9pvdO0RX3Y0',
+    fingerprint: 'uR5BiXhERY1t8lclWfR48v_5HIOlsBoaSTKxJLLaQ4o',
     version: 41,
     route: 'Hansen’s international applicant route',
     summary: 'Gather references early. They are due with the rest of the international application.',
@@ -359,7 +346,7 @@ export const verifiedGuides: Record<string, {
   },
   'gem-geoinformation-erasmus-mundus': {
     audience: { text: 'Applicants with a relevant first or upper second-class degree or equivalent. Final-year students can apply. Check the university ranking rule.', evidence: [3, 4, 5, 7] },
-    fingerprint: '6kc2cggYRkMALQezjtVyX5I5IOiohL5bU3yW9AbCoFQ',
+    fingerprint: '2ztUfp1jTqQnbqF9bCQ43ZOMLYLPU3OmETU_Ni1E704',
     version: 43,
     route: 'GEM Consortium’s application portal',
     summary: 'Check how GEM assesses your degree and eligibility, then apply through the programme portal.',
@@ -373,7 +360,7 @@ export const verifiedGuides: Record<string, {
   },
   'idea-wild-conservation-equipment-grants': {
     audience: { text: 'Conservationists working in the Global South, especially those in areas with limited resources or high biodiversity.', evidence: [2] },
-    fingerprint: '1mIUXZA3l6XrGYsH-ZgQFU-jY8Fpl_OY9YHz1yVLSgg',
+    fingerprint: 'mIC0pwiULrzGrZW8txRuZM14U3kmcavABzZStwOoSAg',
     version: 47,
     route: 'IDEA WILD equipment grant application',
     summary: 'Read the application guidelines, plan your equipment request and identify a U.S. contact who can receive it.',
@@ -386,7 +373,7 @@ export const verifiedGuides: Record<string, {
   },
   'ista-funded-phd': {
     audience: { text: 'Science graduates and final-year students. An HND alone does not qualify. Check the expected top 15% grade standard for Nigeria.', evidence: [4, 5, 6, 7] },
-    fingerprint: 'vDtGCa_UzYfp8jTvdcAkEyz5AyXRv3siGqPgYkClg3s',
+    fingerprint: 'jKVqQkACeciJfSgfTSJ643tZuQY-g7XaKEOrMUuBeW4',
     version: 48,
     route: 'ISTA PhD application portal and referee submissions',
     summary: 'Use the PhD portal for your application and give referees their separate January deadline.',
@@ -399,7 +386,7 @@ export const verifiedGuides: Record<string, {
   },
   'intermaths-erasmus-mundus': {
     audience: { text: 'Graduates in mathematics, applied mathematics, physics or engineering. Previous Erasmus Mundus Joint Master scholarship holders are excluded.', evidence: [2, 3, 4] },
-    fingerprint: 'U-iRisFCcvVgEG5PSGcesoQj0DeZuFcqAFqJ18cz4B8',
+    fingerprint: 'PJdoN5iqipCVvANYZXJqHTh_Jv4hzMUFbXNq5998oGo',
     version: 50,
     route: 'InterMaths degree application for scholarship consideration',
     summary: 'Use the degree application for scholarship consideration and give your referees their separate cutoff.',
@@ -412,7 +399,7 @@ export const verifiedGuides: Record<string, {
   },
   'manchester-global-futures-nigeria-masters': {
     audience: { text: 'Self-funded overseas students based in Nigeria who studied for their bachelor’s in Africa. Check course and study mode exclusions.', evidence: [2, 3, 4, 5] },
-    fingerprint: 'VmSNnrJOJrfQid6kHCq66LuIH5taoN8UuLVkKgIqoWs',
+    fingerprint: 'qI6SS2kTLeCbcDEL-Q385CCWG3PzNcBJL-Q-uQ5i8rE',
     version: 51,
     route: 'Manchester course offer, then an emailed form',
     summary: 'An unconditional offer for a qualifying full-time master’s must come first. Manchester emails the scholarship form to eligible offer-holders.',
@@ -426,7 +413,7 @@ export const verifiedGuides: Record<string, {
   },
   'nottingham-developing-solutions-masters': {
     audience: { text: 'Overseas fee payers based in eligible countries including Nigeria with a full-time master’s offer for September 2027 in a qualifying faculty.', evidence: [3, 4, 5] },
-    fingerprint: 'xGg1Gag5ka85TNfWHYjs-BdHb8KXe-C9231aZ4DYEpg',
+    fingerprint: 'JrtCHr2_oBVGgc51w6GVy2zMyMaLyBAzQ7GbtMZ7SvQ',
     version: 53,
     route: 'Nottingham course offer, then scholarship portal or email',
     summary: 'Get a qualifying master’s offer before applying for funding. The route depends on whether you hold an MRes offer.',
@@ -440,7 +427,7 @@ export const verifiedGuides: Record<string, {
   },
   'mundus-journalism-erasmus-mundus': {
     audience: { text: 'Graduates or final-year students with a relevant degree path, above-average results and at least three months of full-time work in journalism.', evidence: [3, 4, 5, 6] },
-    fingerprint: 'KMcEnbJuQYryWFmeeIHMwqx07LWfi_a_E7Mqpp3yLIk',
+    fingerprint: 'phtw7ENlEPzNugPnYUDt_2w4oxz74CFK-R0X8xiieRw',
     version: 54,
     route: 'Mundus Journalism’s admissions application',
     summary: 'Check your degree, journalism experience and English proficiency before applying for the Erasmus Mundus intake.',
@@ -453,7 +440,7 @@ export const verifiedGuides: Record<string, {
   },
   'perimeter-scholars-international': {
     audience: { text: 'Usually graduates in physics or maths. Other degrees may qualify by exception. Some international applicants must prove English proficiency.', evidence: [2, 3, 4] },
-    fingerprint: 'rb0kJbpKImB7qdi6Zh8B2snHn2vwdpuY4uA7FvM8BmY',
+    fingerprint: 'O_2wRh4Fgj_Ea7d3tn5WmPDm2Oi4LwZEI-aO164ajhU',
     version: 55,
     route: 'Perimeter’s online master’s admissions',
     summary: 'Apply online for admission. The admissions process also considers you for a full scholarship.',
@@ -466,7 +453,7 @@ export const verifiedGuides: Record<string, {
   },
   'pulitzer-global-reporting-grants': {
     audience: { text: 'Journalists in any country, whether employed by a newsroom or working freelance.', evidence: [1] },
-    fingerprint: 'wJmkOyoghUgjlMA_waNC2OXlJJy1HCMFGxKZfBf_JqQ',
+    fingerprint: 'h65skcl3wDc1OWsInCokWBvbcqHDURLJhQ7J63pqJ1M',
     version: 56,
     route: 'Pulitzer Center’s Global Reporting Grants application',
     summary: 'Staff and freelance journalists worldwide can request funding for reporting expenses.',
@@ -478,7 +465,7 @@ export const verifiedGuides: Record<string, {
   },
   'rufford-small-grants-nature-conservation': {
     audience: { text: 'Conservation projects in Nigeria qualify geographically. The fund prioritises master’s and PhD students and recent graduates.', evidence: [1, 2, 3] },
-    fingerprint: 'n6Vl4aa9bYbaAv9EmZBCZW1Sd14YaJf0WOlqPWFZ5kg',
+    fingerprint: 'KS5YHlKz28XvSBNOULSfLE-Az0BPmwg_9-fMkR3Equ8',
     version: 58,
     route: 'Rufford’s grants application portal',
     summary: 'Check your project location and whether you meet Rufford’s career-stage requirements before submitting.',
@@ -491,7 +478,7 @@ export const verifiedGuides: Record<string, {
   },
   'radboud-international-masters-scholarship': {
     audience: { text: 'Applicants outside the EU and EEA with a bachelor’s earned or expected outside the Netherlands and no Dutch degree. Check course exclusions.', evidence: [2, 3, 4] },
-    fingerprint: 'UgbXvMhqHKTOiXtpOLVEQJzUriSX9MywgwLvT2EcxAM',
+    fingerprint: 'SjusT2i4KSt_ZdDNJH_y6k3SfhRjm9rStthUhm7AXoQ',
     version: 59,
     route: 'Scholarship selection in the OSIRIS master’s application',
     summary: 'Select the Radboud Scholarship in OSIRIS as you apply for admission. The initial submission deadline comes before the deadline to complete your file.',
@@ -505,7 +492,7 @@ export const verifiedGuides: Record<string, {
   },
   'wikimedia-nigeria-national-funding-program': {
     audience: { text: 'Wikimedia contributors and groups based in Nigeria. If applying from elsewhere, check the rules for working with Nigerian partners.', evidence: [1, 2] },
-    fingerprint: 'bgToAplTfafVEsXAElKRlQHCip6vpu44tNB0EHCT550',
+    fingerprint: 'DVP_s0mKfjwWU51G4wKMOFvhaxOVT5POK3uLjhJofkc',
     version: 60,
     route: 'Application box on the Wikimedia Nigeria programme page',
     summary: 'Confirm your connection to the Nigerian Wikimedia community and use the application box on the programme page.',
@@ -518,7 +505,7 @@ export const verifiedGuides: Record<string, {
   },
   'st-gallen-global-ideas-competition': {
     audience: { text: 'University students born in 1997 or later studying for a master’s or higher degree in any discipline.', evidence: [1, 2] },
-    fingerprint: 'DJIXiKJe3y0wn4jUM9lz9IVuh1QzE9a9ry_J8hwfi9Y',
+    fingerprint: 'S3C1MA6zz8HsbyF9FgL64ZKGXrxei7p3kaWno9zuxUw',
     version: 62,
     route: 'St. Gallen Symposium’s Global Ideas Competition entry',
     summary: 'Check that your postgraduate enrolment and year of birth qualify. Follow the organiser’s instructions for the solution brief and three-minute video in English.',

@@ -50,13 +50,13 @@ export function countdownTone(deadlineIso: string | null, nowIso: string): 'urge
 }
 
 // ---------------------------------------------------------------- fraud risk score (rules, not ML)
-export interface RiskInput {
+interface RiskInput {
   text: string;                       // source text the editor pasted or extracted
   official_url: string; apply_url?: string | null; contact_email?: string | null;
   org_domain?: string | null; known_funder_domains?: string[];
   claims_government?: boolean; source_is_official_api?: boolean; org_previously_verified?: boolean;
 }
-export interface RiskResult { score: number; signals: string[]; action: 'quarantine' | 'second_review' | 'normal' }
+interface RiskResult { score: number; signals: string[]; action: 'quarantine' | 'second_review' | 'normal' }
 
 const FEE_PATTERN = /\b(processing|registration|verification|application|admin(istrative)?)\s+fee\b|\bpay\s+(a\s+)?fee\b|\bfee\s+of\s+(₦|n|ngn)\s?\d/i;
 const FREEMAIL = /@(gmail|yahoo|hotmail|outlook|aol|proton(mail)?|ymail)\.(com|co\.uk|me)$/i;
@@ -103,6 +103,7 @@ export function disciplineVisible(live: number, newIn14Days: number): boolean {
 // ---------------------------------------------------------------- browse (site build + client filters)
 /** One public catalogue entry: the approved snapshot plus live status (v_public_cycle.doc). */
 export interface PublicDoc {
+  fee_review?: boolean;
   cycle_id: string; programme_slug: string; programme_name: string; type: string; disciplines: string[]; summary: string;
   org_name: string | null; label: string; deadline_at: string | null; deadline_on?: string | null; open_when_checked?: boolean; rolling: boolean; opens_at: string | null;
   benefit: string | null; funding_level: string | null; fee_required: boolean; fee_note: string | null;
@@ -125,12 +126,12 @@ export function freeToApply(d: { fee_required?: unknown; fee_note?: unknown }): 
   return d.fee_required === false && !d.fee_note ? true : null;
 }
 
-export interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
+interface BrowseQuery { type?: string; discipline?: string; level?: string; state?: string;
   closing?: 'week' | 'month'; noFee?: boolean; feeRequired?: boolean; recipientPayment?: boolean; fullyFunded?: boolean; includeClosed?: boolean; sort?: 'deadline' | 'recent' }
 
 /** The facts a filter looks at. Shared by browse() (build time) and the Discover page script (data attributes on each card),
  *  so the client filter cannot drift from the tested rule (docs/CANONICAL_SPEC "browse page must mirror browse"). */
-export interface FilterFacts { type: string; disciplines: string[]; levels: string[]; states: string[]; deadline: string | null; free: boolean | null; recipientPayment?: boolean; funding?: string | null }
+interface FilterFacts { type: string; disciplines: string[]; levels: string[]; states: string[]; deadline: string | null; free: boolean | null; recipientPayment?: boolean; funding?: string | null }
 
 /** One listing against the filters. Empty levels/states never exclude (docs/08); "closing" needs a dated deadline. */
 export function matchesFilters(f: FilterFacts, q: BrowseQuery, nowIso: string): boolean {

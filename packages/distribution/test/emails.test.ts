@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEmail, type CycleCtx } from '../src/emails.ts';
+import { buildDailyDigestPreview, buildEmail, type CycleCtx } from '../src/emails.ts';
 import { marketingCompliant } from '../src/index.ts';
-import { TEMPLATES } from '../src/templates.ts';
+import { EMAIL_TOKENS, TEMPLATES } from '../src/templates.ts';
 import { unsubscribeToken } from '../../platform/src/index.ts';
 import type { OutboxRow } from '../src/dispatch.ts';
 
@@ -266,4 +266,14 @@ test('digest ignores valid sponsor payload unless placements are enabled', async
   const m = await buildEmail(row('weekly_digest','P3',{ week:'w', new:['a'], closing:[],
     sponsor:{name:'Hidden company', url:'https://hidden.example', line:'Advert only'} }), deps);
   assert.doesNotMatch(m.html + m.text, /Hidden company|hidden\.example|Advert only/);
+});
+
+test('dispatcher daily preview keeps the real email design without personal links or closed items', async () => {
+  const message = await buildDailyDigestPreview({ day: '2027-02-10', new: ['w', 'a'], closing: [] }, deps);
+  assert.match(message.text, /TEST PREVIEW/);
+  assert.match(message.text, /Undergrad/);
+  assert.doesNotMatch(message.text + message.html, /Gone Grant|grantbase\.ng\/u\//);
+  assert.equal(message.headers['List-Unsubscribe'], undefined);
+  assert.ok(message.html.includes(EMAIL_TOKENS.brand) && message.html.includes(EMAIL_TOKENS.accent));
+  await assert.rejects(buildDailyDigestPreview({ day: '2027-02-10', new: ['w'] }, deps), /no live items/);
 });

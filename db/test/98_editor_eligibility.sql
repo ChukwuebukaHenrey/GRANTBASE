@@ -58,7 +58,7 @@ begin
     'R20 coverage counts approved snapshots');
   update public.cycle_evidence set quote='Only 300L students may apply.' where id=proof;
   perform t.ok((select not verified and second_encoded_by is null from public.eligibility_spec where cycle_id=cid)
-      and (select doc#>>'{eligibility,rule,evidence,quote}'='Only 200L and 300L students may apply.'
+      and (select not jsonb_path_exists(doc,'$.**.quote') and doc#>>'{eligibility,rule,evidence,quote_hash}'='228c78811f37f39609dfce6440200536782cc9823ec5fd4894b92c303fe1ed7b'
           from public.v_public_cycle where cycle_id=cid), 'R21 edited quotation invalidates working rule only');
   perform t.refused(format('select public.publish_editor_draft(%L,%L)',cid,public.load_editor_draft(cid)->>'revision'),
     'GB086','R22 changed proof cannot be silently published');

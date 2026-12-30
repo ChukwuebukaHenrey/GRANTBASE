@@ -44,7 +44,7 @@ export const stateLabel = (code: string) => label(STATE_LABEL, code);
 
 export const NOT_SPECIFIED ='Not specified by the organiser';
 
-export const FUNDING_LABEL: Record<string, string> = { full: 'Fully funded', partial: 'Partly funded', none: 'No funding' };
+const FUNDING_LABEL: Record<string, string> = { full: 'Fully funded', partial: 'Partly funded', none: 'No funding' };
 
 const label = (map: Record<string, string>, code: string) => map[code] ?? code.replaceAll('_', ' ');
 
@@ -86,7 +86,7 @@ export function isOpen(d: Pick<PublicDoc, 'status' | 'deadline_at' | 'deadline_o
   return !end || Date.parse(end) > Date.parse(nowIso);
 }
 
-export interface ClosedNotice { title: string; body: string }
+interface ClosedNotice { title: string; body: string }
 /**
  * Closed banner (S3). Says only what the data supports (GB-F-030 / LOG-25): which cycle this was and when it closed.
  * "Usually runs every year" appears only when the programme is recorded as annual.

@@ -15,16 +15,35 @@ function permitted(url: string) {
   return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port;
 }
 
+const present = (s: unknown) => typeof s === 'string' && s.trim().length > 0;
+
+// Public exports carry a digest. For older exports preserve the exact UTF-8
+// bytes, including whitespace. A contradictory pair must never validate.
+export function evidenceHash(e: NonNullable<PublicDoc['evidence']>[number]): string | null {
+  if (!e || !permitted(e.url)) return null;
+  if (e.quote !== undefined) {
+    if (typeof e.quote !== 'string' || !e.quote.trim()) return null;
+    const digest = createHash('sha256').update(e.quote).digest('hex');
+    return e.quote_hash === undefined || e.quote_hash === digest ? digest : null;
+  }
+  return typeof e.quote_hash === 'string' && /^[a-f0-9]{64}$/.test(e.quote_hash) ? e.quote_hash : null;
+}
+
 // A programme slug can outlive the intake. Never transplant instructions to
 // another cycle, revision, destination or a reordered set of source citations.
 export function guideFingerprint(doc: PublicDoc) {
+  if (!doc.evidence?.length) return null;
+  const citations = [];
+  for (const e of doc.evidence) {
+    const digest = evidenceHash(e);
+    if (!digest || !present(e.field)) return null;
+    citations.push([e.field, e.url, digest]);
+  }
   return createHash('sha256').update(JSON.stringify([
-    doc.cycle_id, doc.version_id, doc.official_url, doc.apply_url,
-    doc.evidence?.map(e => [e.field, e.url, e.quote]),
+    doc.cycle_id, doc.version_id, doc.official_url, doc.apply_url, citations,
   ])).digest('base64url');
 }
 
-const present = (s: unknown) => typeof s === 'string' && s.trim().length > 0;
 export function applicationGuide(doc: PublicDoc & { application_guide?: Guide }): (Guide & { audience?: string }) | null {
   if (doc.status !== 'published' || !permitted(doc.official_url)) return null;
   const guide = doc.application_guide;
@@ -40,12 +59,12 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
   if (!entry || entry.version !== doc.version_id || entry.fingerprint !== guideFingerprint(doc)) return null;
   if (!present(entry.audience.text) || !entry.audience.evidence.length || !entry.audience.evidence.every(index => {
     const citation = doc.evidence?.[index];
-    return citation?.field.split('.')[0] === 'eligibility' && citation.quote.trim() && permitted(citation.url);
+    return citation?.field.split('.')[0] === 'eligibility';
   })) return null;
   const steps: Guide['steps'] = [];
   for (const step of entry.steps) {
     const citation = doc.evidence?.[step.evidence];
-    if (!citation?.quote.trim() || !permitted(citation.url)) return null;
+    if (!citation) return null;
     steps.push({ text: step.text, url: citation.url, source: new URL(citation.url).hostname.replace(/^www\./, '') + ' · ' +
       (citation.field === 'other' ? 'details' : citation.field.split('.')[0]) + ' #' + (step.evidence + 1) });
   }

@@ -7,13 +7,12 @@ import path from 'node:path';
 import { loadFixture } from './fixture.mjs';
 import { isOpen } from '../../../packages/catalogue/src/display.ts';
 
-export const DIST = path.resolve(fileURLToPath(import.meta.url), '../../.site-dist');
+const DIST = path.resolve(fileURLToPath(import.meta.url), '../../.site-dist');
 export const ART = path.resolve(fileURLToPath(import.meta.url), '../../artifacts');
 export const BUILT_AT = new Date(JSON.parse(readFileSync(path.join(DIST, 'e2e-build-info.json'), 'utf8')).builtAt);
-export { MARKER } from './fixture.mjs';
 
 /** Fixture rows as resolved at build time (same function and instant the build used). */
-export const ROWS = loadFixture(BUILT_AT) as Array<{ doc: any; snapshot_hash: string }>;
+const ROWS = loadFixture(BUILT_AT) as Array<{ doc: any; snapshot_hash: string }>;
 export const doc = (slug: string) => ROWS.find((r) => r.doc.programme_slug === slug)!.doc;
 export const OPEN = ROWS.filter((r) => isOpen(r.doc, BUILT_AT.toISOString())).map((r) => r.doc);
 

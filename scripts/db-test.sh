@@ -89,3 +89,4 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/134_intake_discovery.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/135_research_intake.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/136_verified_path.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/137_active_catalogue.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/138_public_evidence.sql

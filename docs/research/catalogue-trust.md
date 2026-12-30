@@ -22,3 +22,9 @@ Record verified outcomes, exact revision and open work in the release report. Ke
 Two ISTA notice URLs have a documented basis for a daily comparison. All other targets should reach manual review without sending a URL or excerpt to the fetcher. An extra outbound request on any other URL disproves the control. Revision 26 of the YC link requires a reversible hold because the deadline comparison changed and automated review is prohibited.
 
 A completed static build can outlive a deadline. Exercise an existing static page with a later clock and a stale version. The application route and both detail URLs must fail closed. A direct hit that can still see stale listing content disproves the fix. The editor can still see held cycles.
+
+## Preserve proof without redistributing excerpts
+
+Expect a missing or edited benefit citation to lose the payment label, and unchanged references to keep their labels. Compare the 38-row snapshot before and after projection and mutate each pin. An author, channel operator or public build that could substitute an unverified claim would disprove the change. Channel review must still require matching original evidence, with no excerpts on student pages.
+
+A held fee must block a share packet, even with wording outside the channel matcher. An accepted packet for "Applicants pay an admin fee" with the review flag set disproves this. A blank excerpt or a non-HTTPS destination must fail even in a privately authored eligibility rule. Try both before and after the public projection.

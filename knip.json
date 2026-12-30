@@ -1,0 +1,25 @@
+{
+  "workspaces": {
+    ".": {
+      "ignoreDependencies": ["npm"],
+      "ignoreBinaries": ["wrangler"],
+      "entry": [
+        "functions/**/*.ts",
+        "supabase/functions/*/index.ts",
+        "ops/compose/{client,worker}.ts",
+        "ops/watchdog/alert-email.mjs",
+        "scripts/check-worker-routes.mjs",
+        "scripts/{hack-club-leads,register-telegram}.ts",
+        "audit/repro/security/sec*.mjs",
+        "legacy/resource-hub/script.js",
+        "tests/{automation,dispatcher}-smoke.ts",
+        "tests/e2e/scripts/{screenshots,serve}.mjs",
+        "tests/fixtures/make-fixture.mjs",
+        "tests/load/links-http.mjs"
+      ]
+    },
+    "apps/site": {
+      "entry": ["public/email/copy-template.js", "public/listing-return.js", "public/theme.js"]
+    }
+  }
+}

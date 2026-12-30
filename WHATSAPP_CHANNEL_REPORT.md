@@ -46,3 +46,17 @@ UTMs identify WhatsApp, the Channel, format and a content code. [Analytics PR #1
 | Rights | [Licence inventory](LICENSES.md) covers the original artwork, GrantBase symbol, SIL OFL font and rendering tools. No provider marks or third-party textures. Organiser names identify sources only. |
 
 Reproduce the scoped checks from the repository root with `npx --yes oxlint@1.99.0 --deny-warnings packages/channel scripts/whatsapp.ts scripts/test/channel-e2e.mjs tests/channel-fixture.mjs` and `npx --yes knip@5.83.1 --config knip.channel.json --workspace . --include files,exports,types,duplicates --no-progress`.
+
+### Private evidence for staff previews
+
+The 30 December public view carries source links and hashes. On a trusted staff workstation only, save the single JSON array from this staff-only query as `.channel/evidence.json` with access limited to the operator. Use the existing approved SQL console. Keep it out of version control, previews and public builds. Delete the file after the review. Refresh before release if the active set changes. The offline demo needs no export.
+
+```sql
+select coalesce(jsonb_agg(distinct e->>'quote'),'[]'::jsonb) as excerpts
+from public.v_public_cycle c
+join public.publication_version v on v.id=c.version_id and v.cycle_id=c.cycle_id and v.snapshot_hash=c.snapshot_hash
+cross join lateral jsonb_array_elements(v.snapshot->'evidence') e
+where c.doc->>'type'='scholarship' and length(trim(e->>'quote'))>0;
+```
+
+Each excerpt must match the current source digest before the existing factual checks can run. The file cannot supply a URL, claim or approval. Do not publish its contents.

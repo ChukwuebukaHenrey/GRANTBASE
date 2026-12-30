@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import axe from 'axe-core';
 import { test, expect, doc } from './lib/base.ts';
 
 const listing = doc('fixture-rolling-training');
 const path = `/p/${listing.programme_slug}`;
 const canonicalPath = `${path}/${listing.cycle_id}`;
-const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const axeSource = axe.source;
 
 test('application guide explains the route and retains the safe organiser handoff', async ({ page }) => {
   await page.goto(path);
