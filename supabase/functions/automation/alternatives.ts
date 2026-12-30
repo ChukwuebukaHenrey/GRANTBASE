@@ -73,7 +73,7 @@ export function alternativeMessage(id:string,key:string,offer:AlternativeOffer,s
     'SurveyMonkey hosts the application form. I can’t use the form to verify this opportunity.':offer.reason;
   const next=choices.length?
     '1. Check the organiser, programme and year.\n2. Tap the matching notice below to check permissions.':
-    (nlng?'1. Tap Email in Gmail to ask NLNG for the current announcement.':'1. Find the current announcement on the organiser’s website.')+
+    (nlng?'1. Tap Open email draft, then Open email app to ask for the current announcement.':'1. Find the current announcement on the organiser’s website.')+
     '\n2. Copy the command below. Add a space and the announcement link, then send it here.';
   const text=[title,reason,...(contact?[contact.line]:[]),next,
     ...choices.map((link,index)=>(index+1)+'. '+link),

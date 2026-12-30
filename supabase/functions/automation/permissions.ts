@@ -21,7 +21,7 @@ function draft(p:Permission) {
   const text=[
     sent?'Follow-up draft · not sent':'Permission draft · not sent',
     ...(contact?[contact.line]:[]),
-    contact?.buttons.length?'1. Tap Email in Gmail to open this draft.':'1. Copy this into an email to the publisher.',
+    contact?.buttons.length?'1. Tap Open email draft, then Open email app.':'1. Copy this into an email to the publisher.',
     'Subject · '+subject,
     body,
     sent?'2. Review and send it yourself. The original request is already marked as sent.':
@@ -61,7 +61,7 @@ export function permissionPrompt(ref:string,target:string) {
     'Permission needed',label,
     ...(contact?[contact.line]:[]),
     contact?.buttons.length?
-      '1. Tap Email in Gmail to request automatic checks of this page.\n2. Review and send the email yourself.':
+      '1. Tap Open email draft, then Open email app.\n2. Review the permission request before sending.':
       '1. Tap Draft request to ask about automatic checks.\n2. Review and send the email yourself.',
     'Already have permission? Tap Check terms.',
     contact?.buttons.length?'After sending, tell me with\n/requested '+ref:'Reference · '+ref,

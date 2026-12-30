@@ -11,6 +11,7 @@
     "packages/*/test",
     "apps/worker/src",
     "apps/worker/test",
+    "ops/compose/*.ts",
     "scripts/**/*.ts"
   ]
 }

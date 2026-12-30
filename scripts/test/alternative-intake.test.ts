@@ -1,3 +1,4 @@
+import {draftFromHash} from '../../ops/compose/draft.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {alternativeCommand,alternativeMessage,type Lookup} from '../../supabase/functions/automation/alternatives.ts';
@@ -179,10 +180,11 @@ test('NLNG holds show a single copyable notice command and hide disabled search'
   const button=card.reply_markup!.inline_keyboard.flat()[0];
   assert.ok('url' in button);
   const url=new URL(button.url);
-  assert.equal(url.origin,'https://mail.google.com');
-  assert.equal(url.searchParams.get('to'),'Contact@nlng.com');
-  assert.match(url.searchParams.get('su')!,/Undergraduate Scholarship/);
-  assert.match(url.searchParams.get('body')!,/official link/);
+  assert.equal(url.href,'https://grantbase-compose-staging.chukwuebukahlove.workers.dev/#nlng');
+  const draft=draftFromHash(url.hash)!;
+  assert.equal(draft.to,'Contact@nlng.com');
+  assert.match(draft.subject,/Undergraduate Scholarship/);
+  assert.match(draft.body,/official link/);
   assert.doesNotMatch(decodeURIComponent(button.url),/smapply|notice abcde715|\/facts|\/find/);
   for(const target of [portal.replace('ugss','other'),portal.replace('nlngscholarships','unrelated')]){
     const other=alternativeMessage(id,nonce(),{...offer,target});

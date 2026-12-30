@@ -32,7 +32,9 @@ The extractor uses deterministic English patterns. It recognises selected schola
 
 ## Email from a review card
 
-Tap **Email in Gmail** to open a draft with the recipient, subject and message filled in. Review it before sending. For university permissions, **Draft request** previews the same text in Telegram for use in another mail app. Send `/requested REF` only after you send the email. The button never marks a request as sent, grants permission or publishes a listing. Gmail may ask you to sign in or choose an account.
+1. Tap **Open email draft** in Telegram. Review the recipient, subject and message, then tap **Open email app**. This opens your device’s default email composer. Choose Gmail if prompted.
+2. If Telegram blocks the handoff, choose **Open in browser** from its menu. If any fields are blank, return to the draft and use the separate **Copy** buttons. Reopening the Telegram link reconstructs the draft. Edits in your mail app stay there.
+3. Review the account before sending. For a permission request, send `/requested REF` only after you send the email. Opening a draft never sends mail, creates a Gmail account draft, marks a request sent or grants access.
 
 These role addresses were checked on 30 December 2026. The linked team name opens the official contact page. Only reviewed contacts in `supabase/functions/automation/contacts.ts` receive a compose button. Unknown publishers retain the copyable draft. Telegram controls and private references stay out of the compose URL.
 
@@ -41,6 +43,12 @@ These role addresses were checked on 30 December 2026. The linked team name open
 | [WebEditors@kent.ac.uk](https://www.kent.ac.uk/legal/copyright) | University of Kent website reuse |
 | [copyright@lboro.ac.uk](https://www.lboro.ac.uk/services/library/copyright/copyright-policy/) | Loughborough University copyright and licensing enquiries |
 | [Contact@nlng.com](https://www.nlng.com/contact-us) | NLNG general enquiries, to request the UGSS announcement |
+
+### Staging email page
+
+Deploy the static `grantbase-compose-staging` Cloudflare Worker before the Telegram update. Build the ES module with `node --input-type=module -e "import {buildWorker} from './ops/compose/build.mjs'; process.stdout.write(await buildWorker())" > /tmp/grantbase-compose.mjs`. Use the staging workers.dev address in `contacts.ts`, with no secrets, bindings or schedules. Rebuild both deployments whenever the templates change.
+
+The page accepts a reviewed public university URL or the NLNG template identifier in a URL fragment. It creates a native `mailto:` link on the device, with no redirect, analytics, account login, external fonts or server-side draft storage. Telegram receives only an HTTPS button. An explicit second tap is needed to open the mail app. Test on a phone by comparing all three fields and returning to the page before sending anything.
 
 ## Scheduled discovery on staging
 

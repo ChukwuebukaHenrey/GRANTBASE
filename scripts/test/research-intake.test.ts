@@ -1,3 +1,4 @@
+import {draftFromHash,mailto} from '../../ops/compose/draft.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {automation} from '../../supabase/functions/automation/handler.ts';
@@ -136,20 +137,26 @@ test('university buttons open the same email as the private draft and never incl
     const url='https://'+host+'/scholarships/award';
     const prompt=permissionPrompt(source.ref,url);
     const keyboard=prompt.reply_markup.inline_keyboard.flat();
-    assert.deepEqual(keyboard.map(b=>b.text),['Email in Gmail','Draft request','Check terms']);
+    assert.deepEqual(keyboard.map(b=>b.text),['Open email draft','Draft request','Check terms']);
     const email=keyboard[0];
     assert.ok('url' in email && !('callback_data' in email));
     assert.ok(prompt.text.includes(address));
     assert.ok(prompt.entities.some(e=>e.url===evidence));
     assert.deepEqual(policyGuide(source.ref,url,true).reply_markup?.inline_keyboard.flat(),[email]);
     const link=new URL(email.url);
-    assert.equal(link.origin+link.pathname,'https://mail.google.com/mail/');
-    assert.equal(link.searchParams.get('view'),'cm');
-    assert.deepEqual(link.searchParams.getAll('to'),[address]);
-    assert.deepEqual([...link.searchParams.keys()],['view','fs','to','su','body']);
-    assert.match(link.searchParams.get('su')!,/Permission to list/);
-    assert.ok(link.searchParams.get('body')!.includes(url));
-    assert.ok(!decodeURIComponent(link.href).includes(source.ref));
+    assert.equal(link.origin+link.pathname,'https://grantbase-compose-staging.chukwuebukahlove.workers.dev/');
+    assert.equal(link.search,'');
+    const msg=draftFromHash(link.hash)!;
+    assert.equal(msg.to,address);
+    assert.match(msg.subject,/Permission to list/);
+    assert.ok(msg.body.includes(url));
+    const native=new URL(mailto(msg));
+    assert.equal(native.protocol,'mailto:');
+    assert.equal(native.pathname,address);
+    assert.deepEqual([...native.searchParams.keys()],['subject','body']);
+    assert.equal(native.searchParams.get('subject'),msg.subject);
+    assert.equal(native.searchParams.get('body')!.replaceAll('\r\n','\n'),msg.body);
+    assert.ok(!decodeURIComponent(native.href).includes(source.ref));
     for (const state of ['pending','requested']) {
       const messages:Record<string,unknown>[]=[];
       await permissionPreview('draft',source.ref,sha(url).slice(0,16),config,async name=>{
@@ -161,10 +168,10 @@ test('university buttons open the same email as the private draft and never incl
       const block=draft.entities.find(e=>e.type==='pre')!;
       const action=draft.reply_markup.inline_keyboard.flat()[0];
       assert.ok('url' in action);
-      const compose=new URL(action.url);
-      assert.equal(compose.searchParams.get('body'),draft.text.slice(block.offset,block.offset+block.length));
-      assert.equal(compose.searchParams.get('to'),address);
-      assert.equal(compose.searchParams.get('body')!.includes('following up'),state==='requested');
+      const compose=draftFromHash(new URL(action.url).hash)!;
+      assert.equal(compose.body,draft.text.slice(block.offset,block.offset+block.length));
+      assert.equal(compose.to,address);
+      assert.equal(compose.body.includes('following up'),state==='requested');
       if(state==='pending') assert.equal(action.url,email.url);
     }
   }
@@ -173,4 +180,14 @@ test('university buttons open the same email as the private draft and never incl
     const prompt=permissionPrompt(source.ref,url);
     assert.ok(prompt.reply_markup.inline_keyboard.flat().every(b=>'callback_data' in b));
   }
+});
+
+test('draft links cannot override recipients, supply arbitrary body text or reuse a different origin',()=>{
+  for(const hash of ['','#nlng&bcc=other','#permission=%zz','#permission=https://www.kent.ac.uk/award?bcc=abc',
+    '#follow-up='+encodeURIComponent('https://www.lboro.ac.uk/a/../b'),'#permission='+encodeURIComponent('https://other.org/award'),
+    '#permission='+encodeURIComponent('https://www.kent.ac.uk/award\r\nbcc:somebody@example.org')]){
+    assert.equal(draftFromHash(hash),undefined);
+  }
+  const link=mailto({to:'test@example.org',subject:'Grants & fees + funding',body:'One?\nTwo & three!'});
+  assert.equal(link,'mailto:test@example.org?subject=Grants%20%26%20fees%20%2B%20funding&body=One%3F%0D%0ATwo%20%26%20three!');
 });

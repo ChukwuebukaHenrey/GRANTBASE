@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Review email draft | GrantBase</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #eff3eb;
+      --surface: #fbfcf8;
+      --text: #163325;
+      --muted: #4e6255;
+      --line: #ced9cd;
+      --forest: #142c25;
+      --lime: #c9f36b;
+      --button: #e8f0e4;
+      --focus: #2f6749;
+      font-family: system-ui, sans-serif;
+      line-height: 1.5;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #10231a;
+        --surface: #182d21;
+        --text: #edf5e9;
+        --muted: #b1c4b6;
+        --line: #395247;
+        --button: #274237;
+        --focus: #d8f87e;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+    }
+
+    .brand {
+      background: var(--forest);
+      color: #fff;
+    }
+
+    .brand-inner,
+    main {
+      width: min(100%, 42rem);
+      margin-inline: auto;
+      padding-inline: clamp(1rem, 5vw, 2rem);
+    }
+
+    .brand-inner {
+      display: flex;
+      align-items: center;
+      gap: .625rem;
+      min-height: 3.75rem;
+      font-size: 1.1rem;
+      font-weight: 750;
+      letter-spacing: -.025em;
+    }
+
+    main { padding-block: clamp(1.5rem, 6vw, 3.25rem) 3rem; }
+    h1, h2, p { margin: 0; }
+
+    h1 {
+      font-size: clamp(1.875rem, 6vw, 3rem);
+      line-height: 1.08;
+      letter-spacing: -.045em;
+      text-wrap: balance;
+    }
+
+    #state,
+    #team,
+    .fallback,
+    .field-name { color: var(--muted); }
+
+    #team {
+      margin-block-start: .625rem;
+      overflow-wrap: anywhere;
+    }
+
+    #team:empty { margin: 0; }
+
+    #open {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .75rem;
+      min-height: 3.5rem;
+      margin-block: 1.25rem .875rem;
+      padding: .625rem 1rem;
+      border-radius: .75rem;
+      background: var(--lime);
+      color: #142b1d;
+      font-weight: 750;
+      text-align: center;
+      text-decoration: none;
+    }
+
+    #open::after {
+      content: "";
+      width: .5rem;
+      height: .5rem;
+      border: solid currentColor;
+      border-width: 2px 2px 0 0;
+      transform: translateY(-.1rem) rotate(45deg);
+    }
+
+    .fallback {
+      margin-block-end: 1.5rem;
+      font-size: .9rem;
+    }
+
+    #feedback {
+      position: sticky;
+      inset-block-start: .5rem;
+      z-index: 1;
+      overflow-wrap: anywhere;
+    }
+
+    #feedback:not(:empty) {
+      margin-block-end: .625rem;
+      padding: .5rem .875rem;
+      border: 1px solid var(--line);
+      border-radius: .625rem;
+      background: var(--surface);
+      box-shadow: 0 4px 12px #10231a18;
+      font-weight: 650;
+    }
+
+    .fields {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--surface);
+    }
+
+    .field {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: .25rem .75rem;
+      align-items: center;
+      padding: .625rem .875rem .875rem;
+    }
+
+    .field + .field { border-top: 1px solid var(--line); }
+
+    .field-name {
+      font-size: .875rem;
+      font-weight: 700;
+    }
+
+    .field-value {
+      grid-column: 1 / -1;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+
+    button {
+      grid-column: 2;
+      grid-row: 1;
+      min-height: 2.75rem;
+      min-width: 2.75rem;
+      padding: .25rem .75rem;
+      border: 1px solid var(--line);
+      border-radius: .625rem;
+      background: var(--button);
+      color: var(--text);
+      font: inherit;
+      font-size: .875rem;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    #open:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    @media (hover: hover) {
+      button:hover { border-color: var(--focus); }
+      #open:hover { background: #e5ffa5; }
+    }
+  </style>
+  <script type="module" src="/compose.js"></script>
+</head>
+<body>
+  <header class="brand">
+    <div class="brand-inner">
+      <!-- grantbase-wordmark -->
+    </div>
+  </header>
+
+  <main>
+    <p id="state" role="status">Loading your email draft…</p>
+    <article id="draft" aria-labelledby="draft-title" hidden>
+      <h1 id="draft-title">Review before sending</h1>
+      <p id="team"></p>
+      <a id="open">Open email app</a>
+      <p class="fallback">
+        If the app stays closed, use Telegram’s menu → <strong>Open in browser</strong> and try again. If a field is blank, copy it below.
+      </p>
+      <p id="feedback" role="status"></p>
+
+      <div class="fields">
+        <div class="field">
+          <h2 class="field-name">To</h2>
+          <button type="button" data-copy="to" aria-label="Copy recipient">Copy</button>
+          <p id="to" class="field-value"></p>
+        </div>
+        <div class="field">
+          <h2 class="field-name">Subject</h2>
+          <button type="button" data-copy="subject" aria-label="Copy subject">Copy</button>
+          <p id="subject" class="field-value"></p>
+        </div>
+        <div class="field">
+          <h2 class="field-name">Message</h2>
+          <button type="button" data-copy="body" aria-label="Copy message">Copy</button>
+          <p id="body" class="field-value"></p>
+        </div>
+      </div>
+    </article>
+  </main>
+</body>
+</html>

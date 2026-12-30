@@ -1,3 +1,4 @@
+import {testCompose} from './compose-browser.mjs';
 // Run after npm run test:db with TEST_DB=grantbase_browser_test and local PostgreSQL.
 // Only the synthetic provider responses and local static host are substitutes.
 import assert from 'node:assert/strict';
@@ -375,6 +376,7 @@ try {
   assert.deepEqual(unexpected, []);
 
   browser = await chromium.launch();
+  await testCompose(browser);
   const page = await browser.newPage({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   assert.equal((await page.goto(origin + path))?.status(), 200);
@@ -547,10 +549,8 @@ try {
   assert.ok(options.text.includes(suggested));
   assert.doesNotMatch(options.text,/offdomain|Never show/);
   assert.equal(buttons(options).length,2);
-  const enquiry=new URL(buttons(options).find(b=>b.text==='Email in Gmail').url);
-  assert.equal(enquiry.origin,'https://mail.google.com');
-  assert.equal(enquiry.searchParams.get('to'),'Contact@nlng.com');
-  assert.match(enquiry.searchParams.get('body'),/UGSS/);
+  const enquiry=new URL(buttons(options).find(b=>b.text==='Open email draft').url);
+  assert.equal(enquiry.href,'https://grantbase-compose-staging.chukwuebukahlove.workers.dev/#nlng');
   assert.doesNotMatch(decodeURIComponent(enquiry.href),/smapply|\/notice|chat_hash/);
   assert.ok(linksTo(options,'https://www.nlng.com/contact-us'));
   const selection=action(options,/Review notice 1/);
