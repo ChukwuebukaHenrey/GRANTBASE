@@ -1,3 +1,5 @@
+import {styled} from './format.ts';
+import {permissionPrompt,policyGuide} from './permissions.ts';
 import {alternativeMessage,holdAlternatives,type AlternativeOffer,type Lookup,type Search} from './alternatives.ts';
 import {reviewTasks} from './review-tasks.ts';
 import {checkedPage,checkPolicy,policyUrl,publicLink} from './access.ts';
@@ -23,7 +25,7 @@ export async function sourceCommand(message:OwnerMessage,cfg:Settings,rpc:Rpc,se
   const args={p_chat_hash:sha(cfg.admin)};
   const revoke=/^\/revoke ([a-f0-9-]{36})$/.exec(input);
   const source=/^\/source ([a-f0-9]{8}) (official|lead) (\S+) ([\p{L}\p{N}][\p{L}\p{N} &’'(),.-]{2,119})(?: \| ([A-Z0-9-]{4,32}))?$/u.exec(input);
-  let text='Use the reference, role, same-site policy URL and publisher name shown on your source card.';
+  let text='Check your command\n\nUse the full command on the review card. Replace POLICY_URL and NAME before sending it.';
   if(revoke && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(revoke[1])) {
     const ok=await rpc('revoke_owner_scope',{...args,p_id:revoke[1]});
     text=ok===true?'Source approval revoked. Pending listings can no longer be approved under this permission.':'No active grant found.';
@@ -33,36 +35,37 @@ export async function sourceCommand(message:OwnerMessage,cfg:Settings,rpc:Rpc,se
     text=ok===true?'Checking the publisher’s robots.txt and reuse terms. Listing access still needs your approval.':
       'No matching held link. Check the reference and policy host, or paste the link again.';
   }
-  await send('sendMessage',{chat_id:cfg.admin,text,...textOnly});
+  await send('sendMessage',{chat_id:cfg.admin,...styled(text),...textOnly});
   return true;
 }
 
-export function reviewMessage(id:string,key:string,offer:Offer,discovery=false) {
+export function reviewMessage(id:string,key:string,offer:Offer,discovery=false,searchEnabled=false) {
   const {target}=offer;
   const ref=id.slice(0,8);
   const host=new URL(target).origin;
-  if(offer.kind==='alternatives') return alternativeMessage(id,key,offer);
+  if(offer.kind==='alternatives') return alternativeMessage(id,key,offer,searchEnabled);
   if(offer.kind==='prompt') {
-    const text=[(discovery?'Discovered · ':'')+'Review source · '+ref, target,
-      discovery && offer.permission_queue?'If rights are unclear, use /draft '+ref+' for a permission request or /declined '+ref+' to stop discovery for this host.':'','No listing read yet. Verify who controls this site and check the publisher’s terms.',
-      'If policy checks are permitted, send this with the actual policy URL and organisation name:',
-      '/source '+ref+' official '+host+'/terms Publisher name',
-      'Only with written permission, append a non-private agreement reference, e.g. | GRANT-42. Never send the agreement or personal data.',
-      !offer.official?'For a directory, replace official with lead. Its text will never supply facts.':'This must be the official organiser.',
-      'If you have a better official notice, send /notice '+ref+' URL. To look one up, send /find '+ref+' publisher.org public programme name.'];
-    return {text:text.filter(Boolean).join('\n'),...textOnly};
+    if(discovery && offer.permission_queue) return permissionPrompt(ref,target);
+    return {...policyGuide(ref,target,offer.official),...textOnly};
   }
   const cancel=[button('x','Decline',id,key)];
   if(offer.kind==='rights') {
     const folder=target.replace(/[^/]+\/?$/,'');
     const canExtend=folder!==host+'/' && target.startsWith(folder);
-    const text=['Source approval · '+ref,offer.name+' · '+(offer.lead?'directory links only':'official organiser'),
-      target, 'Policy · '+offer.terms,offer.agreement?'Policy checked. Confirm written permission '+offer.agreement+' covers automated access and commercial use.':'Robots check passed. Terms indicate automated access and commercial reuse.',
-      'Confirm the publisher, rights to retain private evidence and link to the official page. No copied public prose.',
-      discovery?'Valid 30 days for scheduled discovery and your requests. Confirm repeated checks are permitted. Listing approval stays separate.':
-        'Valid 30 days, owner requests only. Approving a source never publishes a listing.',
-      canExtend?'Folder covers '+folder+' and its subpaths. Confirm the terms apply throughout.':''];
-    return {text:text.filter(Boolean).join('\n'),...textOnly,reply_markup:{inline_keyboard:[
+    const text=[
+      'Allow automatic checks?',
+      offer.name+' · '+(offer.lead?'directory links only':'official organiser'),
+      target,
+      'Policy · '+offer.terms,
+      offer.agreement?'1. Check that written permission '+offer.agreement+' covers automated access and commercial use.':
+        '1. Confirm the publisher allows automatic checks and commercial reuse. The policy check passed.',
+      '2. Confirm we can keep short excerpts privately and link to the page.',
+      (discovery?'Access lasts 30 days for scheduled discovery and your requests. Confirm repeated checks are allowed.':
+        'Access lasts 30 days for your requests only.')+' Nothing publishes until you approve a listing.',
+      canExtend?'Choose this page only unless the same rights cover the entire folder and all subpaths.\n'+folder:
+        'Allow this page only if both checks pass. Otherwise, decline.',
+    ].join('\n\n');
+    return {...styled(text),...textOnly,reply_markup:{inline_keyboard:[
       [button('s','Allow this page',id,key),...(canExtend?[button('f','Allow this folder',id,key)]:[])],cancel]}};
   }
   // A long set of disciplines cannot fit on a button. Keep each full option
@@ -75,7 +78,7 @@ export function reviewMessage(id:string,key:string,offer:Offer,discovery=false) 
     const label='Confirm '+c.field+' · '+c.value;
     return [button(String(i),label.length<=32?label:'Confirm '+(i+1)+' · '+c.field,id,key)];
   });
-  return {...textOnly,text,reply_markup:{inline_keyboard:[...buttons,cancel]}};
+  return {...textOnly,...styled(text),reply_markup:{inline_keyboard:[...buttons,cancel]}};
 }
 
 function partial(c:Candidate,html:string) {
@@ -87,7 +90,7 @@ function partial(c:Candidate,html:string) {
   };
   const funding=c.funding?.startsWith('Check ')?'Unconfirmed. Check amount, coverage and conditions':c.funding;
   const eligibility=c.profile?.nationality?c.eligibility:'Unconfirmed. Check nationality and residence';
-  const header=['Partial draft · publication paused',value(c.title),c.url,
+  const header=['Partial draft · publication paused',value(c.title),c.url,'',
     'Organiser · '+cited(['organiser'],c.lines?.organiser ? c.organiser:null),
     'Eligibility · '+cited(['eligibility','fields'],eligibility),'Funding · '+cited(['funding'],funding),
     'Cost · '+cited(['fee'],c.fee_required===null?'Unknown':c.profile?.applicationCost),
@@ -97,8 +100,9 @@ function partial(c:Candidate,html:string) {
     header.push('Conditions · '+c.guide.watchOut.slice(0,500)+' · L'+
       [...new Set(conditions.map(k=>c.lines?.[k]).filter(Boolean))].join(', L'));
   }
-  const footer=['Check · '+c.flags.slice(0,5).map(f=>f.slice(0,110)).join(' '),
-    suggestions.length?'Choose a supported correction. I’ll check the original lines again.':'Send a clearer official notice with the missing facts.'];
+  const footer=['','Check · '+c.flags.slice(0,5).map(f=>f.slice(0,110)).join(' '),
+    suggestions.length?'Check the numbered lines on the notice. Tap a correction only if it matches. I’ll check the source again.':
+      'To continue, paste a clearer official notice that confirms the missing details.'];
   const available=3900-suggestions.reduce((n,c)=>n+c.value.length+34,0);
   for(const [i,s] of reviewTasks(html,c).entries()) {
     const task=(i+1)+'. '+value(s.text)+' · '+s.source;

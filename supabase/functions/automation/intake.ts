@@ -1,3 +1,4 @@
+import {styled} from './format.ts';
 import { card, nonce, sha, type Card, type OwnerMessage, type Rpc, type Settings, type Telegram } from './telegram.ts';
 import { InspectionError, inspectLink } from './verified.ts';
 import {permissionCommand} from './permissions.ts';
@@ -15,7 +16,7 @@ type Job={id:string;lease:string} & (
 const clean=(s:string)=>s.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,200);
 const hint='Paste up to five public HTTPS links, separated by spaces or new lines. Use /status for the last five checks, /pipeline for discovery and /permissions for sources.';
 const privateText=(send:Telegram,cfg:Settings,text:string)=>send('sendMessage',{
-  chat_id:cfg.admin,text,link_preview_options:{is_disabled:true},
+  chat_id:cfg.admin,...styled(text),link_preview_options:{is_disabled:true},
 });
 
 function summary(s:Summary,origin:string) {
@@ -119,12 +120,11 @@ export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:type
     }
     try {
       if (job.kind==='card') {
-        const message=card(job.payload,key,cfg);
         const verdict=job.payload.status==='pending' ? 'Checks passed' : 'Checks failed · review needed';
-        await send('sendMessage',{...message,text:label(job.payload)+' · Drafted · '+verdict+'\n'+message.text});
+        await send('sendMessage',card(job.payload,key,cfg,label(job.payload)+' · Drafted · '+verdict+'\n'));
       } else if (job.kind==='notice') {
         if (job.payload.review) {
-          await send('sendMessage',{chat_id:cfg.admin,...reviewMessage(job.id,key,job.payload.review,!!job.payload.discovery)});
+          await send('sendMessage',{chat_id:cfg.admin,...reviewMessage(job.id,key,job.payload.review,!!job.payload.discovery,!!lookup)});
         } else await privateText(send,cfg,summary(job.payload,cfg.origin));
       } else throw Error('Unknown intake task');
     } catch {await finish(false);throw Error('Delivery unavailable');}

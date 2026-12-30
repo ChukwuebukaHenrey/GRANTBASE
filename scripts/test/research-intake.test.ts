@@ -43,12 +43,12 @@ function setup(queue:unknown=[source]) {
       body:JSON.stringify({update_id:6,message:{message_id:2,from:{id:from,is_bot:false},chat:{type:'private',id:from},
         text,date:Math.floor(Date.now()/1000)}})}),config,rpc,transport);
   }
-  return {send,sent,calls,env,config,transport};
+  return {send,sent,calls,env,config,transport,rpc};
 }
 
 test('private commands ignore other senders and invalid webhook credentials before any lookup',async()=>{
   const {send,sent,calls}=setup();
-  for(const input of ['/pipeline','/permissions','/draft a010000b','/declined a010000b','/requested a010000b','/refresh a010000b']){
+  for(const input of ['/pipeline','/permissions','/policy a010000b','/draft a010000b','/declined a010000b','/requested a010000b','/refresh a010000b']){
     assert.equal(await (await send(input,admin+1)).text(),'Ignored');
     assert.equal((await send(input,admin,nonce())).status,403);
   }
@@ -69,7 +69,7 @@ test('permission follow-ups never send to an organiser or reset the original req
   const {send,sent,calls}=setup([{...source,state:'requested',follow_up:true,expired:true}]);
   for(const command of ['/permissions','/draft a010000b','/refresh a010000b','/declined a010000b'])
     assert.equal((await send(command)).status,200);
-  assert.match(sent[0],/follow-up due · expired/);
+  assert.match(sent[0],/follow-up due · expired\n\/draft a010000b/);
   assert.match(sent[1],/Follow-up draft · not sent/);
   assert.ok(sent[1].includes(source.url));
   assert.match(sent[2],/New review queued/);
@@ -98,4 +98,30 @@ test('owner status and authenticated receipts disclose only configured provider 
     assert.equal(res.headers.get('X-GrantBase-Search'),allowed?'tavily':null);
     assert.equal(res.headers.get('X-GrantBase-Lookup'),allowed?'off':null);
   }
+});
+
+test('preview buttons require the private owner, stay bound to their URL and never mutate permissions',async()=>{
+  const {calls,sent,rpc,config,transport,send}=setup([{...source,state:'requested',expired:true,follow_up:true}]);
+  const tag=sha(source.url).slice(0,16);
+  async function tap(action:string,from=admin,auth=config.secret,key=tag) {
+    return automation(new Request(config.origin+'/automation/telegram',{method:'POST',
+      headers:{'content-type':'application/json','x-telegram-bot-api-secret-token':auth},
+      body:JSON.stringify({callback_query:{id:'query',data:'help.'+action+'.'+source.ref+'.'+key,
+        from:{id:from,is_bot:false},message:{message_id:3,chat:{id:from,type:'private'},from:{id:12345,is_bot:true}}}})}),
+      config,rpc,async(url,init)=>String(url).endsWith('/answerCallbackQuery') ? Response.json({ok:true}):transport(url,init));
+  }
+  assert.equal((await tap('draft',admin+1)).status,403);
+  assert.equal((await tap('draft',admin,nonce())).status,403);
+  assert.deepEqual([calls,sent],[[],[]]);
+  assert.equal((await tap('draft',admin,config.secret,sha('different').slice(0,16))).status,200);
+  assert.match(sent[0],/no longer available/);
+  assert.ok(!sent[0].includes(source.url));
+  assert.equal((await tap('draft')).status,200);
+  assert.match(sent[1],/Follow-up draft · not sent/);
+  assert.ok(sent[1].includes('/refresh '+source.ref));
+  assert.equal((await tap('policy')).status,200);
+  assert.equal((await send('/policy '+source.ref)).status,200);
+  assert.equal(sent[2],sent[3]);
+  assert.doesNotMatch(sent[2],/\/source /);
+  assert.deepEqual(calls,Array(4).fill('research_permission_queue'));
 });

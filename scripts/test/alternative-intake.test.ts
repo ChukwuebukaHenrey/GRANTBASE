@@ -167,3 +167,16 @@ test('the organiser must visibly link the exact Apply programme, with only the n
   }
   assert.equal((await inspect(portal+'?code=1',portal+'?code=1')).candidate.confidence,'review');
 });
+
+test('NLNG holds show a single copyable notice command and hide disabled search',async()=>{
+  const offer={kind:'alternatives' as const,target:portal,reason:'Restricted form.',urls:[]};
+  const card=alternativeMessage(id,nonce(),offer);
+  const spans=(type:string)=>card.entities.filter(e=>e.type===type).map(e=>card.text.slice(e.offset,e.offset+e.length));
+  assert.equal(spans('bold')[0],'NLNG undergraduate scholarship');
+  assert.deepEqual(spans('code'),['/notice '+ref]);
+  assert.match(card.text,/SurveyMonkey hosts the application form/);
+  assert.match(card.text,/nigerialng\.com/);
+  assert.doesNotMatch(card.text,/\/find|\/facts|smapply/);
+  assert.match(alternativeMessage(id,nonce(),offer,true).text,/\/find /);
+  assert.match(await command(spans('code')[0]),/^Add the link/);
+});

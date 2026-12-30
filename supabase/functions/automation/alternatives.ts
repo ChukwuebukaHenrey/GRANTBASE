@@ -1,3 +1,4 @@
+import {styled} from './format.ts';
 import {withoutTags} from './access.ts';
 import {noticeLink} from './discovery.ts';
 import {restrictedPortal,type Source} from './extract.ts';
@@ -56,19 +57,27 @@ export async function holdAlternatives(lease:Lease,target:string,original:string
   return null;
 }
 
-export function alternativeMessage(id:string,key:string,offer:AlternativeOffer) {
+export function alternativeMessage(id:string,key:string,offer:AlternativeOffer,searchEnabled=false) {
   const ref=id.slice(0,8);
   const choices=offer.urls.slice(0,3);
-  const text=['Alternative source · '+ref, new URL(offer.target).hostname,offer.reason,
-    choices.length?'Possible notices only. Check the publisher, programme and cycle. Choosing one starts a separate rights check.':
-      'No matching notice available. Web search may be off or out of free credits. The listing stays on hold.',
-    ...choices.map((url,index)=>(index+1)+'. '+url),
-    'Send an official notice with /notice '+ref+' URL',
-    'Or search by public name and domain only. These may go to a search provider.',findFormat(ref),
-    'For a private preview, write short public facts in your own words. Use ? for unknowns. No personal data.',
-    notesFormat(ref)].join('\n');
+  const url=new URL(offer.target);
+  const nlng=url.hostname==='nlngscholarships.smapply.io' && /^\/prog\/ugss\/?$/i.test(url.pathname);
+  const title=nlng?'NLNG undergraduate scholarship':'Official announcement needed';
+  const reason=restrictedPortal(offer.target)?
+    'SurveyMonkey hosts the application form. I can’t use the form to verify this opportunity.':offer.reason;
+  const next=choices.length?
+    '1. Check the organiser, programme and year.\n2. Tap the matching notice below to check permissions.':
+    '1. Find '+(nlng?'the current scholarship announcement on nigerialng.com.':'the current announcement on the organiser’s website.')+
+    '\n2. Copy the command below. Add a space and the announcement link, then send it here.';
+  const text=[title,reason,next,
+    ...choices.map((link,index)=>(index+1)+'. '+link),
+    ...(choices.length?['If none match, add the official link after this command.']:[]),
+    '/notice '+ref,
+    ...(!choices.length && searchEnabled?['Optional search · Send a public domain and topic only. A search provider receives them.',findFormat(ref)]:[]),
+    'This stays on hold until I can check the official page.',
+  ].join('\n\n');
   const buttons=choices.map((_,i)=>[button('uvw'[i],'Review notice '+(i+1),id,key)]);
-  return {text,...quiet,...(buttons.length?{reply_markup:{inline_keyboard:buttons}}:{})};
+  return {...styled(text),...quiet,...(buttons.length?{reply_markup:{inline_keyboard:buttons}}:{})};
 }
 
 function notes(ref:string,values:string[]) {
@@ -83,9 +92,9 @@ function notes(ref:string,values:string[]) {
   }
   if(!/Nigeria|worldwide|all nationalities/i.test(facts[1])) issues.push('Check Nigerian eligibility.');
   if(facts.includes('Unconfirmed')) issues.push('Confirm the missing details with the organiser.');
-  return ['Unverified notes · '+ref,...facts.map((v,i)=>fields[i]+' · '+v),...issues,
-    'Preview only. GrantBase will use evidence from the organiser’s notice for an approval card.',
-    '/notice '+ref+' URL'].join('\n');
+  return ['Unverified notes · '+ref,'',...facts.map((v,i)=>fields[i]+' · '+v),...issues,
+    '', 'These are private notes. To verify them, add the official announcement link after this command and send it here.',
+    '/notice '+ref].join('\n');
 }
 
 export async function alternativeCommand(message:OwnerMessage,cfg:Settings,rpc:Rpc,send:Telegram) {
@@ -95,8 +104,15 @@ export async function alternativeCommand(message:OwnerMessage,cfg:Settings,rpc:R
   const [,command,ref,body]=match??[];
   const args={p_chat_hash:sha(cfg.admin),p_ref:ref};
   const inactive='Check the reference and use a current held request. Paste the original link again if it expired.';
-  let reply='Use the eight-character reference and format on your source card.';
-  if(command==='notice') {
+  let reply='Missing details\n\nCopy the full command from the message, add a space and the requested details, then send it again.';
+  const incomplete=/^\/(notice|find|facts) ([a-f0-9]{8})$/.exec(text);
+  if(incomplete) {
+    const [,verb,ticket]=incomplete;
+    reply=verb==='notice'?'Add the link\n\nPaste this command, a space and the organiser’s announcement URL in one message.\n/notice '+ticket+
+      '\n\nNo official link yet? To preview private notes without publishing, send\n/facts '+ticket :
+      verb==='facts'?'Private notes only\n\nReplace each field below. Use ? for unknowns. Leave out personal details.\n'+notesFormat(ticket):
+      'Find an announcement\n\nReplace the example domain and topic with public details only.\n'+findFormat(ticket);
+  } else if(command==='notice') {
     const url=withoutTags(body);
     reply=!noticeLink(url)?'Send the organiser’s public HTTPS notice. Application portals, documents and private links cannot be read.':
       await rpc('request_owner_notice',{...args,p_update:message.updateId,p_url:url})===true
@@ -113,6 +129,6 @@ export async function alternativeCommand(message:OwnerMessage,cfg:Settings,rpc:R
       reply='Use six short public facts only. Leave out links, contact details and private information. Use ? for unknowns.\n'+notesFormat(ref);
     } else reply=await rpc('owner_notes_available',args)===true ? notes(ref,values) : inactive;
   }
-  await send('sendMessage',{chat_id:cfg.admin,text:reply,...quiet});
+  await send('sendMessage',{chat_id:cfg.admin,...styled(reply),...quiet});
   return true;
 }

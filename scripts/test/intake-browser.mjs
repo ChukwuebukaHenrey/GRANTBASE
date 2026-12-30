@@ -238,9 +238,13 @@ try {
     assert.ok(button, JSON.stringify({expected:String(name),message:msg?.text,buttons:buttons(msg).map(b=>b.text)}));
     return button;
   };
+  const spans=(message,type)=>message.entities?.filter(e=>e.type===type)
+    .map(e=>message.text.slice(e.offset,e.offset+e.length))??[];
+  const linksTo=(message,url)=>message.entities?.some(e=>e.type==='text_link'&&e.url===url);
   async function allow(url,role,publisher,update,folder=false) {
-    const prompt=inbox().findLast(m=>m.text.includes('Review source')&&m.text.includes(url));
-    const ref=prompt?.text.match(/Review source · ([a-f0-9]{8})/)?.[1];
+    const prompt=inbox().findLast(m=>linksTo(m,url)&&m.text.includes('/source '));
+    const ref=prompt?.text.match(/\/source ([a-f0-9]{8}) official POLICY_URL NAME/)?.[1];
+    assert.ok(prompt && spans(prompt,'code').includes('/source '+ref+' official POLICY_URL NAME'));
     assert.ok(ref,JSON.stringify(inbox().map(m=>m.text)));
     const command='/source '+ref+' '+role+' '+new URL('/terms',url).href+' '+publisher;
     assert.equal((await telegram(textMessage(update,admin,command))).status,200);
@@ -459,7 +463,7 @@ try {
   assert.equal((await telegram(heldPaste)).status, 200);
   await drain();
   const held = inbox().at(-1);
-  const alternativeRef = held.text.match(/Alternative source · ([a-f0-9]{8})/)?.[1];
+  const alternativeRef = held.text.match(/\/notice ([a-f0-9]{8})/)?.[1];
   assert.ok(alternativeRef, held.text);
   assert.deepEqual(buttons(held), []);
   assert.equal((await state())[0].state, 'held');
@@ -491,8 +495,8 @@ try {
   const notice = textMessage(12, admin, '/notice ' + alternativeRef + ' ' + alternative);
   assert.equal((await telegram(notice)).status, 200);
   await drain();
-  assert.equal(inbox().at(-1).text.split('\n')[0], 'Review source · ' + alternativeRef);
-  assert.ok(inbox().at(-1).text.includes(alternative));
+  assert.ok(spans(inbox().at(-1),'code').includes('/source '+alternativeRef+' official POLICY_URL NAME'));
+  assert.ok(linksTo(inbox().at(-1),alternative));
   const replay = textMessage(12, admin, '/notice ' + alternativeRef + ' https://anotherfund.example.org/notice');
   assert.equal((await telegram(replay)).status, 200);
   await drain();
@@ -539,7 +543,7 @@ try {
   assert.deepEqual(searchRequests[0].include_domains,['www.nigerialng.com','nigerialng.com']);
   assert.doesNotMatch(JSON.stringify(searchRequests),/smapply|https:|12345|chat_hash/);
   const options=inbox().at(-1);
-  assert.match(options.text,/Alternative source/);
+  assert.match(options.text,/NLNG undergraduate scholarship/);
   assert.ok(options.text.includes(suggested));
   assert.doesNotMatch(options.text,/offdomain|Never show/);
   assert.equal(buttons(options).length,1);
@@ -548,9 +552,9 @@ try {
   await click(selection);
   await drain();
   const prompt=inbox().at(-1);
-  assert.match(prompt.text,/Review source/);
-  assert.ok(prompt.text.includes(suggested));
-  const ref=prompt.text.match(/Review source · ([a-f0-9]{8})/)[1];
+  assert.match(prompt.text,/Check the publisher/);
+  assert.ok(linksTo(prompt,suggested));
+  const ref=prompt.text.match(/\/source ([a-f0-9]{8})/)[1];
   assert.equal((await telegram(textMessage(15,admin,'/find '+ref+' www.nigerialng.com NLNG scholarship'))).status,200);
   await drain();
   assert.equal(searchRequests.length,2);
@@ -577,10 +581,21 @@ try {
   assert.equal(await researchRun(discovered),'1');
   await drain();
   const sourcePrompt=inbox().at(-1);
-  assert.match(sourcePrompt.text,/Discovered · Review source/);
-  assert.ok(sourcePrompt.text.includes(discovered));
-  const ticket=sourcePrompt.text.match(/Review source · ([a-f0-9]{8})/)[1];
-  assert.ok(sourcePrompt.text.includes('/draft '+ticket));
+  assert.match(sourcePrompt.text,/Permission needed/);
+  assert.ok(linksTo(sourcePrompt,discovered));
+  const ticket=sourcePrompt.text.match(/Reference · ([a-f0-9]{8})/)[1];
+  assert.deepEqual(buttons(sourcePrompt).map(b=>b.text),['Draft request','Check terms']);
+  const preview=action(sourcePrompt,/^Draft request$/);
+  await click(preview);
+  const draft=inbox().at(-1);
+  assert.match(draft.text,/Permission draft · not sent/);
+  assert.ok(spans(draft,'pre')[0].includes(discovered));
+  assert.ok(!spans(draft,'pre')[0].includes('/requested'));
+  assert.ok(spans(draft,'code').includes('/requested '+ticket));
+  await click(action(sourcePrompt,/^Check terms$/));
+  assert.ok(spans(inbox().at(-1),'code').includes('/source '+ticket+' official POLICY_URL NAME'));
+  assert.equal(await query(`select state from app.research_permissions where ref=${literal(ticket)};`),'pending');
+  assert.equal(sourceReads.includes(discovered),false);
   await telegram(textMessage(16,admin,'/permissions'));
   assert.ok(inbox().at(-1).text.includes('/draft '+ticket));
   await telegram(textMessage(17,admin,'/draft '+ticket));
@@ -592,6 +607,9 @@ try {
   await allow(discovered,'official',researchPublisher,19,true);
   assert.ok(inbox().some(m=>m.text.includes('scheduled discovery') && m.text.includes(discovered)));
   const discoveredCard=inbox().at(-1);
+  await click(preview);
+  assert.match(inbox().at(-1).text,/no longer available/);
+  assert.ok(!inbox().at(-1).text.includes(discovered));
   assert.match(discoveredCard.text,/Research · Drafted · Checks passed/);
   assert.match(discoveredCard.text,/Category · fellowship/);
   assert.doesNotMatch(discoveredCard.text,/Unverified lead|Search text/);

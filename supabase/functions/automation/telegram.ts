@@ -1,3 +1,4 @@
+import {styled} from './format.ts';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
@@ -27,7 +28,7 @@ function unpack(data: unknown) {
   return { action:m[1], id:id.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.+)$/,'$1-$2-$3-$4-$5'), key:m[3] };
 }
 export type Card = {id:string; status:string; candidate:Record<string,unknown>};
-export function card(row:Card, key:string, cfg:Settings) {
+export function card(row:Card, key:string, cfg:Settings, prefix='') {
   const c = row.candidate;
   const ready = row.status === 'pending';
   const flags = Array.isArray(c.flags) ? c.flags.map(f => short(f,60)).slice(0,5) : [];
@@ -42,10 +43,14 @@ export function card(row:Card, key:string, cfg:Settings) {
     const numbers=[...new Set(keys.map(k=>refs?.[k]).filter(n=>n!==undefined && Number.isInteger(n) && n>0 && n<=999999))];
     return numbers.length?' · L'+numbers.join(', L'):'';
   }
+  const heading = ready ? 'GrantBase · Ready for approval' : 'GrantBase · Check evidence';
+  const title = short(c.title,160)+citation('title');
   const header = [
-    ready ? 'GrantBase · Ready for approval' : 'GrantBase · Check evidence',
+    heading,
+    title,
+    short(c.organiser,120)+citation('organiser'),
     ...(c.kind?['Category · '+short(c.kind,32)]:[]),
-    short(c.title,160)+citation('title'),short(c.organiser,120)+citation('organiser'),
+    '',
     ...(typeof c.original_url==='string' && c.original_url!==c.url && URL.canParse(c.original_url)
       ? ['Original lead · '+(c.original_url.length<=200 ? c.original_url : new URL(c.original_url).hostname)+' · Check that this is the same programme and cycle.'] : []),
     // Older guided rows stored private evidence directly in the fact fields.
@@ -59,20 +64,31 @@ export function card(row:Card, key:string, cfg:Settings) {
   if(guide?.watchOut) header.push('Conditions · '+short(guide.watchOut,500)+
     citation('level','age','degree','year','visa','relocation','institutionDeadline'));
   const steps=Array.isArray(guide?.steps)?guide.steps.slice(0,8):[];
-  if(steps.length) header.push('Route · '+short(guide?.route,120)+citation('route'));
-  const footer=ready?'High confidence · Check the source before approving.':'Manual review · '+(flags.join(', ') || 'Missing or uncertain facts');
-  // Reserve space for intake's prefix and the approval reminder. Only shorten
-  // individual actions, never drop a condition, citation or entire step.
-  const budget=Math.floor((3950-[...header,footer].join('\n').length)/Math.max(steps.length,1))-20;
+  const applicationHeading = 'How to apply';
+  if(steps.length) header.push('',applicationHeading,'Route · '+short(guide?.route,120)+citation('route'));
+  const footer = ['',...(ready ? [
+    'High confidence · Check the source before approving.',
+    'Approve · Queue the listing for publication checks.',
+  ] : [
+    'Manual review · '+(flags.join(', ') || 'Missing or uncertain facts'),
+    'Open editor · Check the flagged details.',
+  ]),'Reject · Choose a reason.'];
+  // Keep space for origin labels and each step's number, citation and newline.
+  const limit=4096-Math.max(prefix.length,36);
+  const budget=Math.floor((limit-[...header,...footer].join('\n').length)/Math.max(steps.length,1))-20;
   const actionsText=steps.map((step,index)=>{
     const line=/^Official page · line ([1-9]\d{0,5})$/.exec(step?.source??'')?.[1];
     const action=short(step?.text,400);
     return (index+1)+'. '+(action.length>budget?action.slice(0,budget-1)+'…':action)+(line?' · L'+line:'');
   });
-  const text=[...header,...actionsText,footer].join('\n');
+  // Drop unpaired surrogates left by truncation, keeping complete emoji intact.
+  const cleanSurrogates=(text:string)=>text.replace(/[\uD800-\uDFFF]/gu,'');
+  const text=cleanSurrogates(prefix+[...header,...actionsText,...footer].join('\n'));
+  const headings=[heading,cleanSurrogates(title),applicationHeading];
+  if(prefix) headings.push(cleanSurrogates(prefix.trimEnd()));
   const actions = ready ? [button(c.parser==='prose-v1'?'p':'a','Approve',row.id,key)] : [];
   actions.push(button('r','Reject',row.id,key));
-  return {chat_id:cfg.admin,text,link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[
+  return {chat_id:cfg.admin,...styled(text,headings),link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[
     [{text:'Official source',url:source.href},{text:'Open editor',url:cfg.origin + '/admin'}], actions,
   ]}};
 }
@@ -108,7 +124,8 @@ async function boundedJson(req:Request) {
 export type OwnerMessage = {updateId:number;sentAt:number;text:string};
 export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Telegram,
   receive?:(message:OwnerMessage)=>Promise<Response>,
-  verify?:(args:{p_id:string;p_nonce_hash:string;p_chat_hash:string})=>Promise<'current'|'inactive'|'retry'|'stale'>): Promise<Response> {
+  verify?:(args:{p_id:string;p_nonce_hash:string;p_chat_hash:string})=>Promise<'current'|'inactive'|'retry'|'stale'>,
+  preview?:(action:string,ref:string,tag:string)=>Promise<void>): Promise<Response> {
   const forbidden = () => new Response('Forbidden',{status:403});
   if (req.method !== 'POST') return new Response('POST required',{status:405});
   if (!validSettings(cfg)) return new Response('Unavailable',{status:503});
@@ -134,13 +151,21 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
     || !Number.isSafeInteger(q.from?.id) || !Number.isSafeInteger(msg.chat?.id)
     || msg.chat.type !== 'private' || msg.chat.id !== q.from.id || String(q.from.id)!==cfg.admin || q.from.is_bot !== false
     || msg.from?.is_bot !== true || String(msg.from.id)!==cfg.token.split(':')[0]) return forbidden();
+  const ack = (text:string) => send('answerCallbackQuery',{callback_query_id:q.id,text});
+  const help=typeof q.data==='string' && /^help\.(draft|policy)\.([a-f0-9]{8})\.([a-f0-9]{16})$/.exec(q.data);
+  if(help && preview) {
+    try {await preview(help[1],help[2],help[3]);}
+    catch {return new Response('Retry later',{status:503});}
+    // Failure to dismiss the spinner must not duplicate an already delivered draft.
+    await Promise.allSettled([ack('')]);
+    return new Response('OK');
+  }
   const choice = unpack(q.data);
   if (!choice) return new Response('Invalid callback',{status:400});
   const {action,id,key} = choice;
   const edit = (buttons:unknown[][]) => send('editMessageReplyMarkup',{
     chat_id:cfg.admin,message_id:msg.message_id,reply_markup:{inline_keyboard:buttons},
   });
-  const ack = (text:string) => send('answerCallbackQuery',{callback_query_id:q.id,text});
   try {
     const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
     if (/^[sfxuvw0-4]$/.test(action)) {

@@ -1,3 +1,5 @@
+import {permissionPreview} from './permissions.ts';
+import {styled} from './format.ts';
 import {searchConfiguration} from './providers.ts';
 import {discoverOfficial} from './discovery.ts';
 import {currentProof} from './owner.ts';
@@ -58,7 +60,8 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
   if (!cfg.enabled || !validSettings(cfg)) return fail();
   const send = telegramClient(cfg.token,fetcher);
   if (path==='/automation/telegram') return callback(req,cfg,rpc,send,
-    message=>receiveMessage(message,cfg,rpc,send,cfg.research),args=>currentProof(args,rpc,read));
+    message=>receiveMessage(message,cfg,rpc,send,cfg.research),args=>currentProof(args,rpc,read),
+    (action,ref,tag)=>permissionPreview(action,ref,tag,cfg,rpc,send));
   const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization') || '');
   try {
     const intake=path==='/automation/intake';
@@ -66,7 +69,7 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
       return new Response('Forbidden',{status:403});
     if (intake) {
       const env=cfg.research;
-      const receipt=await intakeTick(cfg,rpc,send,read,env ? (query,hosts,lease)=>
+      const receipt=await intakeTick(cfg,rpc,send,read,env && searchConfiguration(env).lookup ? (query,hosts,lease)=>
         discoverOfficial(query,hosts,env,fetcher,rpc,lease) : undefined);
       if(env) {
         const search=searchConfiguration(env);
@@ -92,7 +95,7 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
         await send('sendMessage',card(job.payload,key,cfg));
       } else if (job.kind==='alert') {
         await send('sendMessage',{ chat_id:cfg.admin,
-          text:'GrantBase · '+job.payload+'\nCheck '+cfg.origin+'/admin?queue=daily',link_preview_options:{is_disabled:true} });
+          ...styled('GrantBase · Action needed\n\n'+job.payload+'\n\nOpen the daily review\n'+cfg.origin+'/admin?queue=daily',['Open the daily review']),link_preview_options:{is_disabled:true} });
       } else throw Error('Unknown task');
       ok = true;
     } finally {
