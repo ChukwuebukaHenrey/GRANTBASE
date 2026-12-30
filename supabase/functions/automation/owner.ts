@@ -11,7 +11,7 @@ type Context = {
   corrections:Correction[]; fingerprint?:string;
 };
 type Offer = {target:string} & (
-  AlternativeOffer | {kind:'prompt';official:boolean} | ({kind:'rights'} & Permission) |
+  AlternativeOffer | {kind:'prompt';official:boolean;permission_queue?:boolean} | ({kind:'rights'} & Permission) |
   {kind:'partial';text:string;suggestions:Correction[]}
 );
 type Lease = {p_id:string;p_chat_hash:string;p_lease:string};
@@ -37,13 +37,14 @@ export async function sourceCommand(message:OwnerMessage,cfg:Settings,rpc:Rpc,se
   return true;
 }
 
-export function reviewMessage(id:string,key:string,offer:Offer) {
+export function reviewMessage(id:string,key:string,offer:Offer,discovery=false) {
   const {target}=offer;
   const ref=id.slice(0,8);
   const host=new URL(target).origin;
   if(offer.kind==='alternatives') return alternativeMessage(id,key,offer);
   if(offer.kind==='prompt') {
-    const text=['Review source · '+ref, target,'No listing read yet. Verify who controls this site and check the publisher’s terms.',
+    const text=[(discovery?'Discovered · ':'')+'Review source · '+ref, target,
+      discovery && offer.permission_queue?'If rights are unclear, use /draft '+ref+' for a permission request or /declined '+ref+' to stop discovery for this host.':'','No listing read yet. Verify who controls this site and check the publisher’s terms.',
       'If policy checks are permitted, send this with the actual policy URL and organisation name:',
       '/source '+ref+' official '+host+'/terms Publisher name',
       'Only with written permission, append a non-private agreement reference, e.g. | GRANT-42. Never send the agreement or personal data.',
@@ -58,7 +59,8 @@ export function reviewMessage(id:string,key:string,offer:Offer) {
     const text=['Source approval · '+ref,offer.name+' · '+(offer.lead?'directory links only':'official organiser'),
       target, 'Policy · '+offer.terms,offer.agreement?'Policy checked. Confirm written permission '+offer.agreement+' covers automated access and commercial use.':'Robots check passed. Terms indicate automated access and commercial reuse.',
       'Confirm the publisher, rights to retain private evidence and link to the official page. No copied public prose.',
-      'Valid 30 days, owner requests only. Approving a source never publishes a listing.',
+      discovery?'Valid 30 days for scheduled discovery and your requests. Confirm repeated checks are permitted. Listing approval stays separate.':
+        'Valid 30 days, owner requests only. Approving a source never publishes a listing.',
       canExtend?'Folder covers '+folder+' and its subpaths. Confirm the terms apply throughout.':''];
     return {text:text.filter(Boolean).join('\n'),...textOnly,reply_markup:{inline_keyboard:[
       [button('s','Allow this page',id,key),...(canExtend?[button('f','Allow this folder',id,key)]:[])],cancel]}};

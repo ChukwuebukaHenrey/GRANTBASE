@@ -14,6 +14,7 @@ const documents: Record<string,string> = {
   'cover letter':'cover letter', 'research proposal':'research proposal', 'project proposal':'project proposal',
   'recommendation letter':'recommendation letter', 'admission letter':'admission letter', 'degree certificate':'degree certificate',
   proposal:'proposal', budget:'budget', 'project budget':'project budget', portfolio:'portfolio', 'application form':'application form',
+  'pitch deck':'pitch deck', 'project description':'project description', 'project summary':'project summary',
   'completed application form':'completed application form','statement of purpose':'statement of purpose',
 };
 const article = /^(?:your|a|an|the) /;
@@ -32,7 +33,7 @@ export function subjects(list:string) {
 }
 
 const audience = /^(?:nigerian(?:s| (?:students|applicants|citizens|nationals|undergraduates|graduates|researchers|undergraduate students|postgraduate students))|(?:students|applicants|citizens|nationals|researchers) (?:from|of) nigeria|(?:students|applicants|candidates|researchers) (?:of (?:any|all) nationalit(?:y|ies)|from all countries|worldwide)|all nationalities)$/i;
-const eligibilityStart = /^(?:(?:this|the) (?:programme|program|scholarship|grant|fellowship|internship) is |applications are )?(?:open to|invited from|welcome from|we welcome applications from|applicants must be) (.+)$/i;
+const eligibilityStart = /^(?:(?:this|the) (?:programme|program|scholarship|grant|fellowship|internship|hackathon) is |applications are )?(?:open to|invited from|welcome from|we welcome applications from|applicants must be) (.+)$/i;
 const eligibilityEnd = /^(.+?) (?:can apply|may apply|are eligible(?: to apply)?|are (?:welcome|invited|encouraged) to apply)(?: (?:in|from) (.+))?$/i;
 export function audienceFacts(text:string) {
   const match = eligibilityStart.exec(text) ?? eligibilityEnd.exec(text);
@@ -71,6 +72,11 @@ export function feeSuggestion(text:string) {
 }
 
 export function benefit(text:string) {
+  const prize=/^winners (?:will )?receive a (cash prize|prize) of (.+)$/i.exec(text);
+  if (prize) {
+    const amount=money(prize[2]);
+    return amount && 'a '+prize[1].toLowerCase()+' of '+amount+' for winners';
+  }
   const value = text.replace(/^(?:(?:funding|benefits|award): |(?:successful|selected) (?:applicants|students|candidates|fellows|interns) (?:will )?receive |(?:recipients|fellows|interns|awardees|winners) (?:will )?receive |(?:this|the|each) (?:programme|scholarship|fellowship|internship|grant|award) (?:covers|provides|offers|includes) )/i,'');
   const parts = value.split(/ and /i);
   const items:string[] = [];

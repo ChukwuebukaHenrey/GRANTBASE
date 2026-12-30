@@ -1,3 +1,4 @@
+import {searchConfiguration} from './providers.ts';
 import {discoverOfficial} from './discovery.ts';
 import {currentProof} from './owner.ts';
 import { intakeTick, receiveMessage } from './intake.ts';
@@ -57,7 +58,7 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
   if (!cfg.enabled || !validSettings(cfg)) return fail();
   const send = telegramClient(cfg.token,fetcher);
   if (path==='/automation/telegram') return callback(req,cfg,rpc,send,
-    message=>receiveMessage(message,cfg,rpc,send),args=>currentProof(args,rpc,read));
+    message=>receiveMessage(message,cfg,rpc,send,cfg.research),args=>currentProof(args,rpc,read));
   const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization') || '');
   try {
     const intake=path==='/automation/intake';
@@ -65,8 +66,14 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
       return new Response('Forbidden',{status:403});
     if (intake) {
       const env=cfg.research;
-      return await intakeTick(cfg,rpc,send,read,env ? (query,hosts,lease)=>
+      const receipt=await intakeTick(cfg,rpc,send,read,env ? (query,hosts,lease)=>
         discoverOfficial(query,hosts,env,fetcher,rpc,lease) : undefined);
+      if(env) {
+        const search=searchConfiguration(env);
+        receipt.headers.set('X-GrantBase-Search',search.scheduled);
+        receipt.headers.set('X-GrantBase-Lookup',search.lookup?'on':'off');
+      }
+      return receipt;
     }
     const key = nonce();
     const job = await rpc('take_scholarship_job',{p_chat_hash:sha(cfg.admin),p_nonce_hash:sha(key)}) as Task|null;

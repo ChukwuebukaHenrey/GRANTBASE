@@ -35,7 +35,7 @@ test('expired claim, no usable keys and unconfirmed completion cannot report a s
     const lease = crypto.randomUUID();
     const events: string[] = [];
     const vars: Record<string,string> = {
-      DEEPSEEK_API_KEY: 'unused', TAVILY_API_KEY: 'test', TAVILY_FREE_TIER_ENABLED: 'true',
+      DEEPSEEK_API_KEY: 'unused', TAVILY_API_KEY: 'test', TAVILY_FREE_TIER_ENABLED: mode === 'disabled' ? '' : 'true',
       AI_MONTHLY_BUDGET_USD: mode === 'disabled' ? '0' : '1',
     };
     const rpc: Rpc = async (name,args) => {
@@ -60,4 +60,32 @@ test('expired claim, no usable keys and unconfirmed completion cannot report a s
     } else if (mode === 'disabled') assert.deepEqual(events,[...start,'finish_research_run','null']);
     else assert.deepEqual(events,[...start,'reserve_research','search','finish_research_run','search']);
   }
+});
+
+test('scheduled research stores quoted leads without spending on a model', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('1970-01-01T06:00:00Z'));
+  const lease = crypto.randomUUID();
+  const vars: Record<string,string> = {
+    TAVILY_API_KEY: 'test', TAVILY_FREE_TIER_ENABLED: 'true', DEEPSEEK_API_KEY: 'unused', AI_MONTHLY_BUDGET_USD: '0',
+  };
+  const writes: unknown[] = [];
+  const rpc: Rpc = async (name,args) => {
+    if (name === 'consume_dispatch_ticket') return true;
+    if (name === 'take_research_run') return lease;
+    writes.push([name,args]);
+    return true;
+  };
+  const lead = { title: 'Test Scholarship', url: 'https://www.ng.emb-japan.go.jp/itpr_en/edu.html',
+    evidence: 'The scholarship is open to Nigerian applicants.' };
+  const response = await automation(request(),{ ...base,research:name=>vars[name]??'' },rpc,async (endpoint, init) => {
+    assert.equal(endpoint, 'https://api.tavily.com/search');
+    assert.match(JSON.parse(String(init?.body)).query, /^scholarship /);
+    return Response.json({ results: [{ url: lead.url, title: lead.title, content: lead.evidence }] });
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { processed: 1, provider: 'search', leads: 1 });
+  assert.deepEqual(writes, [
+    ['reserve_research', { p_lease: lease, p_provider: 'tavily', p_units: 1, p_budget_micros: 0 }],
+    ['finish_research_run', { p_lease: lease, p_provider: 'search', p_leads: [lead] }],
+  ]);
 });

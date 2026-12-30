@@ -1,16 +1,19 @@
 import { card, nonce, sha, type Card, type OwnerMessage, type Rpc, type Settings, type Telegram } from './telegram.ts';
 import { InspectionError, inspectLink } from './verified.ts';
+import {permissionCommand} from './permissions.ts';
 import {alternativeCommand,type Lookup} from './alternatives.ts';
 import {inspectOwner,reviewMessage,sourceCommand} from './owner.ts';
 import {publicLink,withoutTags} from './access.ts';
 import type { Source } from './extract.ts';
 
-type Summary={position:number;ref:string;title?:string;state:string;reason?:string;path?:string;seconds?:number;review?:Parameters<typeof reviewMessage>[2]};
+type Origin={position:number;discovery?:'research'|'feed'};
+const label=(s:Origin)=>s.discovery ? (s.discovery==='feed'?'Feed':'Research') : 'Link '+s.position;
+type Summary=Origin & {ref:string;title?:string;state:string;reason?:string;path?:string;seconds?:number;review?:Parameters<typeof reviewMessage>[2]};
 type Job={id:string;lease:string} & (
-  {kind:'inspect';payload:{url:string;position:number;review?:Parameters<typeof inspectOwner>[1]}} | {kind:'card';payload:Card & {position:number}} | {kind:'notice';payload:Summary}
+  {kind:'inspect';payload:Origin & {url:string;review?:Parameters<typeof inspectOwner>[1]}} | {kind:'card';payload:Card & Origin} | {kind:'notice';payload:Summary}
 );
 const clean=(s:string)=>s.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,200);
-const hint='Paste up to five public HTTPS links, separated by spaces or new lines. Use /status for the last five checks.';
+const hint='Paste up to five public HTTPS links, separated by spaces or new lines. Use /status for the last five checks, /pipeline for discovery and /permissions for sources.';
 const privateText=(send:Telegram,cfg:Settings,text:string)=>send('sendMessage',{
   chat_id:cfg.admin,text,link_preview_options:{is_disabled:true},
 });
@@ -29,7 +32,7 @@ function summary(s:Summary,origin:string) {
     mismatch:'The public page differs from the approved version. Verification will retry.',
     delayed:'Still waiting for a verified page after three minutes. Verification will continue.',
   };
-  const prefix='Link '+s.position+' · '+(s.title ? clean(s.title)+' · ' : '')+s.ref+'\n';
+  const prefix=label(s)+' · '+(s.title ? clean(s.title)+' · ' : '')+s.ref+'\n';
   if (s.state==='live' && /^\/p\/[a-z0-9-]+\/[0-9a-f-]{36}$/.test(s.path??'')) {
     const timing=Number.isFinite(s.seconds) && s.seconds!>=0 ? ' · '+s.seconds+' seconds from paste' : '';
     return prefix+'Verified live'+timing+'\n'+origin+s.path;
@@ -37,10 +40,10 @@ function summary(s:Summary,origin:string) {
   return prefix+(Object.hasOwn(description,s.state) ? description[s.state] : 'Check the publication status in the editor.');
 }
 
-export async function receiveMessage(message:OwnerMessage,cfg:Settings,rpc:Rpc,send:Telegram) {
+export async function receiveMessage(message:OwnerMessage,cfg:Settings,rpc:Rpc,send:Telegram,env?:(name:string)=>string) {
   const p_chat_hash=sha(cfg.admin), input=message.text.trim(), links=input.split(/\s+/).map(withoutTags);
   const ok=()=>new Response('OK');
-  if (await alternativeCommand(message,cfg,rpc,send) || await sourceCommand(message,cfg,rpc,send)) return ok();
+  if (await permissionCommand(message,cfg,rpc,send,env) || await alternativeCommand(message,cfg,rpc,send) || await sourceCommand(message,cfg,rpc,send)) return ok();
   if (input==='/status' || !input || links.length>5 || !links.every(publicLink)) {
     const recent=await rpc('telegram_intake_status',{p_chat_hash}) as Summary[] | null;
     if (!Array.isArray(recent)) return ok();
@@ -72,13 +75,15 @@ export async function receiveMessage(message:OwnerMessage,cfg:Settings,rpc:Rpc,s
 export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:typeof fetch,
   lookup?:Lookup) {
   const p_chat_hash=sha(cfg.admin);
-  async function inspectExact(url:string,position:number) {
+  async function inspectExact(url:string,origin:Origin) {
     const sources=await rpc('telegram_intake_sources',{}) as Source[];
     if(!Array.isArray(sources)) throw Error('Source registry unavailable');
     if(!sources.some(s=>s.url===url))
       throw new InspectionError('Permission to read this exact page is missing or has changed.');
-    await privateText(send,cfg,'Link '+position+' · Reading the permitted source.');
-    const result=await inspectLink(url,sources,fetcher);
+    await privateText(send,cfg,label(origin)+' · Reading the permitted source.');
+    const result=await inspectLink(url,sources,fetcher,Date.now(),{draft:!!origin.discovery});
+    if(origin.discovery && result.candidate.confidence!=='high')
+      throw new InspectionError('Official notice is incomplete. '+result.candidate.flags.slice(0,2).join(' '));
     if(!sources.some(s=>!s.lead && s.id===result.source.id && s.url===result.candidate.url && s.url===result.source.url))
       throw new InspectionError('The organiser page is not approved for evidence collection.');
     return result;
@@ -98,7 +103,7 @@ export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:type
       try {
         const {url,review}=job.payload;
         const result=review ? await inspectOwner(args,review,url,rpc,fetcher,
-          text=>privateText(send,cfg,text),lookup) : await inspectExact(url,job.payload.position);
+          text=>privateText(send,cfg,text),lookup) : await inspectExact(url,job.payload);
         if (!result) break;
         const {source:official,candidate}=result;
         if (!official.revision) throw new InspectionError('The organiser page needs permission.');
@@ -116,10 +121,10 @@ export async function intakeTick(cfg:Settings,rpc:Rpc,send:Telegram,fetcher:type
       if (job.kind==='card') {
         const message=card(job.payload,key,cfg);
         const verdict=job.payload.status==='pending' ? 'Checks passed' : 'Checks failed · review needed';
-        await send('sendMessage',{...message,text:'Link '+job.payload.position+' · Drafted · '+verdict+'\n'+message.text});
+        await send('sendMessage',{...message,text:label(job.payload)+' · Drafted · '+verdict+'\n'+message.text});
       } else if (job.kind==='notice') {
         if (job.payload.review) {
-          await send('sendMessage',{chat_id:cfg.admin,...reviewMessage(job.id,key,job.payload.review)});
+          await send('sendMessage',{chat_id:cfg.admin,...reviewMessage(job.id,key,job.payload.review,!!job.payload.discovery)});
         } else await privateText(send,cfg,summary(job.payload,cfg.origin));
       } else throw Error('Unknown intake task');
     } catch {await finish(false);throw Error('Delivery unavailable');}

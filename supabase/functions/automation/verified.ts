@@ -76,6 +76,8 @@ function parseDate(value:string,now:number,allowPast=false) {
 
 type Line = { text: string; number: number };
 const directApplication = /^(?:apply(?: online)?|submit (?:your |the )?application) (?:through|via|using) (?:the )?(?:official |organiser['’]s |organizer['’]s )?((?:online |admissions |scholarship |application )?(?:portal|online form|application form))[.!]?$/i;
+const registration = /^register(?: online)? (?:through|via|using) (?:the )?(?:official )?((?:registration |online )?(?:portal|form))$/i;
+const registrationCutoff = /^(?:registration deadline|registration closes|register by)(?: is| on|:)? (.+)$/i;
 const universityNomination = /^(?:your |the )?(?:university|institution) (?:must nominate you|submits the nomination|must submit (?:your |the )?nomination)[.!]?$/i;
 const refereeApplication = /^(?:your |the )?referee (?:must submit|submits|will submit) (?:your |the )?application[.!]?$/i;
 const confirmedCost = /^((?:visa|travel|relocation|travel and moving) costs?) (?:is|are) (covered|included|not covered|not included)[.!]?$/i;
@@ -146,18 +148,22 @@ const numbered = /^(?:(?:step )?\d{1,2}[).:] |(?:first|next|then|finally),? )/i;
 const contactLine = /^(?:contact:? |(?:email|e-mail): )(?:(?:the )?(international office|admissions office)(?: at |: |, )?)?([\w.+-]+@[a-z0-9.-]+\.[a-z]{2,})?$/i;
 const forbidden = /\b(closed|cancelled|postponed|suspended|withdrawn|expired|except|exclud\w*|ineligible|not eligible|non[- ]nigerian|restricted|reside\w*|residen\w*|citizenship|not open|cannot apply|no longer|subject to|unless|conditional on)\b/i;
 const issueCost = /\b(fees?|payments?|deposits?|pay|pays|payable|charges?|charged|surcharge|levy|reimbursement|costs?|billed|free|waiver|waived)\b|[£₦€$]/i;
-const safeIntro = /^(?:(?:(?:is )?(?:now )?accepting|invites|welcomes|has opened) applications|(?:offers|administers|runs|organises|organizes) (?:a|the|its) (?:scholarship|fellowship|internship|grant))$/i;
+const kindWords = /\b(scholarship|fellowship|internship|grant|hackathon)s?\b/gi;
+const namedProgramme = /^(?:the|this|each) (scholarship|fellowship|internship|grant|hackathon) (?:is|covers|provides|offers|includes)\b/i;
+const safeIntro = /^(?:(?:(?:is )?(?:now )?accepting|invites|welcomes|has opened) applications|(?:offers|administers|runs|organises|organizes) (?:a|the|its) (scholarship|fellowship|internship|grant|hackathon))$/i;
 
-function provider(text:string,src:Source,title:string) {
+function provider(text:string,src:Source,title:string,kind?:string) {
   const org = src.organisation.toLowerCase();
   const sentence = text.toLowerCase().replace(/^the /,'');
   if (text.replace(/^(?:organiser|organizer|provider|offered by)\s*:\s*/i,'').toLowerCase()===org) return true;
   if (sentence===title.toLowerCase()+' is offered by '+org) return true;
   if (!sentence.startsWith(org+' ')) return false;
   const [action,programme,...extra] = sentence.slice(org.length+1).split(' for ');
-  return !extra.length && safeIntro.test(action) && (!programme ||
-    programme.replace(/^(?:its|the) /,'')===title.toLowerCase() ||
-    /^(?:(?:the|its|our) )?(?:\d{4} )?(?:(?:research|student|annual|summer) )?(?:scholarship|fellowship|internship|grant)(?: program(?:me)?)?$/.test(programme));
+  const intro=safeIntro.exec(action);
+  if (!intro || extra.length || intro[1] && intro[1]!==kind) return false;
+  if (!programme) return true;
+  return programme.replace(/^(?:its|the) /,'')===title.toLowerCase() ||
+    !!kind && /^(?:(?:the|its|our) )?(?:\d{4} )?(?:(?:research|student|annual|summer) )?(scholarship|fellowship|internship|grant|hackathon)(?: program(?:me)?)?$/.exec(programme)?.[1]===kind;
 }
 
 function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, original: string, now: number, opts:Options): Candidate {
@@ -206,7 +212,9 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
     return false;
   }
   record('title',titleLines[0]);
-  const kinds=title.toLowerCase().match(/\b(?:scholarship|fellowship|internship|grant)s?\b/g);
+  // A publisher name such as “Grant Foundation” cannot establish the type.
+  const name=title.toLowerCase(), org=src.organisation.toLowerCase();
+  const kinds=(name.startsWith(org+' ') ? name.slice(org.length+1) : name).match(kindWords);
   const kind = kinds?.length===1 ? kinds[0].replace(/s$/,'') : undefined;
   if (!kind) issue('The opportunity type is unclear.');
   if (/\b(?:bachelors?|doctorate|hnd|women|female|male|men|stem|only|fully funded|paid|unpaid|free|guaranteed|apply)\b|[£₦€$]/i.test(title))
@@ -215,7 +223,7 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
   if (forbidden.test(page.body)) issue('Eligibility, exclusions or open status need manual confirmation for Nigeria.');
   const sentences=blocks.filter(b=>b!==titleLines[0]).flatMap(({text,number})=>
     text.replace(numbered,'').split(/(?<=[.!?])\s+(?=[A-Z])|;\s+/).map(part=>({text:part,number})));
-  const orgs=sentences.filter(l=>l.text.length<=400 && provider(l.text.replace(/[.!]$/,''),src,title));
+  const orgs=sentences.filter(l=>l.text.length<=400 && provider(l.text.replace(/[.!]$/,''),src,title,kind));
   if (orgs.length===1) record('organiser',orgs[0]);
   else issue('The named organiser does not match the verified source.');
   const contactDomain=src.domain.toLowerCase().replace(/^www\./,'');
@@ -252,6 +260,8 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
     }
     if (/^(?:organiser|organizer|provider|offered by)\s*:/i.test(text)) {issue('The named organiser does not match the verified source.');continue;}
     if (/^(?:(?:the )?\d{4} (?:intake|applications)|applications) (?:is|are) (?:now )?open$/i.test(text)) continue;
+    const programme=namedProgramme.exec(text);
+    if (programme && programme[1].toLowerCase()!==kind) issue('The notice names a different opportunity type on line '+line.number+'.');
     const group=audienceFacts(text);
     if (group) {
       if (record('eligibility',line)) {
@@ -286,13 +296,14 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
       }
       continue;
     }
-    const cutoff=studentCutoff.exec(text);
+    const cutoff=studentCutoff.exec(text) ?? (kind==='hackathon' && registrationCutoff.exec(text));
     if (cutoff) {
       if (deadline) {issue('Multiple or unclear statements for student deadline.');clock=undefined;}
       else {deadline=line;clock=parseClock(cutoff[1]);}
       continue;
     }
-    const direct=directApplication.exec(text);
+    const register=kind==='hackathon' && (registration.exec(text) ?? /^register (?:now|here)$/i.exec(text));
+    const direct=register || directApplication.exec(text) || /^apply (?:now|here)$/i.exec(text);
     const email=emailApplication.exec(text);
     const nomination=universityNomination.test(text), referee=refereeApplication.test(text);
     if (/^(?:create|register) (?:an?|your) account (?:on|in) (?:the )?(?:application |online )?portal$/i.test(text)) {
@@ -308,7 +319,7 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
     if (direct || nomination || referee || email) {
       if (!record('route',line)) continue;
       if (direct) {
-        const label=direct[1].toLowerCase();
+        const label=direct[1]?.toLowerCase() ?? direct[0];
         const anchors=page.anchors.filter(anchor=>[label,text.toLowerCase()].includes(anchor.label.toLowerCase().replace(/[.!]$/,'')));
         if (anchors.length!==1) {issue('Need one visible link to the named application portal or form.');continue;}
         const href=anchors[0].href;
@@ -326,7 +337,7 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
           record('apply_url',{text:target,number:line.number});
         }
         portal=label;
-        route='Direct application';
+        route=register ? 'Direct registration' : 'Direct application';
       } else if (email) {
         if (email[2].split('@')[1].toLowerCase()!==contactDomain) {issue('The submission email needs a domain check.');continue;}
         if (!/^(?:completed )?application(?: form)?$/i.test(email[1])) addMaterials(line,email[1]);
@@ -402,6 +413,12 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
   if (!docs) issue('Cannot confirm the required documents.');
   if ((lines.account || lines.form) && !portal?.endsWith('portal')) issue('Confirm where to complete the online steps.');
   const nomination=route==='University nomination', referee=route==='Referee submission';
+  const registering=route==='Direct registration';
+  if (registering && lines.form) issue('Confirm whether an application form is required before registration.');
+  if (kind==='hackathon' && route && deadline && registering!==registrationCutoff.test(deadline.text)) {
+    issue('The registration and application steps need their own matching deadline.');
+    clock=undefined;
+  }
   if ((nomination || referee) && !/^student\b/i.test(deadline?.text ?? ''))
     issue('An institutional deadline cannot replace an earlier student deadline.');
   if (nomination && !destination) issue('Need a confirmed university nomination contact.');
@@ -447,11 +464,13 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
     steps.push(cite('route',nomination ? 'Follow the university’s instructions for putting your file forward. The university submits the nomination.'
       : referee ? 'Ask your referee to make the submission and confirm when it has been sent.'
       : route==='Email submission' ? 'Email your application to '+destination+'.'
+      : /^(?:register|apply) (?:now|here)$/i.test(portal ?? '') ? 'On the organiser’s notice, select “'+portal+'” to '+(registering?'register.':'apply.')
+      : registering ? 'Use the organiser’s '+portal+' to register.'
       : !applyUrl ? 'Open the organiser’s notice and follow its '+portal+' link to submit your application.'
       : 'Use the organiser’s '+portal+' to submit your application.'));
   }
   if (destination && !nomination && route!=='Email submission') steps.push(cite('contact','If you need help with your submission, contact '+destination+'.'));
-  if (clock) steps.push(cite('deadline','Confirm submission by '+deadlineDisplay(clock)));
+  if (clock) steps.push(cite('deadline',(registering?'Complete registration by ':'Confirm submission by ')+deadlineDisplay(clock)));
   if (steps.length>8 || new Set(steps.map(s=>s.text)).size!==steps.length || watchOut.length>500 || summary.length>500)
     issue('The application guide needs a human check.');
   const candidate:Candidate={
@@ -461,7 +480,7 @@ function extract(page: Awaited<ReturnType<typeof readPage>>, src: Source, origin
     flags:[...flags].slice(0,12),confidence:flags.size?'review':'high',lines,profile,
     guide:{route,summary,watchOut,steps:steps.slice(0,8)},
   };
-  const legacy = !opts.draft && profile.fields==='All disciplines' && lines.fields===lines.eligibility &&
+  const legacy = !opts.draft && kind!=='hackathon' && !/^apply (?:now|here)$/i.test(portal ?? '') && profile.fields==='All disciplines' && lines.fields===lines.eligibility &&
     fee===false && route!=='Email submission' && !lines.account && !lines.form && docs===1;
   if (!legacy) {
     if (flags.size) reviewDetails(candidate,sentences,now);
@@ -508,11 +527,14 @@ function reviewDetails(d:Candidate,sentences:Line[],now:number) {
     d.quotes[key]=line.text;
   };
   const safe=sentences.filter(l=>l.text.length<=400 && !/https?:\/\/|@|[\p{Cf}\p{Cc}]/u.test(l.text));
-  if (!d.kind) {
-    const types=[...new Set(safe.flatMap(l=>l.text.toLowerCase().match(/\b(?:scholarship|internship|fellowship|grant)s?\b/g) ?? []).map(t=>t.replace(/s$/,'')))];
-    if (types.length===1) {
-      d.kind=types[0];
-      evidence('kind',safe.find(l=>l.text.toLowerCase().includes(types[0]))!);
+  // A monetary grant, an internship requirement or a link to a related
+  // programme is not a type declaration. Body hints never override a title.
+  if (!d.kind && !d.title.match(kindWords)) {
+    const declarations=safe.filter(line=>namedProgramme.test(line.text));
+    const types=new Set(declarations.map(line=>namedProgramme.exec(line.text)![1].toLowerCase()));
+    if (types.size===1) {
+      d.kind=[...types][0];
+      evidence('kind',declarations[0]);
     }
   }
   for (const line of safe) {
@@ -538,10 +560,10 @@ function reviewDetails(d:Candidate,sentences:Line[],now:number) {
   }
   // Dates on a lapsed notice are useful when explaining why it was held.
   if (!d.deadline_on) {
-    const dates=safe.filter(l=>/\b(?:deadline|applications? clos(?:e|ed)|apply by|submit by|closing date)\b/i.test(l.text) && /\d{4}/.test(l.text));
+    const dates=safe.filter(l=>/\b(?:deadline|applications? clos(?:e|ed)|registration closes|register by|apply by|submit by|closing date)\b/i.test(l.text) && /\d{4}/.test(l.text));
     if (dates.length===1) {
       const line=dates[0];
-      const printed=/^(?:applications? closed on|(?:the )?deadline for submission of (?:project )?(?:bids|applications|proposals) is) (.+)$/i.exec(line.text) ?? studentCutoff.exec(line.text);
+      const printed=/^(?:applications? closed on|(?:the )?deadline for submission of (?:project )?(?:bids|applications|proposals) is) (.+)$/i.exec(line.text) ?? studentCutoff.exec(line.text) ?? (d.kind==='hackathon' && registrationCutoff.exec(line.text));
       if (printed) {
         try {
           const past=parseDate(printed[1],now,true);

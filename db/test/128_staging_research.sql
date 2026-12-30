@@ -87,12 +87,24 @@ select t.ok(not public.reserve_research(gen_random_uuid(),'gemini',1,0)
   and not public.reserve_research(:'lease','deepseek',3200,0)
   and not public.reserve_research(:'lease','deepseek',3200,2000001)
   and not public.reserve_research(:'lease','deepseek',3200,null),'R20 no unbudgeted paid calls');
+\set match '[{"title":"New award","url":"https://study.example.org/award","evidence":"Nigerian students may apply."}]'
+select t.ok(not public.finish_research_run(:'lease','search',:'match'),'R20a no lead without search on this lease');
 select t.ok(public.reserve_research(:'lease','deepseek',3200,3200),'R21 exact budget accepted');
 select t.ok(not public.reserve_research(:'lease','deepseek',3200,3200),'R22 budget exhausted');
 select t.ok((select count(*)=3 from generate_series(1,5) where public.reserve_research(:'lease',provider,units,0)),
   'R23 free daily limit '||provider) from (values('tavily',1),('firecrawl',2),('gemini',1)) v(provider,units);
 select t.ok(not public.finish_research_run(:'lease','search','[{"title":"No model","url":"https://edu.example.org/","evidence":"Unknown"}]'),
-  'R23b a zero-result search cannot supply leads');
+  'R23b root pages and vague matches are refused');
+select t.ok(not public.finish_research_run(:'lease','search',replace(:'match','study.example.org','x.smapply.io')::jsonb)
+  and not public.finish_research_run(:'lease','search',:'match'::jsonb || :'match'::jsonb || :'match'::jsonb || :'match'::jsonb),
+  'R23c restricted portal and oversized batch refused');
+savepoint deterministic;
+select t.ok(public.finish_research_run(:'lease','search',:'match'),'R23d deterministic search succeeds without model output');
+reset role;
+select t.ok((select count(*)=1 from app.research_lead where day='2030-03-03')
+  and (select provider='search' and lease is null from app.research_run where day='2030-03-03'),
+  'R23e private receipt and lead commit together');
+rollback to deterministic;
 select t.ok(public.finish_research_run(:'lease','search','[]'),'R24 empty search acknowledged');
 select t.ok(not public.reserve_research(:'lease','gemini',1,0)
   and not public.finish_research_run(:'lease',null,null),'R25 lease consumed');

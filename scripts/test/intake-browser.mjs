@@ -78,6 +78,11 @@ const deadline = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10
 const fixture = (await readFile(new URL('./fixtures/intake/verified-scholarship.html', import.meta.url), 'utf8')).replace('{{deadline}}', deadline)
   .replace('Open to Nigerian students in all fields of study.', 'Nigerian students may apply. Subject area: Engineering.')
   .replace('No application fee.', '');
+const discovered = 'https://discoveryfund.example.org/notices/winter';
+const later = 'https://discoveryfund.example.org/notices/summer';
+const researchPublisher = 'Test Discovery Fund';
+const researchPage = name => fixture.replace(title, researchPublisher + ' ' + name)
+  .replace('Organiser: Test Study Fund', 'Organiser: ' + researchPublisher).replace('Subject area:', 'Fields:');
 const alternativeFixture = fixture.replace('href="/admissions"', 'href="'+unsupported+'"').replace(title, alternativeTitle).replace('Organiser: Test Study Fund', 'Organiser: ' + alternativePublisher)
   .replace('Subject area:', 'Fields:').replace('</main>', '<p>No application fee.</p></main>');
 let changed = false;
@@ -99,10 +104,10 @@ async function provider(url, options) {
     unexpected.push('unsupported host was fetched, including a possible policy check');
     throw new Error('The unsupported host must not be fetched');
   }
-  if ([lead,source,alternative].some(link => destination===new URL('/robots.txt',link).href))
+  if ([lead,source,alternative,discovered].some(link => destination===new URL('/robots.txt',link).href))
     return new Response('User-agent: *\nDisallow: /private/');
-  if ([lead,source,alternative].some(link => destination===new URL('/terms',link).href)) return new Response(terms);
-  if ([lead,source,sibling,expired,alternative].includes(destination)) {
+  if ([lead,source,alternative,discovered].some(link => destination===new URL('/terms',link).href)) return new Response(terms);
+  if ([lead,source,sibling,expired,alternative,discovered,later].includes(destination)) {
     sourceReads.push(destination);
     if(unavailable) return new Response(null,{status:503});
     const html=destination===lead ? '<p>Directory copy is never evidence.</p><a href="'+source+'">Official website</a>'
@@ -110,6 +115,8 @@ async function provider(url, options) {
       : destination===sibling ? fixture.replace(title,'Test Study Fund Internship').replace('Subject area:', 'Fields:')
         .replace('</main>','<p>The application fee is NGN 2,500.</p></main>')
       : destination===alternative ? alternativeFixture
+      : destination===discovered ? researchPage('Fellowship')
+      : destination===later ? researchPage('Grant')
       : changed ? fixture.replace('full tuition','partial tuition')+'<p>New restriction</p>' : fixture;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
@@ -552,6 +559,67 @@ try {
   assert.equal(sourceReads.length,beforeSearch);
   assert.equal(await query('select count(*) from app.scholarship_candidate where candidate->>\'original_url\'='+literal(nlngLead)+';'),'0');
   assert.deepEqual(unexpected,[]);
+  // Exercise the scheduled handoff with real SQL and the production Edge router.
+  // No Telegram paste, network access, pre-registered URLs or real decisions.
+  await query(`create table cron.job(jobid bigint primary key,jobname text,active boolean);
+    alter table cron.job_run_details add column jobid bigint, add column status text;
+    create table app.operation_incident(id bigint primary key,title text,resolved_at timestamptz);
+    \\i db/staging-research.sql
+    \\i db/staging-automation.sql
+    \\i db/staging-research-intake.sql
+    select app.set_research_intake(true);
+    insert into app.research_run(day,provider) values(app.research_now()::date,'search');`);
+  const researchRun=async link=>{
+    const batch=[{url:link,title:'Unverified lead title',evidence:'Search text must never become listing facts.'}];
+    return query(`select app.store_research_leads(app.research_now()::date,${literal(batch)});
+      select app.run_research_intake();`);
+  };
+  assert.equal(await researchRun(discovered),'1');
+  await drain();
+  const sourcePrompt=inbox().at(-1);
+  assert.match(sourcePrompt.text,/Discovered · Review source/);
+  assert.ok(sourcePrompt.text.includes(discovered));
+  const ticket=sourcePrompt.text.match(/Review source · ([a-f0-9]{8})/)[1];
+  assert.ok(sourcePrompt.text.includes('/draft '+ticket));
+  await telegram(textMessage(16,admin,'/permissions'));
+  assert.ok(inbox().at(-1).text.includes('/draft '+ticket));
+  await telegram(textMessage(17,admin,'/draft '+ticket));
+  assert.match(inbox().at(-1).text,/Permission draft · not sent/);
+  await telegram(textMessage(18,admin,'/requested '+ticket));
+  assert.match(inbox().at(-1).text,/No access granted/);
+  assert.equal(await researchRun(discovered),'0');
+  assert.equal(sourceReads.includes(discovered),false);
+  await allow(discovered,'official',researchPublisher,19,true);
+  assert.ok(inbox().some(m=>m.text.includes('scheduled discovery') && m.text.includes(discovered)));
+  const discoveredCard=inbox().at(-1);
+  assert.match(discoveredCard.text,/Research · Drafted · Checks passed/);
+  assert.match(discoveredCard.text,/Category · fellowship/);
+  assert.doesNotMatch(discoveredCard.text,/Unverified lead|Search text/);
+  const publication=async url=>query(`select doc->>'type' from public.v_public_cycle where doc->>'official_url'=${literal(url)};`);
+  assert.equal(await publication(discovered),null);
+  const decision=action(discoveredCard,/^Approve$/);
+  await click(decision);
+  await click(decision);
+  assert.equal(await publication(discovered),'fellowship');
+  assert.equal(await query(`select count(*) from app.telegram_intake i join public.outbox b on i.build_id=b.id
+    where i.link=${literal(discovered)} and i.version_id is not null and b.channel='build';`),'1');
+  assert.equal(await researchRun(later),'1');
+  await drain();
+  const laterCard=inbox().at(-1);
+  assert.match(laterCard.text,/Category · grant/);
+  assert.ok(buttons(laterCard).some(b=>b.text==='Approve'));
+  assert.deepEqual(sourceReads.filter(u=>[discovered,later].includes(u)),[discovered,discovered,later]);
+  assert.equal(await publication(later),null);
+  await click(action(laterCard,/^Reject$/));
+  await click(action(outbound.findLast(m=>m.method==='editMessageReplyMarkup'),/^Ineligible$/));
+  await drain();
+  assert.equal(await researchRun(later),'0');
+  assert.equal(await publication(later),null);
+  assert.equal(await query(`select status from app.scholarship_candidate where candidate->>'url'=${literal(later)};`),'rejected');
+  await telegram(textMessage(20,admin,'/pipeline'));
+  assert.match(inbox().at(-1).text,/running[\s\S]+2\/10 queued/);
+  assert.deepEqual(unexpected,[]);
+  console.log('PASS: scheduled discovery → permission draft → folder rights → verified card → one approval and build, second card rejected and suppressed');
   console.log('PASS: unseen directory and official URL, chat-only source decisions, line correction, unknown fee, approval, verified release, 320px and 1320px checklists, both redirects, scoped reuse, revocation, dedupe, and alternative-source approval with original lead provenance');
 } finally {
   if (pg.exitCode === null) pg.stdin.end('rollback;\n\\q\n');

@@ -18,6 +18,7 @@ create table if not exists app.research_run (
   paid_micros int not null default 0 check(paid_micros between 0 and 9600)
 );
 alter table app.research_run add column if not exists recovered_at timestamptz;
+alter table app.research_run add column if not exists search_lease uuid;
 create table if not exists app.research_lead (
   id bigint generated always as identity primary key,
   day date not null references app.research_run(day),
@@ -177,9 +178,9 @@ begin
   select * into r from app.research_run where day=ts::date and lease=p_lease and next_at>ts for update;
   if not found then return false; end if;
   if p_provider='tavily' and p_units=1 and r.tavily<3 then
-    update app.research_run set tavily=tavily+1 where day=r.day;
+    update app.research_run set tavily=tavily+1,search_lease=p_lease where day=r.day;
   elsif p_provider='firecrawl' and p_units=2 and r.firecrawl<=4 then
-    update app.research_run set firecrawl=firecrawl+2 where day=r.day;
+    update app.research_run set firecrawl=firecrawl+2,search_lease=p_lease where day=r.day;
   elsif p_provider='gemini' and p_units=1 and r.gemini<3 then
     update app.research_run set gemini=gemini+1 where day=r.day;
   elsif p_provider='deepseek' and p_units=3200 and r.paid_micros<9600
@@ -196,9 +197,20 @@ create or replace function public.finish_research_run(p_lease uuid,p_provider te
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare ts timestamp:=app.research_now();
 begin
-  if p_provider not in ('deepseek','gemini','search')
-    or (p_provider='search' and p_leads is distinct from '[]'::jsonb) then return false; end if;
-  update app.research_run set lease=null,provider=p_provider where day=ts::date and lease=p_lease and next_at>ts;
+  if p_provider not in ('deepseek','gemini','search') then return false; end if;
+  -- A deterministic match is a private lead, never permission or evidence.
+  -- Charges made by an expired lease cannot authorise its replacement.
+  if p_provider='search' and p_leads is distinct from '[]'::jsonb then
+    if jsonb_typeof(p_leads) is distinct from 'array' then return false; end if;
+    if jsonb_array_length(p_leads)>3 or not exists(select from app.research_run
+        where day=ts::date and lease=p_lease and search_lease=p_lease and next_at>ts)
+      or exists(select from jsonb_array_elements(p_leads) as leads(item)
+        where not app.intake_url(item->>'url') or item->>'url' !~ '^https://[^/]+/[^/]'
+          or app.is_secondary_url(item->>'url') or length(btrim(item->>'evidence'))<16)
+      then return false; end if;
+  end if;
+  update app.research_run set lease=null,search_lease=null,provider=p_provider
+    where day=ts::date and lease=p_lease and next_at>ts;
   if not found then return false; end if;
   if p_provider is null then perform app.hold_research(ts::date);
   else perform app.store_research_leads(ts::date,p_leads); end if;

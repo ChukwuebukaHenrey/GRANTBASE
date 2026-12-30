@@ -44,6 +44,7 @@ export function card(row:Card, key:string, cfg:Settings) {
   }
   const header = [
     ready ? 'GrantBase · Ready for approval' : 'GrantBase · Check evidence',
+    ...(c.kind?['Category · '+short(c.kind,32)]:[]),
     short(c.title,160)+citation('title'),short(c.organiser,120)+citation('organiser'),
     ...(typeof c.original_url==='string' && c.original_url!==c.url && URL.canParse(c.original_url)
       ? ['Original lead · '+(c.original_url.length<=200 ? c.original_url : new URL(c.original_url).hostname)+' · Check that this is the same programme and cycle.'] : []),

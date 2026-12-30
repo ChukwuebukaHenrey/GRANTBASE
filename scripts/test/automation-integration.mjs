@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { mock } from 'node:test';
 import { automation } from '../../supabase/functions/automation/handler.ts';
 import { nonce, sha } from '../../supabase/functions/automation/telegram.ts';
 
@@ -107,36 +108,42 @@ try {
     set local test.research_time='2031-03-01 06:05';`);
   assert.equal(await sql("select app.submit_chatgpt_research('2031-03-01','[]');"),'t');
   assert.equal(await sql("set local test.research_time='2031-03-01 06:30'; select app.enqueue_research_tick() is null;"),'t');
-  const lead = {title:'Test Scholarship',url:'https://education.gov.ng/test-scholarship',evidence:'Test Scholarship applications open to Nigerians.'};
   const env = { TAVILY_API_KEY: nonce(), TAVILY_FREE_TIER_ENABLED:'true', GEMINI_API_KEY: nonce(),
     GEMINI_FREE_TIER_ENABLED:'true', DEEPSEEK_API_KEY: nonce(), AI_MONTHLY_BUDGET_USD:'0.0032' };
   const calls=[];
-  const transport = async url => {
+  const lead = {title:'Test Scholarship',url:'https://www.ng.emb-japan.go.jp/itpr_en/edu.html',
+    evidence:'Test Scholarship applications open to Nigerians.'};
+  const transport = async (url, init) => {
     const host = new URL(url).hostname;
     calls.push(host);
-    if (host==='api.tavily.com') return Response.json({results:[{...lead,content:lead.evidence}]});
+    if (host==='api.tavily.com') {
+      assert.match(JSON.parse(init.body).query, /^scholarship /);
+      return Response.json({results:[{...lead,content:lead.evidence}]});
+    }
     if (host==='api.deepseek.com') return new Response(null,{status:429});
     if (host==='generativelanguage.googleapis.com') return Response.json({candidates:[
       {finishReason:'STOP',content:{parts:[{text:JSON.stringify({leads:[lead]})}]}}]});
     throw Error('Unknown provider');
   };
-  for(const day of ['02','03']) {
+  for(const [day,provider] of [['02','gemini'],['06','gemini'],['10','search']]) {
     const request=JSON.parse(await sql(`set local test.research_time='2031-03-${day} 06:30';
       select app.enqueue_research_tick() as rid \\gset
       select to_jsonb(r) from pg_temp.requests r where id=:rid;`));
+    const settings=provider==='search' ? { ...env, GEMINI_API_KEY:'', AI_MONTHLY_BUDGET_USD:'0' } : env;
     const invoke=()=>automation(new Request(request.url,{method:'POST',headers:request.headers}),
-      {...cfg,enabled:false,research:name=>env[name]??''},rpc,transport);
-    const result=await invoke();
-    assert.equal(result.status,200);
-    assert.deepEqual(await result.json(),{processed:1,provider:'gemini',leads:1});
+      {...cfg,enabled:false,research:name=>settings[name]??''},rpc,transport);
+    const clock=mock.method(Date,'now',()=>Date.parse(`2031-03-${day}T05:30:00Z`));
+    const result=await invoke().finally(()=>clock.mock.restore());
+    assert.equal(result.status,200, `Research day ${day} (${provider}): ${await result.clone().text()}`);
+    assert.deepEqual(await result.json(),{processed:1,provider,leads:1});
     assert.equal((await invoke()).status,403);
   }
   assert.deepEqual(calls,['api.tavily.com','api.deepseek.com','generativelanguage.googleapis.com',
-    'api.tavily.com','generativelanguage.googleapis.com']);
+    'api.tavily.com','generativelanguage.googleapis.com','api.tavily.com']);
   assert.equal(await sql("select count(*) from app.research_lead;"),'1');
   assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'1');
   assert.equal(await sql("select app.research_status()->>'monthly_micros';"),'3200');
-  console.log('PASS: ChatGPT empty receipt, fallback after silence, DeepSeek 429, Gemini, budget, duplicate and replay');
+  console.log('PASS: ChatGPT empty receipt, fallback after silence, DeepSeek 429, Gemini, model-free search, budget, duplicate and replay');
 } finally {
   pg.stdin.end('rollback;\n\\q\n');
 }

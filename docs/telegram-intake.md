@@ -30,6 +30,30 @@ Owner paste → private, replay-safe queue → policy and source decision
 
 The extractor uses deterministic English patterns. It recognises selected scholarship, grant, internship and fellowship notices, worldwide or explicit Nigerian eligibility, named subjects, costs and benefits, application materials, direct, email, nomination and referee routes. Ambiguous conditions are held. Date-only notices keep an unspecified time. Supported timed deadlines keep their UTC instant and WAT display. Line numbers refer to normalised visible blocks on the captured official HTML. The portal itself is never submitted to or tested for accepting applications.
 
+## Scheduled discovery on staging
+
+The [daily search](research-handoff.md) and approved RSS feeds supply private leads. Every 15 minutes the staging scheduler checks recent links from the last seven Lagos dates, with permitted pages first. It queues at most ten per Lagos day, including at most two requests for new source rights. Automatic prompts for the same host are spaced at least seven days apart. Listings from Hack Club’s API stay in the [credited staff queue](https://grantbase-staging.pages.dev/admin?queue=hackathons). Event dates alone do not establish application deadlines.
+
+- **Discovered · Review source** means a URL is known and its notice has not been read. Follow the policy review above. A scheduled access card explicitly asks for recurring access. Confirm the publisher and the commercial rights for the entire chosen scope, including repeat access for 30 days. An earlier chat-only permission does not become recurring.
+- **Ready for approval** shows the proposed category, costs, deadline, cited facts, steps and organiser link. Research notes never fill those fields. Tap **Approve** to check the evidence again and publish, or **Reject** and select a reason. If a fact is missing or the page changes, the listing stays out of the catalogue. Approval creates one publication and queues the ordinary build. The bot releases the URL after the deployed page matches. Student notifications remain subject to consent, the digest schedule and daily limits.
+- **/pipeline** shows the last check in WAT, limits, backlog, delivery issues and configured free search providers. Configuration does not prove credits or availability. **/status** shows recent progress. **/permissions** lists up to five outstanding reviews, prioritising overdue requests.
+- **/draft REF** prepares a permission request or follow-up in your private chat. Check the scope and send it yourself. **/requested REF** records that you sent it. The scheduler reminds you after seven days if it is still pending. **/declined REF** suppresses future automatic requests for that host, using a private hash. No message is sent to a publisher and tracking cannot grant rights.
+- Prompts expire after 24 hours. Use **/refresh REF** on an expired original request while the lead and its private ticket remain available, within the daily limits. A new official URL needs its own policy review. Ticket history lasts 14 days, research leads 30 days. Keep written permission outside Telegram.
+
+### Enabling and verifying the bridge
+
+On staging only, after 0037 and the existing dispatch, operations, automation and Telegram schedulers, apply `db/migrations/0038_verified_path.sql`, reapply `db/staging-research.sql`, and install `db/staging-research-intake.sql`. Deploy the matching automation function before enabling. The schedules run in Supabase. No new credential, paid model, outgoing email or automatic publisher authorisation is required.
+
+```sql
+select app.set_research_intake(true);
+select app.run_research_intake();
+select app.research_intake_status();
+```
+
+Use `select app.set_research_intake(false)` to stop new scheduled intake and pending discovery approvals. Existing manual intake and releases already approved stay active. A new bot owner requires a fresh opt-in. Keep the old scheduler and retention jobs in place. The private ticket response headers `X-GrantBase-Search` and `X-GrantBase-Lookup` report provider names or switch status only.
+
+Run `npm run test:db` on a disposable local database and then `node scripts/test/automation-integration.mjs` and `node scripts/test/intake-browser.mjs`. They run the real worker and SQL with isolated provider responses, including the first discovery permission, a duplicate approval, a second listing in the same folder, rejection and a suppressed retry. Live acceptance still requires a permitted source and the owner’s actual decision.
+
 ## When the link is an application form
 
 A public SurveyMonkey or SurveyMonkey Apply URL is a private lead. The worker skips the form, its policies and its DNS lookup. It checks approved organiser records locally. For the NLNG Apply tenant it can also look for an announcement on `nigerialng.com` or `www.nigerialng.com`. UGSS uses a fixed undergraduate scholarship query. Unrecognised tenants stay local unless you explicitly request a public search. A policy refusal, a permanent HTTP refusal or an ambiguous directory link can also lead to **Alternative source**.

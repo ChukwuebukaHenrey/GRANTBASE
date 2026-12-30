@@ -6,9 +6,10 @@ type Provider = Parameters<Parameters<typeof fallback>[2]>[0];
 type Env = Record<string, string | undefined>;
 const config: Env = {
   TAVILY_API_KEY: 'tavily-test', TAVILY_FREE_TIER_ENABLED: 'true',
-  FIRECRAWL_API_KEY: 'firecrawl-test', FIRECRAWL_FREE_TIER_ENABLED: 'true',
+  FIRECRAWL_API_KEY: 'firecrawl-test', FIRECRAWL_FREE_TIER_ENABLED: 'false',
   DEEPSEEK_API_KEY: 'deepseek-test', GEMINI_API_KEY: 'gemini-test', GEMINI_FREE_TIER_ENABLED: 'true',
 };
+const backup = { ...config, FIRECRAWL_FREE_TIER_ENABLED: 'true' };
 const endpoints: Record<string, Provider> = {
   'https://api.tavily.com/search': 'tavily',
   'https://api.firecrawl.dev/v2/search': 'firecrawl',
@@ -16,7 +17,7 @@ const endpoints: Record<string, Provider> = {
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent': 'gemini',
 };
 const source = {
-  title: 'Federal Scholarship', url: 'https://education.gov.ng/new-award/',
+  title: 'Federal Scholarship', url: 'https://www.ng.emb-japan.go.jp/itpr_en/new-award.html',
   content: 'The Federal Scholarship is open to Nigerian students in any field.',
 };
 const lead = { title: source.title, url: source.url, evidence: source.content };
@@ -45,7 +46,7 @@ async function run(options: {
   }, async (provider, units) => {
     events.push('reserve ' + provider + ' ' + units);
     return options.reserve ? await options.reserve(provider, units) : true;
-  });
+  }, Date.parse('1970-01-01T06:00:00Z'));
   return { result, requests, events };
 }
 
@@ -77,7 +78,7 @@ test('Tavily basic and DeepSeek Flash reserve once, send only snippets and produ
 });
 
 test('outages use one instant Firecrawl search and free Gemini call with separate reservations', async () => {
-  const { result, requests, events } = await run({ responses: {
+  const { result, requests, events } = await run({ env: backup, responses: {
     tavily: new Error('sensitive provider error'), deepseek: new Response('sensitive body', { status: 429 }),
   } });
   assert.deepEqual(result, { provider: 'gemini', leads: [lead] });
@@ -101,7 +102,6 @@ test('outages use one instant Firecrawl search and free Gemini call with separat
 test('disabled free tiers and missing keys skip external requests and reservations', async () => {
   for (const env of [
     {}, { TAVILY_API_KEY: 'unused', DEEPSEEK_API_KEY: 'unused' },
-    { ...config, DEEPSEEK_API_KEY: '', GEMINI_FREE_TIER_ENABLED: 'false' },
     { ...config, TAVILY_FREE_TIER_ENABLED: '', FIRECRAWL_FREE_TIER_ENABLED: 'false' },
     { ...config, TAVILY_API_KEY: '', FIRECRAWL_API_KEY: '' },
   ]) {
@@ -112,10 +112,13 @@ test('disabled free tiers and missing keys skip external requests and reservatio
   const { result, events } = await run({ env: { ...config, DEEPSEEK_API_KEY: '' } });
   assert.equal(result?.provider, 'gemini');
   assert.deepEqual(events, ['reserve tavily 1', 'fetch tavily', 'reserve gemini 1', 'fetch gemini']);
+  const searchOnly = await run({ env: { ...config, DEEPSEEK_API_KEY: '', GEMINI_FREE_TIER_ENABLED: 'false' } });
+  assert.deepEqual(searchOnly.result, { provider: 'search', leads: [lead] });
+  assert.deepEqual(searchOnly.events, ['reserve tavily 1', 'fetch tavily']);
 });
 
 test('denied, missing, or throwing reservations never cause a network call for that provider', async () => {
-  const denied = await run({ reserve: async () => false });
+  const denied = await run({ env: backup, reserve: async () => false });
   assert.deepEqual(denied.events, ['reserve tavily 1', 'reserve firecrawl 2']);
   assert.equal(denied.result, null);
   const rejected = await run({ reserve: async (provider) => {
@@ -123,8 +126,8 @@ test('denied, missing, or throwing reservations never cause a network call for t
     return provider !== 'gemini';
   } });
   assert.deepEqual(rejected.events, ['reserve tavily 1', 'fetch tavily', 'reserve deepseek 3200', 'reserve gemini 1']);
-  assert.equal(rejected.result, null);
-  const noPaid = await run({ reserve: async provider => provider === 'firecrawl' || provider === 'gemini' });
+  assert.deepEqual(rejected.result, { provider: 'search', leads: [lead] });
+  const noPaid = await run({ env: backup, reserve: async provider => provider === 'firecrawl' || provider === 'gemini' });
   assert.deepEqual(noPaid.requests.map(x => x.provider), ['firecrawl', 'gemini']);
   assert.equal(noPaid.result?.provider, 'gemini');
 });
@@ -133,10 +136,12 @@ test('only an explicit successful empty search can produce an empty search recei
   const empty = await run({ responses: { tavily: { results: [] } } });
   assert.deepEqual(empty.result, { provider: 'search', leads: [] });
   assert.deepEqual(empty.requests.map(x => x.provider), ['tavily']);
-  const backupEmpty = await run({ responses: { tavily: { error: 'unavailable' }, firecrawl: { success: true, data: { web: [] } } } });
+  const backupEmpty = await run({ env: backup, responses: {
+    tavily: { error: 'unavailable' }, firecrawl: { success: true, data: { web: [] } },
+  } });
   assert.deepEqual(backupEmpty.result, empty.result);
   for (const tavily of [new Response('not-json'), { error: 'no quota', results: [] }, { results: [{}] }, { results: 'wrong shape' }]) {
-    const broken = await run({ responses: { tavily, firecrawl: { success: false, data: { web: [] } } } });
+    const broken = await run({ env: backup, responses: { tavily, firecrawl: { success: false, data: { web: [] } } } });
     assert.equal(broken.result, null);
     assert.deepEqual(broken.requests.map(x => x.provider), ['tavily', 'firecrawl']);
   }
@@ -144,11 +149,11 @@ test('only an explicit successful empty search can produce an empty search recei
 
 test('search rejects untrusted destinations and social platforms even when they have official-looking paths', async () => {
   for (const url of [
-    'https://devpost.com/education.gov.ng', 'https://education.gov.ng.attacker.org/', 'https://attacker.org/funded-scholarship',
-    'https://education.gov.ng@attacker.org/', 'https://user@education.gov.ng/', 'http://education.gov.ng/award',
+    'https://devpost.com/itpr_en/award.html', 'https://www.ng.emb-japan.go.jp.attacker.org/', 'https://attacker.org/funded-scholarship',
+    'https://www.ng.emb-japan.go.jp@attacker.org/', 'https://user@www.ng.emb-japan.go.jp/', 'http://www.ng.emb-japan.go.jp/itpr_en/award.html',
     'https://127.0.0.1/scholarship', 'https://[::1]/scholarship', 'https://localhost/award',
-    'https://education.gov.ng:443/award', 'https://education.gov.ng/a/../award', 'https://education.gov.ng/award?token=secret',
-    'https://education.gov.ng/r/%2f%2fother.com', 'https://education.gov.ng/#unsafe',
+    'https://www.ng.emb-japan.go.jp:443/itpr_en/award.html', 'https://www.ng.emb-japan.go.jp/a/../itpr_en/award.html',
+    source.url + '?token=secret', 'https://www.ng.emb-japan.go.jp/itpr_en/%2f%2fother.com.html', source.url + '#unsafe',
   ]) {
     const rejected = await run({ env: { ...config, FIRECRAWL_API_KEY: '' }, responses: { tavily: { results: [{ ...source, url }] } } });
     assert.equal(rejected.result, null);
@@ -167,9 +172,12 @@ test('forged URLs, fabricated titles or quotes, duplicate leads, extra actions a
     assert.deepEqual(requests.map(x => x.provider), ['tavily', 'deepseek', 'gemini']);
   }
   const broken = await run({ responses: { deepseek: deepseek({ leads: [lead] }, 'length'), gemini: { candidates: [] } } });
-  assert.equal(broken.result, null);
+  assert.deepEqual(broken.result, { provider: 'search', leads: [lead] });
   const noSelection = await run({ responses: { deepseek: deepseek({ leads: [] }) } });
-  assert.deepEqual(noSelection.result, { provider: 'deepseek', leads: [] });
+  assert.deepEqual(noSelection.result, { provider: 'search', leads: [lead] });
+  const extra = { ...source, url: 'https://www.gatescambridge.org/apply/timeline/' };
+  const partial = await run({ responses: { tavily: { results: [source, extra] } } });
+  assert.deepEqual(partial.result, { provider: 'deepseek', leads: [lead, { ...lead, url: extra.url }] });
 });
 
 test('injected snippet instructions have no tools or trusted role and cannot create new links', async () => {
@@ -179,7 +187,7 @@ test('injected snippet instructions have no tools or trusted role and cannot cre
       tavily: { results: [{ ...source, content }] }, deepseek: deepseek({ leads: [{ ...lead, url: 'https://bad.invalid/' }] }),
     },
   });
-  assert.equal(result, null);
+  assert.deepEqual(result, { provider: 'search', leads: [{ ...lead, evidence: content }] });
   assert.deepEqual(requests.map(x => x.provider), ['tavily', 'deepseek']);
   const model = JSON.parse(String(requests[1].init.body));
   assert.doesNotMatch(model.messages[0].content, /Visit an external/);
@@ -193,12 +201,13 @@ test('responses and worst-case multibyte prompts stay bounded', async () => {
     new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': '75000' } }),
     new Response(null, { status: 302, headers: { location: 'https://bad.invalid/' } }),
   ]) {
-    const { result, requests } = await run({ responses: { tavily: response, firecrawl: null } });
+    const { result, requests } = await run({ env: backup, responses: { tavily: response, firecrawl: null } });
     assert.equal(result, null);
     assert.deepEqual(requests.map(x => x.provider), ['tavily', 'firecrawl']);
   }
   const rows = Array.from({ length: 6 }, (_, i) => ({
-    title: 'Scholarship ' + '元'.repeat(185), url: source.url + 'x'.repeat(400) + i, content: '元'.repeat(2000),
+    title: 'Scholarship ' + '元'.repeat(188), url: 'https://www.gatescambridge.org/apply/' + 'publication-'.repeat(14) + i,
+    content: 'Nigerian students: ' + '元'.repeat(580),
   }));
   const { requests } = await run({ responses: { tavily: { results: rows }, deepseek: deepseek({ leads: [] }) } });
   const model = JSON.parse(String(requests[1].init.body));
