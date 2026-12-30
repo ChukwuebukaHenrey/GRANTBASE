@@ -137,11 +137,16 @@ function nigeriaIsListed(quote: string): boolean {
   return countries.every(Boolean) && countries.includes('NG');
 }
 
+const degreeCriterion = 'first class or upper second class (2.1) bachelor’s degree, or an internationally recognised equivalent';
+const finalYearCriterion = 'applicants in the final year of their bachelor’s degree may apply';
+const degreeWithFinalYear = '1st or 2:1 bachelor’s degree or internationally recognised equivalent. Final-year students may apply.';
+const compactDegreeWithFinalYear = '1st/2:1 bachelor’s or equivalent. Final-year students may apply.';
+
 // Edits are keyed to the full approved source wording so changed evidence never inherits an old claim.
 const editedCriteria = new Map([
-  ['first class or upper second class (2.1) bachelor’s degree, or an internationally recognised equivalent', '1st or 2:1 bachelor’s degree or internationally recognised equivalent'],
+  [degreeCriterion, '1st or 2:1 bachelor’s degree or internationally recognised equivalent'],
   ['must be ranked among the top 10,000 universities worldwide by the webometrics ranking of world universities', 'Your university must be in the Webometrics top 10,000'],
-  ['applicants in the final year of their bachelor’s degree may apply', 'Final-year bachelor’s students can apply'],
+  [finalYearCriterion, 'Final-year bachelor’s students can apply'],
   ['an undergraduate degree in physics and/or math. in exceptional cases, students with other degrees may be considered', 'Physics or maths degree. Other degrees may be considered'],
   ['required for certain international students: elp (toefl, ielts, c1 advanced, c2 proficiency)', 'English test required for some international applicants'],
   ['hold a university degree with a minimum of second class upper, obtained no earlier than five years ago.', 'At least a 2:1 degree earned in the past five years'],
@@ -172,8 +177,13 @@ function eligibilityLines(doc: EditorialDoc, quotes: string[]): { lines: string[
   }
 
   // Lead with the organiser's actual entry requirements, over the broader catalogue filter tags.
+  const criteria = quotes.map(quote => quote.toLowerCase());
+  const combineDegree = criteria.includes(degreeCriterion) && criteria.includes(finalYearCriterion);
   const specifics = quotes.flatMap(q => {
-    const edited = editedCriteria.get(q.toLowerCase());
+    const key = q.toLowerCase();
+    if (combineDegree && key === degreeCriterion) return [degreeWithFinalYear];
+    if (combineDegree && key === finalYearCriterion) return [];
+    const edited = editedCriteria.get(key);
     if (edited) return [edited];
     // Subjectless fragments can change meaning when removed from their original context.
     if (WORLDWIDE.test(q) || q.length > 112 ||
@@ -190,7 +200,9 @@ function eligibilityLines(doc: EditorialDoc, quotes: string[]): { lines: string[
     if (levels.length && !levels.includes('any')) lines.push(levelsText(levels));
     if (fields.length && lines.length < 3) lines.push(join.format(fields.map(disciplineLabel)));
   }
-  return { lines, compact: lines[1] ?? lines[0] };
+  const primary = lines[1] ?? lines[0];
+  const compact = primary === degreeWithFinalYear ? compactDegreeWithFinalYear : primary;
+  return { lines, compact };
 }
 
 function candidate(doc: EditorialDoc, now: number, demo: boolean): Candidate | null {
@@ -273,7 +285,10 @@ export function composePost(docs: PublicDoc[], kind: Card['kind'], at: Date, ori
     throw new Error(kind === 'deadline' ? 'No verified scholarship closing within 72 hours' : `Too few verified scholarships for a ${kind}`);
   }
 
-  const items = selected.map(s => s.item);
+  const items = selected.map(({ item }) => kind === 'roundup' ? {
+    ...item,
+    eligibility: item.eligibility.map(line => line === degreeWithFinalYear ? compactDegreeWithFinalYear : line),
+  } : item);
   const code = createHash('sha256').update(JSON.stringify([kind, demo, selected.map(s => [s.path, s.version])])).digest('hex').slice(0, 10);
   const links = selected.map(s => {
     const url = new URL(s.path, site);

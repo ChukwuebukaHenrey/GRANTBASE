@@ -129,6 +129,36 @@ test('critical funding and eligibility must come from the official evidence', ()
   assert.doesNotMatch(post.caption, /Fully funded|Nigerian citizens/);
 });
 
+test('the documented final-year exception stays with the degree requirement on drops and roundups', () => {
+  const base = listing();
+  const gemCriteria = [
+    evidence('eligibility', 'First Class or Upper Second Class (2.1) Bachelor’s degree, or an internationally recognised equivalent'),
+    evidence('eligibility', 'must be ranked among the top 10,000 universities worldwide by the Webometrics Ranking of World Universities'),
+  ];
+  const finalYear = evidence('eligibility', 'Applicants in the final year of their Bachelor’s degree may apply');
+  const doc = { ...base, evidence: [...base.evidence!, ...gemCriteria, finalYear] };
+  const drop = composePost([doc], 'drop', sampleTime, origin, false);
+  assert.deepEqual(drop.card.items[0].eligibility, [
+    'Nigerian citizens',
+    '1st or 2:1 bachelor’s degree or internationally recognised equivalent. Final-year students may apply.',
+    'Your university must be in the Webometrics top 10,000',
+  ]);
+  assert.match(drop.caption, /Final-year students may apply\.\n• Your university must be in the Webometrics top 10,000/);
+
+  const roundup = composePost([doc, listing({}, 2)], 'roundup', sampleTime, origin, false);
+  assert.match(roundup.caption, /1st\/2:1 bachelor’s or equivalent\. Final-year students may apply\./);
+  assert.deepEqual(roundup.card.items.find(item => item.title === doc.programme_name)?.eligibility, [
+    'Nigerian citizens',
+    '1st/2:1 bachelor’s or equivalent. Final-year students may apply.',
+    'Your university must be in the Webometrics top 10,000',
+  ]);
+  assert.ok(roundup.caption.length <= 1024);
+
+  const withoutOfficialException = { ...doc, evidence: [...base.evidence!, ...gemCriteria, { ...finalYear, url: 'https://unrelated-study-fund.org/' }] };
+  const unchanged = composePost([withoutOfficialException], 'drop', sampleTime, origin, false);
+  assert.doesNotMatch(unchanged.caption, /Final-year students may apply/);
+});
+
 test('the official evidence must substantiate award components and monetary amounts', () => {
   const funding = (benefit: string, quote: string) => listing({ benefit, evidence: listing().evidence!.map(e =>
     e.field === 'benefit' ? { ...e, quote } : e) });
