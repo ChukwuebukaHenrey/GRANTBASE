@@ -32,3 +32,7 @@ A held fee must block a share packet, even with wording outside the channel matc
 ## Delayed static rebuild
 
 A future clock against the 30 December build with JavaScript disabled showed two stale Home cards and three stale Discover cards. The directory and sitemap retained those records. A guard on the detail route alone cannot fix these leaks. Expect the edge clock to exclude the same versions from HTML, directory JSON, report and sitemap. A stale card, incorrect count or mismatched guide total on any of those responses disproves the guard. Verify with a local compiled Pages bundle and a clock beyond both the student cutoff and a seven-day review.
+
+## Native Pages detail lookup
+
+Two live probes on revision 33f1a00 reported 503 for active, closed and held records. The compiled bundle in native workerd with a local outbound binding reproduced all three errors and counted zero lookup requests. Node fetch accepted the redirect mode but this Workers runtime did not. Predict manual redirect handling will make exactly one request and allow 200 only for an approved, matching page. Check a redirect, a withdrawn version, an unavailable database and both real listing paths independently. A redirect reaching a second host or a mismatched version being served disproves the fix.

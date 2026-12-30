@@ -29,7 +29,7 @@ export async function onRequest({request,env,next}:Context, lookup:typeof fetch=
   try {
     const [asset,current] = await Promise.all([
       next(new Request(request.url,{method:'GET'})),
-      lookup(url,{headers:{apikey:env.PUBLIC_SUPABASE_ANON_KEY},redirect:'error',signal:AbortSignal.timeout(5000)})
+      lookup(url,{headers:{apikey:env.PUBLIC_SUPABASE_ANON_KEY},redirect:'manual',signal:AbortSignal.timeout(5000)})
     ]);
     if (!current.ok) return unavailable(503);
     const rows: unknown = await current.json();

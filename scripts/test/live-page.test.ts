@@ -38,3 +38,27 @@ test('a superseded build, invalid payload or missing service never releases the 
   assert.equal((await onRequest(context(''),async()=>{throw Error('offline')})).status,503);
   assert.equal((await onRequest(context('/no-cycle'),async()=>{throw Error('unexpected')})).status,404);
 });
+
+test('Pages rejects a same-origin catalogue redirect and recovers on the next direct lookup', async () => {
+  const calls: Request[] = [];
+  const lookup: typeof fetch = async (input, init) => {
+    calls.push(new Request(input, init));
+    if (calls.length === 1) return Response.json([current], {
+      status: 307, headers: { Location: env.PUBLIC_SUPABASE_URL + '/rest/v1/other' },
+    });
+    return Response.json([current]);
+  };
+  const blocked = await onRequest(context('/' + cycle), lookup);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, 'manual');
+  assert.equal(blocked.status, 503);
+  assert.equal(blocked.headers.get('Location'), null);
+  assert.doesNotMatch(await blocked.text(), /Test notice/);
+
+  const live = await onRequest(context('/' + cycle), lookup);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, calls[0].url);
+  assert.equal(calls[1].redirect, 'manual');
+  assert.equal(live.status, 200);
+  assert.equal(await live.text(), page);
+});
