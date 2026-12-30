@@ -49,11 +49,11 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
     <ul class="tiles">
       {categories.map((c) => {
         const n = c.count;
-        return <li><a class="tile" href={`/discover?type=${c.type}`} data-type={c.type}>
+        return <li data-category={c.type}><a class="tile" href={`/discover?type=${c.type}`} data-type={c.type}>
           <svg class="tab" viewBox="0 0 300 52" preserveAspectRatio="none" aria-hidden="true">
             <path fill="currentColor" d="M0 52V28Q0 0 28 0H91C114 0 112 26 135 26H272Q300 26 300 52Z"/>
           </svg>
-          <span class="total">{n} open</span>
+          <span class="total" data-open-count={c.type}>{n} open</span>
           <Artwork kind={c.type}/>
           <span class="tile-title">{c.title}<Arrow /></span>
         </a></li>
@@ -61,7 +61,7 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
     </ul>
   </section>}
 
-  <section class="panel-dark spotlight" aria-labelledby="spot-h">
+  <section class="panel-dark spotlight" aria-labelledby="spot-h" data-active-cycle={spotlight?.cycle_id}>
       <div><p>Opportunity spotlight</p>
       <h2 id="spot-h">{spotlight ? (listingBoundary(spotlight) ? 'Closing soonest' : 'Featured opportunity') : 'Nothing to spotlight yet'}</h2></div>
       {spotlight ? (
@@ -82,7 +82,8 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
       )}
     </section>
   {sponsored.length > 0 && (
-    <section class="sponsored-slot" aria-labelledby="sp-h">
+    <section class="sponsored-slot" aria-labelledby="sp-h" data-active-cycle={sponsored[0].cycle_id}
+      data-ends={Math.max(...PLACEMENTS.filter(p => p.slot === 'home_featured' && p.cycle_id === sponsored[0].cycle_id && Date.parse(p.starts_at) <= Date.parse(now)).map(p => Date.parse(p.ends_at)))}>
       <h2 id="sp-h" class="visually-hidden">Sponsored</h2>
       <div class="opp-grid">{sponsored.map((d) => <Card doc={d} now={now} sponsored />)}</div>
     </section>
@@ -92,8 +93,8 @@ const spotContext = spotlight ? [spotlight.levels.length ? levelsText(spotlight.
 
     <h2 id="feat-h">Featured opportunities</h2>
     {featured.length > 0
-      ? <div class="opp-grid cols-3">{featured.map((d) => <Card doc={d} now={now} />)}</div>
-      : <p class="lead">{spotlight ? 'The spotlight above is the only open listing right now.' : 'There are no open listings right now.'} We only show opportunities an editor has checked; new ones are added every week.</p>}
+      ? <div class="opp-grid cols-3" data-featured={featured.map(d => d.cycle_id).join(" ")}>{featured.map((d) => <Card doc={d} now={now} />)}</div>
+      : <p class="lead">{spotlight ? 'See Discover for all current listings.' : 'There are no open listings right now.'} We only show opportunities an editor has checked; new ones are added every week.</p>}
     <a class="btn has-icon cta" href="/discover">View all opportunities <Arrow /></a>
   </section>
 

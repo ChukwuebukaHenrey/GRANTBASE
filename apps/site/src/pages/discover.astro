@@ -43,8 +43,8 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
     <div class="page-head">
       <fieldset class="chips">
         <legend class="visually-hidden">Opportunity type</legend>
-        <label class="chip"><input type="radio" name="type" value="" checked /><span>All opportunities <small aria-hidden="true">{all.length}</small></span></label>
-        {types.map((t) => <label class="chip" data-type={t}><input type="radio" name="type" value={t} /><span>{TYPE_LABEL[t] ?? t} <small aria-hidden="true">{all.filter((d) => d.type === t).length}</small></span></label>)}
+        <label class="chip"><input type="radio" name="type" value="" checked /><span>All opportunities <small aria-hidden="true" data-open-count="">{all.length}</small></span></label>
+        {types.map((t) => <label class="chip" data-type={t}><input type="radio" name="type" value={t} /><span>{TYPE_LABEL[t] ?? t} <small aria-hidden="true" data-open-count={t}>{all.filter((d) => d.type === t).length}</small></span></label>)}
       </fieldset>
     </div>
 
@@ -92,12 +92,12 @@ const types = [...new Set([...HOME_CATEGORIES.map((c) => c.type), ...opts.types]
 
         <div id="active" role="group" aria-label="Applied filters" hidden></div>
         {sponsored.length > 0 && (
-          <section class="sponsored-slot" aria-label="Sponsored" data-cycle={sponsored[0].cycle_id} data-ends={placementEnd}>
+          <section class="sponsored-slot" aria-label="Sponsored" data-cycle={sponsored[0].cycle_id} data-active-cycle={sponsored[0].cycle_id} data-ends={placementEnd}>
             {sponsored.map((d) => <Card doc={d} now={now} sponsored />)}
           </section>
         )}
 
-        <div id="empty" role="status" aria-live="polite">
+        <div id="empty" data-had-results={all.length > 0 ? '1' : undefined} role="status" aria-live="polite">
           <div id="empty-body" class="card empty" hidden>
             <h3 id="empty-title">No open opportunities match these filters.</h3>
             <p id="empty-text"><a href="/discover" id="empty-clear">Clear filters</a>{!digestPaused && <> or <a href="/subscribe">get the weekly digest</a> so you hear about new ones.</>}</p>

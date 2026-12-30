@@ -36,6 +36,7 @@ test('same-size substitutions, old versions and count drift stop a release',()=>
   const listing: DirectoryRow=JSON.parse(JSON.stringify(directoryRow(good.doc)));
   const run=(reportArg=report, list=[listing], sitemap=paths)=>verifyCatalogue([good],reportArg,list,sitemap,now);
   run();
+  assert.throws(()=>run({...report,guideSizes:{12:5}}),/disagrees/);
   assert.throws(()=>catalogueReport([good],2,now),/Database count/);
   for (const bad of [{count:2},{with_guides:0},{steps:0}]) assert.throws(()=>run({...report,...bad}),/count|disagrees/);
   assert.throws(()=>run(report,[{...listing,deadline_at:'2026-12-28T18:00:00Z'}]),/Discover/);

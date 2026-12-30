@@ -18,12 +18,16 @@ export function robots(site: URL): string {
 
 // Only include canonical intake pages, never the programme aliases.
 export function sitemap(site: URL, docs: Iterable<PublicDoc>, now: string, pageSize: number): string {
-  if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new RangeError('Invalid page size');
   const listings = new Set<string>();
   for (const doc of docs) {
     if (!isOpen(doc, now)) continue;
     listings.add(cyclePath(doc));
   }
+  return publicSitemap(site, listings, pageSize);
+}
+
+export function publicSitemap(site: URL, listings: Set<string>, pageSize: number): string {
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new RangeError('Invalid page size');
   const paths = ['/', '/discover', '/about/verification', '/submit', '/advertise',
     '/about/advertising-policy', '/privacy', '/terms', '/subscribe'];
   for (let page = 2; page <= Math.ceil(listings.size / pageSize); page++) paths.push('/discover/' + page);

@@ -28,3 +28,7 @@ A completed static build can outlive a deadline. Exercise an existing static pag
 Expect a missing or edited benefit citation to lose the payment label, and unchanged references to keep their labels. Compare the 38-row snapshot before and after projection and mutate each pin. An author, channel operator or public build that could substitute an unverified claim would disprove the change. Channel review must still require matching original evidence, with no excerpts on student pages.
 
 A held fee must block a share packet, even with wording outside the channel matcher. An accepted packet for "Applicants pay an admin fee" with the review flag set disproves this. A blank excerpt or a non-HTTPS destination must fail even in a privately authored eligibility rule. Try both before and after the public projection.
+
+## Delayed static rebuild
+
+A future clock against the 30 December build with JavaScript disabled showed two stale Home cards and three stale Discover cards. The directory and sitemap retained those records. A guard on the detail route alone cannot fix these leaks. Expect the edge clock to exclude the same versions from HTML, directory JSON, report and sitemap. A stale card, incorrect count or mismatched guide total on any of those responses disproves the guard. Verify with a local compiled Pages bundle and a clock beyond both the student cutoff and a seven-day review.
