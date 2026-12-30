@@ -230,7 +230,11 @@ select t.ok(public.subscribe_request('bounced@example.test', '{digest_email}', '
 reset role;
 
 -- ------------------------------------------------------------------ T13 publication verification (ADR-14)
-select app.set_status('00000000-0000-0000-0000-0000000000c1', 'published');
+select t.ok(not app.cycle_is_public('00000000-0000-0000-0000-0000000000c1'),
+  'T13 blocked cycle stays out of the verification queue before admin review');
+select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000a1');
+select public.publish_cycle('00000000-0000-0000-0000-0000000000c1');
+reset role;
 select t.as_user('service_role', null);
 select version_id, snapshot_hash from public.pending_versions()
  where programme_slug='example-undergrad-scholarship/00000000-0000-0000-0000-0000000000c1' \gset
@@ -304,7 +308,7 @@ select t.ok(public.build_weekly_digest(now(), 1) = 0, 'T17c digest is idempotent
 select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ->> 'page_url') like 'https://%/p/example-undergrad-scholarship/00000000-0000-0000-0000-0000000000c1', 'T17d email context exposes public fields and links');
 select t.ok((public.email_context('00000000-0000-0000-0000-0000000000c1') ? 'risk_score') = false, 'T17e email context does not leak internal fields');
 reset role;
--- c1 still carries the T10 'reports:' block, so only an admin may republish it (GB-F-010 / LOG-02; was an editor before 0007)
+-- A new admin approval should supersede the earlier one in the verification queue.
 select t.as_user('authenticated', '00000000-0000-0000-0000-0000000000a1');
 select public.publish_cycle('00000000-0000-0000-0000-0000000000c1');
 reset role;

@@ -146,9 +146,42 @@ select public.take_telegram_intake(:'chat',:'nonce',:'task') as claim \gset
 select t.ok(public.stage_telegram_intake(:'chat',:'task',(:'claim'::jsonb->>'lease')::uuid,:'src',:'rev',:'doc')='pending',
   'TI09 approved source with supported guide produces a pending card');
 select public.take_telegram_intake(:'chat',:'nonce',:'task') as card \gset
+savepoint pending_card;
+reset role;
+update app.telegram_intake set task='review' where id=:'task';
+select t.ok(public.finish_telegram_intake(:'chat',:'task',(:'card'::jsonb->>'lease')::uuid,true,null),
+  'TI09a partial card receipt acknowledged');
+select t.ok(not exists(select from app.telegram_intake where approval_card_at is not null),
+  'TI09b a partial draft does not count as an approval card');
+rollback to pending_card;
+select t.ok(public.finish_telegram_intake(:'chat',:'task',(:'card'::jsonb->>'lease')::uuid,false,null),
+  'TI09c failed ready card delivery acknowledged');
+reset role;
+select t.ok(not exists(select from app.telegram_intake where approval_card_at is not null),
+  'TI09d delivery failure does not record a successful time');
+rollback to pending_card;
+reset role;
+update app.telegram_intake set sent_at=statement_timestamp()-interval '20 seconds' where chat_hash=:'chat' and update_id=1;
+set local role service_role;
 select t.ok(:'card'::jsonb->>'kind'='card' and :'card'::jsonb#>'{payload,candidate,guide}'=:'doc'::jsonb->'guide'
    and public.finish_telegram_intake(:'chat',:'task',(:'card'::jsonb->>'lease')::uuid,true,null),
    'TI10 preserve guide and acknowledge delivery');
+select t.ok(not public.finish_telegram_intake(:'chat',:'task',(:'card'::jsonb->>'lease')::uuid,true,null),
+  'TI10a duplicate delivery cannot reset the clock');
+reset role;
+select approval_card_at as first_card from app.telegram_intake where id=:'task' \gset
+select t.ok((select sum(measured)=1 and sum(under_120s)=1 and max(worst_seconds)>=20
+  and sum(pasted_links)=3 and sum(duplicates)=1 and sum(held)=1 from app.telegram_card_latency),
+  'TI10b first pending receipt measured from the original paste, distinct from holds and duplicates');
+savepoint skew;
+update app.telegram_intake set sent_at=approval_card_at-interval '120 seconds' where id=:'task';
+select t.ok((select sum(measured)=1 and sum(under_120s)=0 and max(worst_seconds)=120 from app.telegram_card_latency),
+  'TI10c two minutes exactly misses the strict target');
+update app.telegram_intake set sent_at=approval_card_at+interval '5 seconds' where id=:'task';
+select t.ok((select sum(measured)=0 and sum(clock_skew)=1 and max(worst_seconds) is null from app.telegram_card_latency),
+  'TI10d negative time is invalid rather than a fast success');
+rollback to skew;
+set local role service_role;
 select public.decide_scholarship((:'card'::jsonb#>>'{payload,id}')::uuid,:'nonce',:'chat','approve',null) as decision \gset
 select t.ok(:'decision'::jsonb->>'status'='published' and public.telegram_intake_status(:'chat')->0->>'state'='building'
   and not (public.telegram_intake_status(:'chat')->0 ? 'path'),'TI11 approval is not live');
@@ -189,6 +222,8 @@ select t.ok(:'notice'::jsonb#>>'{payload,state}'='live' and :'notice'::jsonb#>>'
   'TI15 only verified matching version gets its exact path');
 select t.ok(public.finish_telegram_intake(:'chat',:'task',(:'notice'::jsonb->>'lease')::uuid,true,null)
   and public.take_telegram_intake(:'chat',:'nonce',:'task') is null,'TI16 no redundant live alert');
+select t.ok((select approval_card_at=:'first_card'::timestamptz from app.telegram_intake where id=:'task'),
+  'TI16a live URL receipt leaves the original card time intact');
 select public.publish_cycle((:'decision'::jsonb->>'cycle_id')::uuid)
   from (select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-0000000000a1"}',true)) actor;
 select t.ok(public.telegram_intake_status(:'chat')->0->>'state'='unavailable'

@@ -27,7 +27,9 @@ create or replace view app.link_targets as
                              when v.deadline_at is not null or v.doc->>'deadline_on' is not null then 'deadline' end
       order by (e->>'retrieved_at')::timestamptz desc limit 1) as excerpt,
     coalesce((v.doc->>'open_when_checked')::boolean,false) as registration,
-    coalesce(v.doc->>'apply_url'<>v.doc->>'official_url',false) as manual_apply
+    coalesce(v.doc->>'apply_url'<>v.doc->>'official_url',false) as manual_apply,
+    v.doc->>'official_url' in ('https://phd.pages.ista.ac.at/phd-application-admission/',
+                                'https://phd.pages.ista.ac.at/scientific-internships/') as permitted
   from public.v_public_cycle v
     left join app.publication_subject s on s.version_id=v.version_id
     -- Legacy approvals lack subject IDs. Require an unambiguous snapshot name
@@ -52,7 +54,11 @@ revoke all on app.link_targets from public, anon, authenticated, service_role;
 -- until the new batch completes. A new approval never inherits a previous flag.
 create or replace function public.claim_link_checks() returns jsonb
 language sql security definer set search_path = pg_catalog, pg_temp as $$
-  with targets as materialized (select * from app.link_targets),
+  with targets as materialized (
+    -- Keep manual targets in the review queue. Even an older dispatcher receives
+    -- neither their address nor a comparison excerpt. See docs/sources.md.
+    select * from app.link_targets
+  ),
   claimed as (
     insert into app.link_check as old(cycle_id,version_id,claimed_at)
       select cycle_id,version_id,now() from targets order by cycle_id
@@ -60,13 +66,15 @@ language sql security definer set search_path = pg_catalog, pg_temp as $$
       checked_at=case when old.version_id=excluded.version_id then old.checked_at end,
       outcome=case when old.version_id=excluded.version_id then old.outcome end,
       failures=case when old.version_id=excluded.version_id then old.failures else 0 end
-    where old.claimed_at < date_trunc('day', now(), 'UTC')
+    where (old.version_id<>excluded.version_id or old.outcome is distinct from 'blocked')
+      and (old.claimed_at < date_trunc('day', now(), 'UTC')
        or (old.claimed_at < now()-interval '15 minutes'
-           and (old.checked_at is null or old.checked_at<old.claimed_at))
+           and (old.checked_at is null or old.checked_at<old.claimed_at)))
     returning cycle_id,version_id,claimed_at
   )
   select coalesce(jsonb_agg(jsonb_build_object('cycle_id',cycle_id,'version_id',version_id::text,
-    'claimed_at',claimed_at,'url',url,'registration',registration,'excerpt',excerpt)), '[]')
+    'claimed_at',claimed_at,'url',case when permitted then url end,
+    'registration',registration,'excerpt',case when permitted then excerpt end)), '[]')
   from targets join claimed using(cycle_id,version_id)
 $$;
 
@@ -81,6 +89,7 @@ begin
     join app.link_targets t using(cycle_id,version_id)
   where c.cycle_id=r.cycle_id and c.version_id=r.version_id and c.claimed_at=r.claimed_at
     and (c.checked_at is null or c.checked_at<c.claimed_at)
+    and (t.permitted or r.outcome='skipped')
     and c.claimed_at>now()-interval '5 minutes' and r.outcome is not null;
   get diagnostics recorded = row_count;
   return recorded;
@@ -106,7 +115,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
       case when manual_apply then 'Check the separate application link manually.' end))
     order by t.cycle_id), '[]')
   from app.link_targets t left join app.link_check using(cycle_id,version_id)
-  where manual_apply or outcome in ('missing','gone','changed','skipped') or failures>=2
+  where manual_apply or outcome in ('missing','gone','changed','skipped','blocked') or failures>=2
 $$;
 create or replace function app.link_check_health() returns jsonb
 language sql stable set search_path = pg_catalog, pg_temp as $$
@@ -117,7 +126,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
     'changed',count(*) filter(where outcome='changed'),
     'inconclusive',count(*) filter(where failures>0),
     'skipped',count(*) filter(where outcome='skipped'), 'manual_apply',count(*) filter(where manual_apply),
-    'late',count(*) filter(where checked_at is null or checked_at<now()-interval '26 hours'),
+    'late',count(*) filter(where outcome is distinct from 'blocked' and (checked_at is null or checked_at<now()-interval '26 hours')),
     'last_checked_at',max(checked_at) filter(where outcome<>'skipped'))
   from app.link_targets left join app.link_check using(cycle_id,version_id)
 $$;

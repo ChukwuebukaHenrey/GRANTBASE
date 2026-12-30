@@ -191,6 +191,9 @@ savepoint delivered;
 update app.telegram_intake set attempts=3 where id=:'ticket' returning lease as delivered_lease \gset
 select public.finish_telegram_intake(:'owner',:'ticket',:'delivered_lease',true,null);
 select t.ok(app.research_intake_status()->>'failed'='0','RI27a successful final retry is not a failed delivery');
+select t.ok((select approval_card_at is null from app.telegram_intake where id=:'ticket')
+  and not exists(select from app.telegram_card_latency where measured>0),
+  'RI27d successful scheduled discovery cards never count as owner pastes');
 rollback to delivered;
 -- Model a previous local fixture's pending build. No publication or HTTP.
 savepoint release_clock;

@@ -80,8 +80,11 @@ select t.ok((public.editor_eligibility_coverage()->>'pending')::int=:baseline+1,
 select public.propose_editor_eligibility(t.c8(2020),public.load_editor_draft(t.c8(2020))->>'revision',:proof,'level','{400L}');
 select t.as_user('authenticated',t.u8('e2'));
 select public.verify_editor_eligibility(t.c8(2020),public.load_editor_draft(t.c8(2020))->>'revision',:proof,'level','{400L}');
-select t.ok((select status='closed' and doc#>>'{eligibility,rule,pred,value,0}'='300L'
-  from public.v_public_cycle where cycle_id=t.c8(2020)), 'ER12 review leaves a closed listing and its approved rule intact');
+select t.ok((select c.status='closed' and v.snapshot#>>'{eligibility,rule,pred,value,0}'='300L'
+  from public.cycle c join public.publication_version v on v.cycle_id=c.id
+  where c.id=t.c8(2020) order by v.id desc limit 1)
+  and not exists(select from public.v_public_cycle where cycle_id=t.c8(2020)),
+  'ER12 closed approval and rule stay in staff history only');
 rollback to pending;
 
 select t.as_user('authenticated',t.u8('e2'));

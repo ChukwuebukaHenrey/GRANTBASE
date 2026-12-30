@@ -17,6 +17,7 @@ create table if not exists app.staging_approved_link (
   rolling boolean,
   registration_checked_at timestamptz
 );
+alter table app.staging_approved_link add column if not exists starts_at timestamptz;
 alter table app.staging_approved_link enable row level security;
 revoke all on app.staging_approved_link from public, anon, authenticated, service_role;
 
@@ -27,7 +28,8 @@ returns setof app.staging_approved_link language sql stable set search_path = pg
   select v.id, v.snapshot_hash, coalesce(v.snapshot->>'apply_url', v.snapshot->>'official_url'), v.snapshot->>'official_domain',
     (v.snapshot->>'deadline_at')::timestamptz, (v.snapshot->>'deadline_on')::date,
     (v.snapshot->>'rolling')::boolean,
-    case when (v.snapshot->>'open_when_checked')::boolean then (v.snapshot->>'last_checked_at')::timestamptz end
+    case when (v.snapshot->>'open_when_checked')::boolean then (v.snapshot->>'last_checked_at')::timestamptz end,
+    case when (v.snapshot->>'opens_confirmed')::boolean then (v.snapshot->>'opens_at')::timestamptz end
   where v.snapshot_hash = app.sha256_hex(v.snapshot::text)
     and (v.snapshot->>'apply_url' is null or v.snapshot->>'apply_url' = v.snapshot->>'official_url'
       or (v.snapshot#>>'{application_guide,route}'='Direct application'
@@ -78,9 +80,10 @@ begin
     join public.programme p on p.id = c.programme_id
     join public.organisation o on o.id = p.org_id
     where c.id = p_cycle and c.status = 'published'
-      and (link.deadline_at > now() or (link.deadline_at is null and link.rolling)
-        or link.deadline_on >= (now() at time zone 'Africa/Lagos')::date
-        or link.registration_checked_at > now()-interval '168 hours')
+      and (link.starts_at is null or link.starts_at <= statement_timestamp())
+      and (link.deadline_at > statement_timestamp() or (link.deadline_at is null and link.rolling)
+        or link.deadline_on >= (statement_timestamp() at time zone 'Africa/Lagos')::date
+        or link.registration_checked_at > statement_timestamp()-interval '168 hours')
       and o.verified_at is not null and o.official_domain = link.domain
       and app.host_allowed(link.url, o.official_domain, '{}')
       and greatest(c.risk_score, v.risk_score) < 20

@@ -116,4 +116,10 @@ select t.ok(public.admin_usage(7)->'days'->0 @> '{"views":0,"whatsapp":0}'
   and public.admin_usage(30)->'days'->21 @> '{"views":14,"whatsapp":5}',
   'U24 report returns zero WhatsApp views on quiet days and includes historical referrals only in range');
 
+select t.ok((public.admin_usage(7)->'days'->-1->>'listing_opens')::int=5
+  and (public.admin_usage(7)->'days'->0->>'listing_opens')::int=0
+  and (public.admin_usage(30)->'days'->21->>'listing_opens')::int=5
+  and not exists(select from jsonb_array_elements(public.admin_usage(30)->'days') d
+    where d - array['day','views','whatsapp','listing_opens','searches','empty_searches','applies'] <> '{}'::jsonb),
+  'U25 daily opens include four WhatsApp referrals once, separate apply clicks, and no private fields');
 rollback;

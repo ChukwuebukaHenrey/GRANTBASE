@@ -22,6 +22,7 @@ insert into public.programme(slug,org_id,name,type,disciplines,summary,official_
 with fixtures(label, deadline_at, deadline_on, rolling, open_when_checked, fee_required, apply_url) as (
   values ('current',now()+interval '1 day',null::date,false,false,false,null::text),
          ('draft',now()+interval '1 day',null,false,false,false,null),
+         ('future',now()+interval '3 days',null,false,false,false,null),
          ('fee',now()+interval '1 day',null,false,false,true,null),
          ('separate',now()+interval '1 day',null,false,false,false,'https://staging-go.example.org/form'),
          ('rolling',null,null,true,false,false,null),
@@ -34,6 +35,7 @@ with fixtures(label, deadline_at, deadline_on, rolling, open_when_checked, fee_r
   from fixtures returning id,label
 )
 select jsonb_object_agg(label,id) as ids from cycles \gset
+update public.cycle set opens_at=now()+interval '1 day', opens_confirmed=true where id=(:'ids'::jsonb->>'future')::uuid;
 insert into public.cycle_evidence(cycle_id,field,url,quote)
 select id,case when open_when_checked then 'open_status' else 'deadline' end,official_url,
        case when open_when_checked then 'Registration is open.' else 'Applications close on the published date.' end
@@ -46,6 +48,7 @@ update public.cycle set official_url='https://staging-go.example.org/unapproved'
 set local role anon;
 select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) =
     '{"url":"https://staging-go.example.org/current","domain":"staging-go.example.org"}', 'SG02 only the approved URL and domain are returned');
+select t.ok(public.staging_destination((:'ids'::jsonb->>'future')::uuid) is null,'SG16 confirmed future opening is unavailable');
 select t.ok(not exists (select from unnest(array['draft','fee','separate']) f
     where public.staging_destination((:'ids'::jsonb->>f)::uuid) is not null), 'SG03 no draft, mandatory fee or separate application link');
 select t.ok(not exists (select from unnest(array['rolling','localdate','fresh']) f
@@ -54,7 +57,9 @@ reset role;
 
 insert into public.edge_blocklist(cycle_id,reason) values ((:'ids'::jsonb->>'current')::uuid,'Staging test block');
 set local role anon;
-select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is null, 'SG05 live block applies before republish');
+select t.ok(public.staging_destination((:'ids'::jsonb->>'current')::uuid) is null
+  and not exists(select from public.v_public_cycle where cycle_id=(:'ids'::jsonb->>'current')::uuid),
+  'SG05 live block applies to both listing and application link before republish');
 reset role;
 delete from public.edge_blocklist where cycle_id=(:'ids'::jsonb->>'current')::uuid;
 
@@ -98,7 +103,8 @@ with aged as (
   select id,jsonb_set(snapshot,'{last_checked_at}',to_jsonb(now()-interval '168 hours'))
     from public.publication_version where cycle_id=(:'ids'::jsonb->>'fresh')::uuid
 )
-update public.publication_version v set snapshot=aged.snapshot, snapshot_hash=app.sha256_hex(aged.snapshot::text)
+update public.publication_version v set snapshot=aged.snapshot, snapshot_hash=app.sha256_hex(aged.snapshot::text),
+  approved_at=case when v.id=:'latest' then now()-interval '2 hours' else now()-interval '168 hours' end
 from aged where v.id=aged.id;
 alter table public.publication_version enable trigger publication_version_guard;
 select t.ok((select count(*)=2 and bool_and(link.snapshot_hash=v.snapshot_hash

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {checkLinks} from '../../supabase/functions/dispatcher/link-checks.ts';
 
-const url = 'https://training.vbc.ac.at/how-to-apply/';
+const url = 'https://phd.pages.ista.ac.at/scientific-internships/';
 const excerpt = 'Applications close on 11 January 2027';
 const target = {cycle_id:'cycle',version_id:'9007199254740993', claimed_at:'2026-12-20', url, excerpt, registration:false};
 const html = (body: string) => new Response(body,{ headers:{'Content-Type':'text/html; charset=UTF-8'} });
@@ -25,8 +25,8 @@ function batch(rows: unknown[], stale = 0) {
 
 test('Only exact reviewed URLs get credential-free requests, deduplicated across listings', async () => {
   const unsupported = [url+'?tracking',url+'#section',url+'other',url.replace('https:','http:'),
-    url.replace('training','other'),url.replace('training','user@training'),
-    'https://devpost.com/','https://127.0.0.1/','https://vc4a.com/listings'];
+    url.replace('phd','other'),url.replace('phd','user@phd'),
+    null,'https://training.vbc.ac.at/how-to-apply/','https://www.ycombinator.com/apply','https://devpost.com/','https://127.0.0.1/','https://vc4a.com/listings'];
   const db = batch([target, {...target,cycle_id:'b'}, ...unsupported.map(url=>({...target,url}))],1);
   let calls = 0;
   const result = await checkLinks(db,async (input, init) => {
@@ -41,7 +41,7 @@ test('Only exact reviewed URLs get credential-free requests, deduplicated across
   });
   assert.equal(calls,1);
   assert.deepEqual(db.outcomes,['matched','matched',...unsupported.map(()=>'skipped')]);
-  assert.deepEqual(result,{claimed:11,requests:1,recorded:10,skipped:9,stale:1});
+  assert.deepEqual(result,{claimed:14,requests:1,recorded:13,skipped:12,stale:1});
 });
 
 test('Status and request failures remain distinct, with no redirect or immediate retry',async () => {
