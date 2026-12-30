@@ -26,7 +26,8 @@ test('a country name saved in the account profile is used to check listing fit',
 
   await page.goto(listingPath);
   await expect(fit.locator('.badge')).toHaveText("Doesn't match your profile");
-  await expect(fit.getByRole('listitem')).toHaveText('Applicants must be Nigerian citizens (fictional quote).');
+  await expect(fit.getByRole('listitem')).toHaveText('Citizenship requirement');
+  expect(await page.content()).not.toContain('Applicants must be Nigerian citizens (fictional quote).');
 });
 
 test('a country name in an older profile gives the same suggestions in Preferences and Discover', async ({ page }) => {

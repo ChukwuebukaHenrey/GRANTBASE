@@ -128,9 +128,12 @@ test.describe('S3 open listing', () => {
     await expect(page.locator('#save-msg')).toHaveAttribute('role', 'status');
   });
 
-  test('evidence block quotes the official page', async ({ page }) => {
+  test('evidence names the official field, page and check date without copying the source', async ({ page }) => {
     const s = page.locator('section', { hasText: 'Where this information comes from' });
-    await expect(s).toContainText('Applications close on the date shown (fictional quote).');
+    await s.locator('.sources summary').click();
+    await expect(s.locator('.sources li strong')).toHaveText('deadline');
+    await expect(s.locator('.sources a')).toHaveAttribute('href', d.official_url);
+    expect(await page.content()).not.toContain('Applications close on the date shown (fictional quote).');
     await expect(s).toContainText('fixture-open-scholarship.example.org');
     await expect(s).toContainText('checked 2026-11-28');
   });

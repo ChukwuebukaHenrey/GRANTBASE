@@ -82,6 +82,9 @@ test.describe('S12 / policy pages', () => {
     await expect(page.locator('h1')).toHaveText('How we check listings');
     await expect(page.locator('#report')).toHaveCount(1);
     await expect(page.locator('main')).toContainText('is not a promise that you will be accepted');
+    await page.getByText('How to check the deadline yourself').click();
+    await expect(page.locator('.steps details p')).toContainText('intake year');
+    await expect(page.locator('.steps q, .steps a[href^="/p/"]')).toHaveCount(0);
   });
   test('advertising policy renders', async ({ page }) => {
     await page.goto('/about/advertising-policy');

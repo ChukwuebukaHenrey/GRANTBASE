@@ -22,6 +22,7 @@ const { guide, cycle, version, feeReview } = Astro.props;
         {guide.route}
       </p>
       <p class="guide-summary">{guide.summary}</p>
+      <slot />
       {guide.watchOut && <div class="guide-note">
         <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <circle cx="10" cy="10" r="7.5"/><path d="M10 6.5v4.25m0 2.75h.01" stroke-linecap="round" />

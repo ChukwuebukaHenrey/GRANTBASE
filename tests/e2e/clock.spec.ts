@@ -42,6 +42,10 @@ test('the open listing closes and removes its actions at the deadline without re
   await expect(page.locator('.availability')).toHaveText('Closed');
   await expect(page.locator('[data-save]')).toBeHidden();
   await expect(page.locator('.actions .cta')).toBeHidden();
+  await expect(page.getByRole('link', {name:'Browse open listings'})).toHaveAttribute('href','/discover');
+  for (const section of ['.overview', '.decision', '.application-guide', '.detail-grid', '.evidence', '.report']) {
+    await expect(page.locator(section)).toBeHidden();
+  }
 });
 
 test('a listing expiring while Discover is open leaves filtered results and totals', async ({ page }) => {

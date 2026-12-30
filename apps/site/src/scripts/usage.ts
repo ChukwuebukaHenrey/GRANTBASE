@@ -79,13 +79,19 @@ export function setupUsage() {
   view();
 
   if (page.page === 'listing' && page.cycle) {
+    // Organiser handoffs are counted without starting the private application tracker.
+    const official = document.querySelector<HTMLAnchorElement>('a#official-action');
+    if (!official) return;
+    const target = official.href;
+    const viaGrantbase = official.origin === location.origin && official.pathname === '/go/' + page.cycle;
+    const reviewed = official.protocol === 'https:' && official.matches('.fee-review [data-apply-outbound]');
+    if (!viaGrantbase && !reviewed) return;
     const apply = (event: MouseEvent) => {
       if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === 'click' ? 0 : 1)) return;
-      const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[data-apply-outbound]');
-      if (link && link.origin === location.origin && link.pathname === '/go/' + page.cycle) sendUsage('apply', page);
+      if (event.composedPath().includes(official) && official.href === target) sendUsage('apply', page);
     };
-    document.addEventListener('click', apply);
-    document.addEventListener('auxclick', apply);
+    window.addEventListener('click', apply);
+    window.addEventListener('auxclick', apply);
   }
 }
 

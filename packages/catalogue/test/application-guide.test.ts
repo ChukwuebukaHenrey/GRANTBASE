@@ -17,6 +17,8 @@ test('only complete, distinct, official steps on a published intake are shown', 
   const guide = {route,summary,watchOut,steps};
   const current = {...doc, application_guide:guide};
   assert.deepEqual(applicationGuide(current),guide);
+  const extra = { ...guide, audience: 'Unverified audience' };
+  assert.deepEqual(applicationGuide({...doc, application_guide:extra}),guide);
   for (const broken of [
     {...current,status:'archived' as const},
     {...current,official_url:'http://awards.example.org/apply'},
@@ -28,9 +30,17 @@ test('only complete, distinct, official steps on a published intake are shown', 
 
 test('an editorial guide is bound to the actual cycle, version, destinations and ordered evidence', () => {
   verifiedGuides[doc.programme_slug] = {version:42,fingerprint:guideFingerprint(doc),route,summary,watchOut,
+    audience:{text:'Applicants with the required qualification.',evidence:[0]},
     steps:steps.map(({text},evidence)=>({text,evidence}))};
   try {
     assert.deepEqual(applicationGuide(doc)?.steps.map(s=>s.url),[url,url]);
+    const entry = verifiedGuides[doc.programme_slug];
+    assert.equal(applicationGuide(doc)?.audience, entry.audience.text);
+    for (const invalid of [[], [1], [0,2]]) {
+      entry.audience.evidence = invalid;
+      assert.equal(applicationGuide(doc), null);
+    }
+    entry.audience.evidence = [0];
     for (const change of [
       {version_id:43},{cycle_id:'next'},{official_url:url+'?edit'},{apply_url:url+'/form'},
       {evidence:[...doc.evidence!].reverse()},{evidence:doc.evidence!.map(e=>({...e,quote:'Edited.'}))},
@@ -44,6 +54,8 @@ test('every editorial record names distinct actions and has review evidence', ()
   for (const guide of all) {
     assert.match(guide.fingerprint,/^[\w-]{43}$/);
     assert.ok(guide.route.trim() && guide.summary.trim() && guide.watchOut.trim());
+    assert.ok(guide.audience.text.trim().length > 10 && guide.audience.text.length <= 160);
+    assert.ok(guide.audience.evidence.length && guide.audience.evidence.every(i => Number.isInteger(i) && i >= 0));
     assert.ok(guide.steps.length>=2);
     assert.equal(new Set(guide.steps.map(s=>s.text)).size,guide.steps.length);
     for(const s of guide.steps) assert.ok(s.text.trim().length>10 && Number.isInteger(s.evidence) && s.evidence>=0);

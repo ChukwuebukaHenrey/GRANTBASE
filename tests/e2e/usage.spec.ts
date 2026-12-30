@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test';
-import { test, expect, doc, SPONSORED_URL } from './lib/base.ts';
+import { test, expect, doc, SPONSORED_URL, STAGING_URL } from './lib/base.ts';
 
 async function recordUsage(page: Page) {
   const requests: Request[] = [];
@@ -95,6 +95,40 @@ test('both listing paths report the public cycle and the official link counts on
   await expect.poll(bodies).toEqual([listingView, listingView, { event: 'apply', page: 'listing', cycle }]);
 });
 
+test('the primary organiser handoff counts once, including keyboard activation, without an application prompt', async ({ page }) => {
+  const { programme_slug, cycle_id: cycle } = doc('fixture-rolling-training');
+  const { bodies } = await recordUsage(page);
+  await page.goto('/p/' + programme_slug);
+  const view = { event: 'view', page: 'listing', cycle };
+  await expect.poll(bodies).toEqual([view]);
+  await page.getByRole('link', { name: 'Go to the official link' }).click();
+  expect(bodies()).toEqual([view]);
+  const organiser = page.getByRole('link', { name: /^(Official )?Organiser site$/i });
+  await expect(organiser).not.toHaveAttribute('data-apply-outbound');
+  await organiser.press('Enter');
+  await expect.poll(bodies).toEqual([view, { event: 'apply', page: 'listing', cycle }]);
+});
+
+test('only the reviewed outbound link counts after a fee disclosure', async ({ page }) => {
+  const { programme_slug, cycle_id: cycle, official_url } = doc('fixture-fee-competition');
+  const path = STAGING_URL + '/p/' + programme_slug;
+  // The fee-review build targets a different hostname. Bind just this local fixture to the test origin.
+  await page.route(path, async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body: (await response.text()).replace('data-usage-origin="https://grantbase-staging.pages.dev"', 'data-usage-origin="127.0.0.1"')});
+  });
+  await page.route(official_url, route => route.fulfill({body:'Local organiser fixture',contentType:'text/plain'}));
+  const { bodies } = await recordUsage(page);
+  await page.goto(path);
+  const view = { event:'view', page:'listing', cycle };
+  await expect.poll(bodies).toEqual([view]);
+  await page.getByRole('link', { name: 'Review fee and official requirements' }).click();
+  await expect(page).toHaveURL(path + '#fee-requirements');
+  expect(bodies()).toEqual([view]);
+  await page.getByRole('link', { name: /Official organiser source/ }).click();
+  await expect.poll(bodies).toEqual([view, { event:'apply', page:'listing', cycle }]);
+});
+
 const whatsappTags = 'utm_source=whatsapp&utm_medium=channel&utm_campaign=drop&utm_content=d0d0d0d0d0';
 
 test('each WhatsApp channel link sends one listing view without its URL or campaign code', async ({ page, context, baseURL }) => {
@@ -170,6 +204,9 @@ for (const [signal, value] of [['doNotTrack', '1'], ['globalPrivacyControl', tru
     const { bodies } = await recordUsage(page);
     await page.goto('/discover?q=' + encodeURIComponent(scholarshipSearch));
     await expect(page.locator('#results article')).toHaveCount(1);
+    await page.goto('/p/fixture-rolling-training');
+    await page.getByRole('link', { name: /^(Official )?Organiser site$/i }).press('Enter');
+    await page.waitForURL('**/go/**');
     expect(bodies()).toEqual([]);
   });
 }

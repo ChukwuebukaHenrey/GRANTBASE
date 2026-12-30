@@ -24,7 +24,7 @@ const organiserPage = guide !== null && !d.apply_url;
 const feeReview = Astro.site?.hostname === 'grantbase-staging.pages.dev' && needsStagingFeeReview(d);
 const approved = { orgDomain: (d as typeof d & { official_domain?: string | null }).official_domain };
 const officialSource = feeReview ? safeTarget(d.official_url, approved) : null;
-const requirementsUrl = officialSource ? (officialSource.ok ? officialSource.href : null) : d.official_url;
+const requirementsUrl = feeReview ? '#fee-requirements' : d.official_url;
 const evidence = (d as unknown as { evidence?: Array<{ field: string; url: string; quote: string; retrieved_at: string }> }).evidence ?? [];
 const lineMap = (d as typeof d & { source_lines?: Record<string,number> }).source_lines;
 const lines = Object.entries(lineMap ?? {}).filter(([,n]) => Number.isInteger(n) && n>0).sort((a,b) => a[1]-b[1]);
@@ -32,12 +32,27 @@ const eligibilitySummary = (d as typeof d & { eligibility_summary?: string }).el
 const quoted = new Set([...evidence.map(e => e.field.split('.')[0]), ...lines.map(([key]) => key === 'funding' ? 'benefit' : key)]);
 const pageUrl = new URL(cyclePath(d), Astro.site).href;
 const jsonLd = listingJsonLd(d, pageUrl);
-const fitData = { e: (d as unknown as { eligibility?: unknown }).eligibility ?? null, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
+// Rule predicates power the local fit check. The source excerpts stay out of public HTML.
+const fitRule = JSON.parse(JSON.stringify(d.eligibility ?? null, (key, value) => {
+  if (key === 'evidence') return undefined;
+  if (value?.kind === 'pred' && !value.label && typeof value.pred?.field === 'string' && value.pred.field.length) {
+    const field = value.pred.field.replaceAll('_', ' ');
+    return { ...value, label: field[0].toUpperCase() + field.slice(1) + ' requirement' };
+  }
+  return value;
+}));
+const fitData = { e: fitRule, completeness: (d as unknown as { completeness?: string }).completeness ?? null, deadline: d.deadline_at };
 const canAssess = !!d.eligibility?.verified && !!d.eligibility.rule && !d.eligibility.source_conflict;
-const criteria = evidence.filter(e => e.field.split('.')[0] === 'eligibility' && e.quote.trim());
 const notice = d.status !== 'published' ? closedNotice(d) : null;
 const funding = fundingText(d.funding_level);
 const states = statesText(d.eligible_states);
+const audience = d.eligibility?.source_conflict ? 'Conflicting requirements. Check with the organiser.'
+  : eligibilitySummary || guide?.audience || [d.levels.length ? levelsText(d.levels) : null, states].filter(Boolean).join(' · ')
+    || 'Eligibility unconfirmed. Check with the organiser.';
+const cost = d.fee_required ? d.fee_note || 'Fee required. Amount unknown.'
+  : !feeReview && freeToApply(d) === true ? 'Free to apply'
+  : !quoted.has('fee') ? 'Fee unknown. ' + (d.fee_note || 'Check with the organiser.')
+  : d.fee_note || 'Fee unknown. Check with the organiser.';
 const {formsPaused: reportPaused, digestPaused, remindersPaused} = availability(Astro.site);
 const destination = host(d.apply_url ?? d.official_url);
 const saveHref = `/account?next=${encodeURIComponent(canonicalPath(Astro.url.pathname))}&save=${d.cycle_id}`;
@@ -58,6 +73,10 @@ const statusBadge = closed
 
   <div data-pagefind-body={Astro.params.cycle ? true : undefined} data-pagefind-filter={`type:${d.type}`}>
     <section class="detail-head" data-type={d.type} data-cycle={d.cycle_id}>
+      {!closed && <div class="expired" role="status">
+        <p>This opportunity is no longer available. Check Discover for current opportunities.</p>
+        <a href="/discover" class="btn">Browse open listings</a>
+      </div>}
       <div class="overview">
       <div class="heading-art"><Artwork kind={d.type} /></div>
       <p class="badges"><span class="badge ok">{TYPE_LABEL[d.type] ?? d.type}</span>
@@ -66,10 +85,15 @@ const statusBadge = closed
         {!feeReview && freeToApply(d) === true && <span class="badge">Free to apply</span>}
         {d.fee_required && <span class="badge danger">Application fee</span>}
         {feeReview && !d.fee_required && <span class="badge danger">Check application costs</span>}</p>
-      <h1>{d.programme_name}</h1>
+      <h1 class:list={{long:d.programme_name.length>100}}>{d.programme_name}</h1>
       <p class="sub">{d.label}{d.org_name && ` · ${d.org_name}`}</p>
-      {!closed && listingBoundary(d) && <p class="mobile-date">Deadline · {deadlineText(d)}</p>}
-      <p class="summary">{d.summary}</p>
+      {!closed && <div class="essentials">
+        <p class="cutoff"><span>Deadline</span>{deadlineText(d)}</p>
+        <div class="audience">
+          <strong>Who can apply</strong>
+          <p class="eligibility-summary">{audience}</p>
+        </div>
+      </div>}
       <div class="overview-links">
         {!closed && <a class="jump guide-jump" href="#how-to-apply">How to apply <span aria-hidden="true">↓</span></a>}
         <a class="jump" href="#fit">{canAssess ? 'Check my fit' : 'See requirements'} <span aria-hidden="true">↓</span></a>
@@ -77,13 +101,12 @@ const statusBadge = closed
       </div>
       <div class="decision">
       {!closed && d.benefit && <p class="award"><strong>{funding || 'What you get'}</strong>{d.benefit}</p>}
-      {!closed && <p class="cutoff"><span>Application deadline</span>{deadlineText(d)}</p>}
-      {!closed && (d.fee_note || feeReview || freeToApply(d) === null) && <p class="decision-cost"><strong>Cost to apply</strong> {d.fee_note || 'Confirm costs with the organiser.'}</p>}
+      {!closed && (d.fee_note || feeReview || freeToApply(d) === null) && <p class="decision-cost"><strong>{!d.fee_required && !quoted.has('fee') ? 'Application fee unknown' : 'Cost to apply'}</strong> {d.fee_note || 'Confirm costs with the organiser.'}</p>}
       {!closed && (
         <div class="actions" data-pagefind-ignore>
           {feeReview ? <a class="btn has-icon cta" href="#fee-requirements" aria-label="Review fee and official requirements"><span class="apply-wide">Review fee and official requirements</span><span class="apply-short">Review fee</span><Arrow /></a>
-            : organiserPage ? <a class="btn has-icon cta" href={`/go/${d.cycle_id}?s=web`} rel="nofollow"><span class="apply-wide">Official organiser site</span><span class="apply-short">Organiser site</span><Arrow /></a>
-            : <a class="btn has-icon cta" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow" data-apply-outbound><span class="apply-wide">Apply on the official site</span><span class="apply-short">Apply</span><Arrow /></a>}
+            : organiserPage ? <a class="btn has-icon cta" id="official-action" href={`/go/${d.cycle_id}?s=web`} rel="nofollow"><span class="apply-wide">Official organiser site</span><span class="apply-short">Organiser site</span><Arrow /></a>
+            : <a class="btn has-icon cta" id="official-action" aria-label="Apply on the official site" href={`/go/${d.cycle_id}?s=web`} rel="nofollow" data-apply-outbound><span class="apply-wide">Apply on the official site</span><span class="apply-short">Apply</span><Arrow /></a>}
           <a class="btn secondary" href={saveHref} aria-label="Save" data-save={d.cycle_id} data-paused={String(remindersPaused)}>
             <svg width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 3q0-1.5 2-1.5h10q2 0 2 1.5v16l-7-5-7 5Z"/></svg>
             Save
@@ -106,20 +129,27 @@ const statusBadge = closed
       </div>
     </section>
 
-    {!closed && <ApplicationGuide guide={guide} cycle={d.cycle_id} version={String(d.version_id)} feeReview={feeReview} />}
+    {!closed && <ApplicationGuide guide={guide} cycle={d.cycle_id} version={String(d.version_id)} feeReview={feeReview}>
+      <div class="guide-facts">
+        <p><strong>Deadline</strong> {deadlineText(d)}</p>
+        <p><strong>Cost to apply</strong> {cost}</p>
+        <a href={feeReview ? '#fee-requirements' : '#official-action'}>{feeReview ? 'Check the fee with the organiser' : 'Go to the official link'}</a>
+      </div>
+    </ApplicationGuide>}
 
     <div class="detail-grid">
       <section class="card facts" aria-labelledby="facts-h">
         <h2 id="facts-h">About this opportunity</h2>
+        <p class="summary">{d.summary}</p>
         <dl>
           <dt>Deadline</dt>
           <dd>{deadlineText(d)}{listingBoundary(d) && !quoted.has('deadline') && <span class="badge unsure">No source quote</span>}</dd>
           {d.benefit && <><dt>What you get</dt><dd>{d.benefit}{!quoted.has('benefit') && <span class="badge unsure">No source quote</span>}</dd></>}
           {funding && <><dt>Funding</dt><dd>{funding}</dd></>}
           <dt>Who can apply</dt>
-          <dd>{eligibilitySummary && <p class="eligibility-summary">{eligibilitySummary}</p>}Level: {levelsText(d.levels)}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
+          <dd>{(eligibilitySummary || guide?.audience) && <p>{audience}</p>}{(d.levels.length || !(eligibilitySummary || guide?.audience)) ? 'Level: ' + levelsText(d.levels) : ''}{states && <><br />{states}</>}{(d.levels.length > 0 || states) && !quoted.has('eligibility') && <span class="badge unsure">No source quote</span>}</dd>
           <dt>Cost to apply</dt>
-          <dd>{d.fee_required ? <span class="badge danger">Fee: {d.fee_note}</span> : (d.fee_note || (!feeReview && freeToApply(d) === true ? 'Free to apply' : 'Confirm costs with the organiser'))}</dd>
+          <dd>{d.fee_required ? <span class="badge danger">Fee: {cost}</span> : cost}</dd>
           <dt>Last checked</dt>
           <dd>{d.last_checked_at ? `${shortDate(d.last_checked_at)} against the official page` : 'Not yet re-checked since publishing'}</dd>
         </dl>
@@ -130,24 +160,13 @@ const statusBadge = closed
         {canAssess && <p class="muted">Your device checks the listed requirements. Sponsorship never affects your result.</p>}
         <details id="fit" open>
           <summary>{canAssess ? 'Check my fit' : 'Organiser requirements'}</summary>
-          {canAssess && criteria.length > 0 && <div class="requirements">
-            <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
-            {requirementsUrl && <a href={requirementsUrl} rel="nofollow noopener">Check the full requirements ↗</a>}
+          <div class="requirements">
+            <p>{guide?.watchOut || 'Confirm all requirements with the organiser before you apply.'}</p>
+            <a href={requirementsUrl} rel="nofollow noopener noreferrer">{feeReview ? 'Review the official requirements' : 'Check the official page'} <span aria-hidden="true">↗</span></a>
+          </div>
+          {canAssess && <div data-fit={d.cycle_id}>
+            <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>
           </div>}
-          {canAssess ? (
-            <div data-fit={d.cycle_id}>
-              <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>
-            </div>
-          ) : (
-            <div class="requirements">
-              {d.eligibility?.source_conflict && <p>Sources disagree. Confirm the requirements with the organiser before applying.</p>}
-              {lines.length > 0 && guide ? <p>{guide.summary} {guide.watchOut}</p> : criteria.length ? <>
-                <ul>{criteria.map(e => <li><q>{e.quote}</q></li>)}</ul>
-                <p>These excerpts may omit requirements. Check the full list before applying.</p>
-              </> : <p>We haven’t confirmed the full requirements. Check them with the organiser before applying.</p>}
-              {requirementsUrl && <a href={requirementsUrl} rel="nofollow noopener">Check the official page <span aria-hidden="true">↗</span></a>}
-            </div>
-          )}
         </details>
       </section>
     </div>
@@ -156,18 +175,22 @@ const statusBadge = closed
   <section class="evidence" aria-labelledby={feeReview ? 'fee-requirements' : 'ev-h'} data-pagefind-ignore>
     {feeReview && <div class="fee-review">
       <h2 id="fee-requirements" tabindex="-1">Fee and official requirements</h2>
-      {d.fee_note && <p>{d.fee_note}</p>}
+      <p>{cost}</p>
       {officialSource?.ok ? <p>Use the organiser’s official page to confirm application costs, eligibility and deadlines.</p>
         : <p>We can’t provide a verified organiser link for this listing. You can review the recorded sources below or report a problem.</p>}
-      {officialSource?.ok && <p><a href={officialSource.href} rel="nofollow noopener" data-apply-outbound>Official organiser source ({officialSource.host})</a></p>}
+      {officialSource?.ok && <p><a href={officialSource.href} id="official-action" rel="nofollow noopener noreferrer" data-apply-outbound>Official organiser source ({officialSource.host})</a></p>}
     </div>}
     {feeReview ? <h3 id="ev-h">Where this information comes from</h3> : <h2 id="ev-h">Where this information comes from</h2>}
     {lines.length ? <details class="sources"><summary>Official source references ({lines.length})</summary>
       <p>Line numbers count non-empty text lines in the notice when checked. The organiser may update the page.</p>
       <ul>{lines.map(([key,n]) => <li>{key} · {feeReview ? <>line {n}</> : <a href={d.official_url} rel="nofollow noopener noreferrer">{host(d.official_url)} · line {n}</a>}</li>)}</ul>
-    </details> : evidence.length ? <details class="sources" open={feeReview}><summary>Official source quotes ({evidence.length})</summary><ul class="quotes">{evidence.map((e,i) => <li class="card"><span class="muted">Evidence #{i+1}</span><blockquote><q>{e.quote}</q></blockquote>
-        <p class="muted">{host(e.url) && (feeReview ? host(e.url) : <a href={e.url} rel="nofollow noopener">{host(e.url)}</a>)}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</p></li>)}</ul></details>
-      : <p class="muted">No quotes recorded.</p>}
+    </details> : evidence.length ? <details class="sources" open={feeReview}>
+      <summary>Official source references ({evidence.length})</summary>
+      <ol class="quotes">{evidence.map(e => <li>
+        <strong>{e.field.split('.')[0].replaceAll('_', ' ')}</strong>
+        <span>{host(e.url) && (feeReview ? host(e.url) : <a href={e.url} rel="nofollow noopener noreferrer">{host(e.url)}</a>)}{e.retrieved_at && `, checked ${e.retrieved_at.slice(0, 10)}`}</span>
+      </li>)}</ol>
+    </details> : <p class="muted">No field references recorded.</p>}
     <p class="muted">The organiser's page is the final word. If something here is wrong, <a href="#report">tell us</a>.</p>
   </section>
 
@@ -294,20 +317,25 @@ const statusBadge = closed
 </Base>
 
 <style>
-  .mobile-date {display:none}
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); }
   .crumbs a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); }
   .closed-banner { background: var(--clay); border: 0; margin: var(--space-2) 0 var(--space-4); }
   .closed-banner a { color: var(--ink); }
-  .detail-head { display: grid; grid-template-columns: minmax(0,1fr); gap: 22px; background: var(--ivory); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); }
-  @media (min-width: 810px) { .detail-head { padding: var(--space-8); } }
+  .detail-head { display:grid; grid-template-columns:minmax(0,1fr); gap:22px; background:var(--accent); border-radius:32px; padding:clamp(20px,3.6vw,54px) }
   @media (min-width: 970px) {
-    .detail-head:has(.actions) { grid-template-columns: minmax(0,1fr) 330px; align-items: center; gap: 40px; }
+    .detail-head:has(.actions) { grid-template-columns: minmax(0,1fr) 360px; align-items: center; gap: 40px; }
   }
-  .decision:has(.actions) { background: white; padding: clamp(14px,2vw,24px); border-radius: 18px; }
+  .decision:has(.actions) { background: white; padding: clamp(14px,2vw,24px); border-radius: 24px; }
   .decision:not(:has(.actions)) { display: none; }
-  .cutoff { color: var(--forest); font-weight: 600; font-size: 1.1rem; }
-  .cutoff span { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; margin-bottom: 4px; }
+  .essentials {display:grid;gap:10px;border-block:1px solid color-mix(in srgb,currentColor 22%,transparent);padding-block:14px}
+  .essentials p {margin:0;line-height:1.4}
+  .cutoff {font-variant-numeric:tabular-nums}
+  .cutoff span,.audience strong {display:block;font-size:.875rem;font-weight:600}
+  .guide-facts {margin-top:16px}
+  .guide-facts strong {display:block}
+  .guide-facts p {margin:0 0 10px}
+  .guide-facts a {display:inline-flex;align-items:center;min-height:var(--tap-min);font-weight:600}
+  #official-action {scroll-margin-top:calc(var(--header-height,0px) + 16px)}
   .decision-cost { font-size: var(--text-sm); }
   .decision-cost strong { display: block; margin-bottom: var(--space-1); }
   .actions a { min-width:0; width:100%; padding-inline:12px; font-size:1rem; font-weight:600; box-shadow:none; }
@@ -315,11 +343,10 @@ const statusBadge = closed
   .actions a.cta :global(.btn-icon) { position:absolute; inset-inline-end:8px; }
   .actions :global(.btn-icon) { background: var(--citron); }
   .apply-short { display:none; }
-  .detail-head h1 { font-size: clamp(1.75rem,3.3vw,2.8rem); color: var(--forest); margin: var(--space-3) 0 var(--space-2); }
   .detail-head .badge[data-tone=neutral] { background: white; }
   .detail-head .badges { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
-  .sub { color: var(--muted); margin-bottom: var(--space-3); }
-  .summary { font-size: 1.0625rem; max-width: 44rem; }
+  .sub { font-weight:600; color:var(--forest); margin-bottom:var(--space-3); }
+  .summary { font-size: 1.0625rem; max-width: 44rem; line-height:1.52; margin-bottom:14px; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-5) 0 var(--space-3); }
   .leave { margin: 0; }
   .detail-grid { display: grid; gap: var(--space-4); margin-top: var(--space-4); grid-template-columns: minmax(0, 1fr); }
@@ -333,21 +360,18 @@ const statusBadge = closed
   .card h2 { font-size: 1.35rem; color: var(--forest); font-weight: 600; }
   .facts dd { padding-bottom: 10px; }
   .facts dd:not(:last-child) { border-bottom: 1px solid #e1e4de; }
-  .quotes li { padding-left: 14px; border-left: 3px solid #9ac655; }
-  .requirements ul {margin:4px 0 16px;padding-left:1.2em}
-  .requirements li+li {margin-top:12px}
   .requirements p {font-size:.94rem;margin:8px 0}
   .requirements a {display:inline-flex;align-items:center;min-height:44px;gap:6px;font-weight:600}
   #fit > summary { font-weight: 600; }
   :global(.fit-list-title) { font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
   :global([data-fit] ul) { margin: 0 0 var(--space-3); padding-left: 1.2em; }
   .evidence { margin-top: var(--space-8); }
-  .quotes { list-style: none; padding: 0; margin: 0 0 var(--space-3); display: grid; gap: var(--space-3); }
-  blockquote { margin: 0 0 var(--space-2); font-size: 1.0625rem; }
-  .quotes .muted { margin: 0; }
-  .quotes a { display: inline-flex; align-items: center; min-height: var(--tap-min); }
-  .detail-head {background:var(--accent);border-radius:32px;padding:clamp(20px,3.6vw,54px)}
-  .detail-head h1 {font-size:clamp(2rem,3.45vw,3.3rem);letter-spacing:-.046em;text-wrap:pretty;line-height:1.06;margin:18px 0 12px}
+  .quotes {padding-left:24px;overflow-wrap:anywhere}
+  .quotes li {padding:8px 12px;margin-block:6px;border-radius:10px;background:var(--canvas)}
+  .quotes strong {display:block;text-transform:capitalize}
+  .quotes span {font-size:var(--text-sm)}
+  .sources a {display:inline-flex;align-items:center;min-height:var(--tap-min);overflow-wrap:anywhere}
+  .detail-head h1 {color:var(--forest);font-size:clamp(2rem,3.45vw,3.3rem);letter-spacing:-.046em;text-wrap:pretty;line-height:1.06;margin:18px 0 12px}
   .heading-art {float:right;width:clamp(100px,13vw,155px);margin:-8px 0 10px 12px}
   .detail-head .badge {background:#ffffffbc;color:var(--forest);border:0}
   .detail-head .badge.ok {color:white;background:var(--forest)}
@@ -355,12 +379,12 @@ const statusBadge = closed
   .detail-head .badge[data-tone=urgent] {background:var(--color-urgent-bg);color:var(--color-urgent)}
   .actions [data-save] {gap:8px}
   .actions [data-save] svg {flex:none}
-  .sub {font-weight:600;color:var(--forest)}
-  .summary {line-height:1.52;margin-bottom:14px}
   .overview-links {display:flex;flex-wrap:wrap;column-gap:var(--space-4)}
   .jump {display:inline-flex;align-items:center;min-height:44px;gap:10px;font-weight:600}
-  .detail-head[data-closed] .guide-jump,.detail-head[data-closed] ~ :global(.application-guide) {display:none}
-  .decision:has(.actions) {border-radius:24px}
+  .expired,.detail-head[data-closed] > :not(.expired),
+  .detail-head[data-closed] ~ :global(.application-guide),.detail-head[data-closed] ~ .detail-grid,
+  :global(main:has(.detail-head[data-closed])) :is(.evidence,.report) {display:none}
+  .detail-head[data-closed] .expired {display:block;grid-column:1/-1}
   .award {color:#334c40;font-size:.96rem;margin:0 0 16px;border-bottom:1px solid #d9e1d6;padding-bottom:16px}
   .award strong {display:block;color:var(--forest);margin-bottom:5px;font-size:1.12rem}
   .is-saved svg {fill:var(--citron);animation:fold .33s var(--ease-out)}
@@ -393,21 +417,24 @@ const statusBadge = closed
   .report .field textarea {min-height:6rem}
   .report :global([data-report] button[type=submit]) {padding-inline:24px;font-weight:600;box-shadow:none}
   .report :global([data-report-msg]:not(:empty)) {margin:0;padding:12px;border-radius:12px;background:var(--color-panel)}
-  .quotes {margin-top:12px}
-  .quotes li {border:0;background:var(--canvas)}
-  .quotes a {overflow-wrap:anywhere}
   .detail-grid {margin-top:18px;gap:18px}
   @media(min-width:760px) {
     .report :global([data-report]) {grid-template-columns:minmax(0,5fr) minmax(0,4fr);column-gap:clamp(16px,4vw,48px);align-items:start}
     .report :global([data-report] > :not(fieldset,.field)) {grid-column:1 / -1}
   }
-  @media(min-width:970px){.detail-head:has(.actions) {grid-template-columns:minmax(0,1fr) 360px}}
   @media(max-width:969px){.heading-art {width:100px}.decision:has(.actions) {padding:18px}.award{margin-bottom:12px}}
   @media(max-width:660px){
-    .mobile-date {display:block;font-weight:600;font-size:.95rem}
-    .heading-art {width:82px;margin:0 0 4px 4px}
-    .detail-head {border-radius:24px;gap:14px;padding:20px}
-    .summary {font-size:1rem;margin-bottom:6px}
+    .crumbs {padding-block:4px}
+    .heading-art {width:52px;margin:0 0 4px 6px}
+    .detail-head {border-radius:24px;gap:14px;padding:16px}
+    .detail-head .badges {gap:5px}
+    .detail-head h1 {clear:both;font-size:clamp(1.55rem,7.6vw,2rem);line-height:1.1;margin:12px 0 6px}
+    .detail-head h1.long {font-size:1.31rem}
+    .sub,.summary,.essentials {font-size:.95rem}
+    .sub {margin-bottom:10px}
+    .essentials {gap:8px;padding-block:10px}
+    .overview-links {font-size:.92rem}
+    .summary {margin:8px 0 0}
     .detail-head .badge {font-size:.76rem}
     #save-msg:not(:empty) {margin-top:12px;padding:12px;border-radius:16px;background:var(--forest);color:white}
     #save-msg a {color:inherit;text-decoration:underline}

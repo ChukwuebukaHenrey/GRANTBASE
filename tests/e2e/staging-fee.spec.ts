@@ -41,7 +41,10 @@ test('a fee mentioned only in source wording also uses staging review', async ({
   await expect(page.getByRole('link', { name: reviewLabel })).toBeVisible();
   await expect(page.locator('.detail-head')).toContainText('Check application costs');
   const section = page.getByRole('region', { name: 'Fee and official requirements' });
-  await expect(section.getByText('Applicants pay a fee before submitting.', { exact: true })).toBeVisible();
+  await expect(section).toContainText('Fee unknown.');
+  await expect(section.getByRole('link', { name: /Official organiser source/ })).toHaveAttribute('href', listing.official_url);
+  expect(await page.content()).not.toContain('Applicants pay a fee before submitting.');
+  await expect(page.getByText('Free to apply', {exact: true})).toHaveCount(0);
   await expect(page.locator('a[href*="outside.example.invalid"]')).toHaveCount(0);
 });
 

@@ -84,3 +84,33 @@ test.describe('without JavaScript', () => {
     await expect(guide.getByRole('checkbox')).toHaveCount(0);
   });
 });
+
+test('the first phone screen shows eligibility, deadline and the safe next action without scrolling', async ({ page }) => {
+  await page.setViewportSize({width:360, height:800});
+  for (const slug of ['fixture-open-scholarship', 'fixture-rolling-training', 'fixture-long-title']) {
+    await page.goto('/p/' + slug);
+    await page.evaluate(() => document.fonts.ready);
+    const deadline = page.locator('.cutoff');
+    const who = page.locator('.audience');
+    const action = page.locator('.actions .cta');
+    await expect(who).toContainText('Who can apply');
+    await expect(who.locator('.eligibility-summary')).toHaveText(/\S+/);
+    await expect(deadline).toContainText(doc(slug).rolling ? 'Rolling' : 'WAT');
+    for (const item of [deadline, who, action]) await expect(item).toBeInViewport({ratio:1});
+    const dock = await page.locator('.actions').boundingBox();
+    const audience = await who.boundingBox();
+    expect(audience!.y + audience!.height).toBeLessThan(dock!.y);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+});
+
+test('the checklist keeps the cost, deadline and keyboard route to the official action together', async ({ page }) => {
+  await page.goto(path);
+  const guide = page.getByRole('region', {name:'How to apply'});
+  await expect(guide).toContainText('Rolling');
+  await expect(guide).toContainText('Free to apply');
+  await guide.getByRole('link', {name:'Go to the official link'}).press('Enter');
+  const action = page.locator('.actions .cta');
+  await expect(action).toBeFocused();
+  await expect(action).toHaveAttribute('href', '/go/' + listing.cycle_id + '?s=web');
+});

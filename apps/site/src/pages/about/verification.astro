@@ -1,22 +1,13 @@
 ---
-import { cyclePath } from '../../../../../packages/catalogue/src/routes.ts';
 // S12 How we check listings.
 import Base from '../../layouts/Base.astro';
 import Stamp from '../../components/Stamp.astro';
-import { DOCS } from '../../lib/data';
 import { availability } from '../../lib/availability';
-import { isOpen } from '../../../../../packages/catalogue/src/display.ts';
-type Quote = { field: string; quote: string; url: string };
-const now = new Date().toISOString();
-const examples = DOCS.filter(d => isOpen(d, now)).map(d => ({
-  doc: d, quote: (d as {evidence?: Quote[]}).evidence?.find(q => q.field === 'deadline' && q.quote && q.quote.length < 240)
-}));
-const example = examples.find(item => item.quote);
 const icons = ['eye','shield','clock','flag','bin'] as const;
 const {formsPaused} = availability(Astro.site);
 const staging = Astro.site?.hostname === 'grantbase-staging.pages.dev';
 const steps = [
-  ['Official source only.', "Every listing links to the organiser's own website. We record the organiser’s wording on eligibility and deadlines. If there’s no deadline, we check for rolling admission or evidence that registration is open."],
+  ['Official source only.', "Every listing links to the organiser's own website. We check eligibility and deadlines against the official notice. If there’s no deadline, we check for rolling admission or evidence that registration is open."],
   ['Risk checks.', "Listings that ask for a fee, use a free email address, link away from the organiser's domain or look like another organisation's name get a second review. High-risk listings need a senior editor."],
   ['Re-checks.', 'Each listing shows when we last checked it. Saved opportunities are re-checked before reminders go out.'],
   ['Reports.', formsPaused ? 'Reports are paused on staging. Check the organiser’s own website before applying.'
@@ -37,10 +28,9 @@ const steps = [
           <span class="step-n" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
           <h2>{title}</h2>
           <p>{text}</p>
-          {i === 0 && example?.quote && <details>
-            <summary>See an official source quote</summary>
-            <blockquote><q>{example.quote.quote}</q></blockquote>
-            <a href={cyclePath(example.doc)}>{example.doc.programme_name}</a>
+          {i === 0 && <details>
+            <summary>How to check the deadline yourself</summary>
+            <p>Open the official source on the listing. Match the intake year and check the deadline for your application route. A university nomination may close before the funder’s final date.</p>
           </details>}
         </div>
         <Stamp kind={icons[i]} />
@@ -74,8 +64,7 @@ const steps = [
   .steps summary {gap:12px;font-weight:600;line-height:1.3}
   .steps summary::before {content:'+';display:grid;place-items:center;background:white;width:30px;height:30px;border-radius:50%;flex:none;font-size:1.2rem}
   .steps details[open] summary::before {content:'−'}
-  .steps details a {display:inline-flex;min-height:44px;align-items:center;font-weight:600}
-  .steps blockquote {margin:8px 0 0;font-size:1rem}
+  .steps details p {margin-top:8px;font-size:1rem}
   .report-box,.fit-note {width:min(1040px,100%);max-width:none;margin-inline:auto}
   .fit-note {padding:32px clamp(8px,3vw,40px) 0}
   .fit-note h2 {font-size:clamp(1.6rem,2.8vw,2.25rem);margin-top:0}

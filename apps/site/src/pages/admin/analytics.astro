@@ -33,6 +33,7 @@ import Stamp from '../../components/Stamp.astro';
           <p id="no-views" hidden>No page views recorded in this period.</p>
         </section>
         <dl>
+          <div><dt>Listing opens</dt><dd id="listing-opens"></dd></div>
           <div><dt>Apply clicks</dt><dd id="applies"></dd></div>
           <div><dt>New accounts</dt><dd id="signups"></dd></div>
           <div><dt>Searches</dt><dd id="searches"></dd></div>
@@ -58,11 +59,11 @@ import Stamp from '../../components/Stamp.astro';
       <details>
         <summary>Daily breakdown</summary>
         <table id="daily">
-          <thead><tr><th scope="col">Date</th><th scope="col">Views</th><th scope="col">From WhatsApp</th><th scope="col">Searches</th><th scope="col">No results</th><th scope="col">Apply clicks</th></tr></thead>
+          <thead><tr><th scope="col">Date</th><th scope="col">Views</th><th scope="col">Listing opens</th><th scope="col">From WhatsApp</th><th scope="col">Searches</th><th scope="col">No results</th><th scope="col">Apply clicks</th></tr></thead>
           <tbody></tbody>
         </table>
       </details>
-      <p class="notes">Page views include repeat visits. Apply clicks measure interest in the official link. Grantbase cannot see completed applications. New accounts and saves count those created in this period that still exist.</p>
+      <p class="notes">Page views include repeat visits. Listing opens count views of opportunity details, including visits from WhatsApp. Apply clicks count visits initiated through Apply, Organiser site or the official link after a fee review. Opening a fee review alone does not count. Grantbase cannot see completed applications. New accounts and saves count those created in this period that still exist.</p>
       <p class="notes">Browser counts start when tracking goes live. Privacy preferences, blockers and rate limits can reduce totals. <a href="/privacy">Privacy notice</a></p>
     </div>
   </section>
@@ -72,7 +73,7 @@ import Stamp from '../../components/Stamp.astro';
   import { supabase } from '../../lib/supabase';
   import { protectView } from '../../lib/viewer';
 
-  type Day = { day: string; views: number; whatsapp: number; searches: number; empty_searches: number; applies: number };
+  type Day = { day: string; views: number; listing_opens: number; whatsapp: number; searches: number; empty_searches: number; applies: number };
   type Report = {
     days: Day[]; saves: number; signups: number;
     pages: { page: string; views: number }[];
@@ -107,6 +108,7 @@ import Stamp from '../../components/Stamp.astro';
     const end = date(days[days.length-1].day);
     const views = sum('views'), searches = sum('searches'), misses = sum('empty_searches');
     $('views').textContent = count(views);
+    $('listing-opens').textContent = count(sum('listing_opens'));
     $('whatsapp').textContent = count(sum('whatsapp'));
     $('applies').textContent = count(sum('applies'));
     $('searches').textContent = count(searches);
@@ -132,7 +134,7 @@ import Stamp from '../../components/Stamp.astro';
     $('no-views').hidden = !!views;
     const labels = Array.from($('daily').querySelectorAll('thead th'), th => th.textContent!);
     $('daily').querySelector('tbody')!.replaceChildren(...days.map(d => {
-      const tr = row(date(d.day), [d.views,d.whatsapp,d.searches,d.empty_searches,d.applies]);
+      const tr = row(date(d.day), [d.views,d.listing_opens,d.whatsapp,d.searches,d.empty_searches,d.applies]);
       for (const cell of tr.cells) cell.dataset.label = labels[cell.cellIndex];
       return tr;
     }));
@@ -225,7 +227,7 @@ import Stamp from '../../components/Stamp.astro';
   dl>div {padding:16px 18px;background:var(--color-panel);border-radius:20px}
   dt {font-size:.95rem}
   dd {margin:0;font-size:clamp(1.55rem,3vw,2.4rem);font-weight:600;letter-spacing:-.045em;line-height:1.25}
-  .misses {grid-column:1/-1;background:var(--tint-blue,#d9edff)}
+  .misses {background:var(--tint-blue,#d9edff)}
   .misses dd {white-space:nowrap;font-size:1.1rem}
   table {width:100%;font-size:.95rem}
   table :global(:is(th,td)),#pages :global(li) {padding:12px 0;border-bottom:1px solid var(--color-border);text-align:right}

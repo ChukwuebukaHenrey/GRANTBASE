@@ -25,7 +25,7 @@ export function guideFingerprint(doc: PublicDoc) {
 }
 
 const present = (s: unknown) => typeof s === 'string' && s.trim().length > 0;
-export function applicationGuide(doc: PublicDoc & { application_guide?: Guide }): Guide | null {
+export function applicationGuide(doc: PublicDoc & { application_guide?: Guide }): (Guide & { audience?: string }) | null {
   if (doc.status !== 'published' || !permitted(doc.official_url)) return null;
   const guide = doc.application_guide;
   if (guide) {
@@ -33,10 +33,15 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
         !Array.isArray(guide.steps) || guide.steps.length < 2 || guide.steps.length > 8 ||
         !guide.steps.every(s => s?.url === doc.official_url && present(s.text) && present(s.source)) ||
         new Set(guide.steps.map(s => s.text.trim().toLowerCase())).size !== guide.steps.length) return null;
-    return guide;
+    const { route, summary, watchOut, steps } = guide;
+    return { route, summary, watchOut, steps };
   }
   const entry = verifiedGuides[doc.programme_slug];
   if (!entry || entry.version !== doc.version_id || entry.fingerprint !== guideFingerprint(doc)) return null;
+  if (!present(entry.audience.text) || !entry.audience.evidence.length || !entry.audience.evidence.every(index => {
+    const citation = doc.evidence?.[index];
+    return citation?.field.split('.')[0] === 'eligibility' && citation.quote.trim() && permitted(citation.url);
+  })) return null;
   const steps: Guide['steps'] = [];
   for (const step of entry.steps) {
     const citation = doc.evidence?.[step.evidence];
@@ -44,5 +49,5 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
     steps.push({ text: step.text, url: citation.url, source: new URL(citation.url).hostname.replace(/^www\./, '') + ' · ' +
       (citation.field === 'other' ? 'details' : citation.field.split('.')[0]) + ' #' + (step.evidence + 1) });
   }
-  return steps.length < 2 ? null : { route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
+  return steps.length < 2 ? null : { audience: entry.audience.text, route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
 }

@@ -5,7 +5,7 @@ const path = '/admin/analytics';
 function report(period: number, empty=false) {
   const days = Array.from({ length: period }, (_,i) => ({
     day: new Date(Date.UTC(2031,0,31+i-period)).toISOString().slice(0,10),
-    views: empty ? 0 : i+1, whatsapp: empty ? 0 : i % 2,
+    views: empty ? 0 : i+1, listing_opens: empty ? 0 : i, whatsapp: empty ? 0 : i % 2,
     searches: empty ? 0 : 4, empty_searches: empty ? 0 : 1, applies: empty ? 0 : 2,
   }));
   return {
@@ -31,6 +31,7 @@ test('admin opens analytics, changes period and can see daily totals on a narrow
   await expect(page).toHaveURL(path);
   await expect(page.locator('#views')).toHaveText('28');
   await expect(page.locator('#whatsapp')).toHaveText('3');
+  await expect(page.locator('#listing-opens')).toHaveText('21');
   await expect(page.locator('#bars .referral-bar')).toHaveCount(3);
   await expect(page.locator('#bars > span').nth(1)).toHaveAttribute('title', /2 views · 1 from WhatsApp$/);
   await expect(page.locator('#searches')).toHaveText('28');
@@ -45,10 +46,12 @@ test('admin opens analytics, changes period and can see daily totals on a narrow
   await expect(page.locator('#whatsapp')).toHaveText('15');
   await page.locator('summary').filter({hasText:'Daily breakdown'}).click();
   await expect(page.locator('#daily tbody tr')).toHaveCount(30);
-  await expect(page.locator('#daily tbody tr').last().locator('td')).toHaveText(['30','1','4','1','2']);
+  await expect(page.locator('#daily tbody tr').last().locator('td')).toHaveText(['30','29','1','4','1','2']);
+  await expect(page.locator('#daily tbody tr').last().locator('td').nth(1)).toHaveAttribute('data-label','Listing opens');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button',{name:'Today'}).click();
   await expect(page.locator('#no-views')).toBeVisible();
+  await expect(page.locator('#listing-opens')).toHaveText('0');
   await expect(page.locator('#whatsapp')).toHaveText('0');
   await expect(page.locator('#no-listings')).toBeVisible();
   await expect(page.locator('#listings')).toBeHidden();
