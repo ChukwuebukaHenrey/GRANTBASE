@@ -30,7 +30,7 @@ function press(data:string) {
 function harness(payload:typeof record=record,kind:'review'|'live_notice'='review') {
   const calls:{method:string;body:Message}[]=[],receipts:unknown[]=[],decisions:unknown[]=[];
   let binding:unknown;
-  const previews:unknown[]=[];
+  const previews:unknown[]=[],refreshes:Record<string,unknown>[]=[];
   const options={preview:null as unknown,reply:{} as unknown,refuse:false,messageId:13,editError:'',expiredAck:false};
   const rpc:Rpc=async(name,args)=>{
     if(name==='consume_dispatch_ticket') return true;
@@ -39,6 +39,11 @@ function harness(payload:typeof record=record,kind:'review'|'live_notice'='revie
       return {id:17,lease:'lease',kind,payload};
     }
     if(name==='finish_scholarship_job') {receipts.push(args);return true;}
+    if(name==='refresh_telegram_review') {refreshes.push(args);return options.preview;}
+    if(name==='telegram_review_list') {
+      assert.equal(args.p_chat_hash,sha(cfg.admin));
+      return {status:'ok',total:17,items:[{id:record.id,title:record.title,status:'approved',prepared:true}]};
+    }
     if(name==='review_application_steps') {previews.push(args);return options.preview;}
     if(name==='decide_cycle_review') {decisions.push(args);return options.reply;}
     throw Error('Unexpected RPC '+name);
@@ -63,7 +68,7 @@ function harness(payload:typeof record=record,kind:'review'|'live_notice'='revie
     assert.deepEqual(calls.map(c=>c.method),['sendMessage']);
     return calls[0].body;
   }
-  return {decisions,previews,receipts,calls,options,initial,dispatch,trigger,binding:()=>binding};
+  return {decisions,previews,refreshes,receipts,calls,options,initial,dispatch,trigger,binding:()=>binding};
 }
 
 test('each private review opens its own official page and requires a second explicit publication decision',async()=>{
@@ -300,4 +305,71 @@ test('the final review links each reference to the exact supporting page, includ
     assert.equal((await x.trigger(press('V'+choose(m,'Approve').slice(1)))).status,503);
     assert.deepEqual(x.decisions,[]);
   }
+});
+
+test('a prepared first card shows the full evidence and Publish now submits one bound decision',async()=>{
+  const prepared={...record,application_guide:stepsGuide,verify_org:true};
+  const h=harness(prepared), initial=await h.initial();
+  assert.ok(initial.text.includes(record.proof));
+  for (const {text} of stepsGuide.steps) assert.ok(initial.text.includes(text));
+  assert.ok(initial.text.includes(record.org_domain) && initial.text.includes('publishes to staging'));
+  assert.ok(!buttons(initial).some(b=>b.text==='Approve'));
+  const tap=choose(initial,'Publish now');
+  assert.match(tap,/^P\./);
+  const stranger=press(tap);
+  stranger.callback_query.from.id++;
+  assert.equal((await h.trigger(stranger)).status,403);
+  assert.equal((await h.trigger(press(tap),nonce())).status,403);
+  assert.equal(h.decisions.length,0);
+  h.options.reply={status:'published',...record};
+  assert.equal((await h.trigger(press(tap))).status,200);
+  assert.deepEqual(h.decisions,[{p_id:record.id,p_action:'publish_now',p_chat_hash:sha(cfg.admin),p_nonce_hash:sha(tap.split('.')[2])}]);
+  const receipt=h.calls.find(c=>c.method==='editMessageText')!.body;
+  assert.ok(buttons(receipt).some(b=>b.url===cfg.origin+'/p/'+record.slug+'/'+record.cycle_id));
+  assert.equal(choose(receipt,'Give feedback'),'fb.add.'+record.cycle_id);
+});
+
+test('a held review or missing opening proof never offers a shortcut and a blocked tap keeps its review',async()=>{
+  for (const extra of [{held:true},{proof:''},{unsafe_evidence:true}]) {
+    const card={...record,...extra,application_guide:stepsGuide};
+    const initial=await harness(card).initial();
+    assert.ok(!buttons(initial).some(b=>/Publish|Approve/.test(b.text)));
+    assert.match(initial.text,/Held/);
+  }
+  const prepared={...record,application_guide:stepsGuide,feedback_open:true};
+  const h=harness(prepared), m=await h.initial();
+  assert.equal(choose(m,'Open feedback'),'fb.notes.0');
+  h.options.reply={status:'blocked',reason:'Resolve open feedback in /feedback before publishing.'};
+  assert.equal((await h.trigger(press(choose(m,'Publish now')))).status,200);
+  assert.deepEqual(h.calls.slice(1).map(c=>c.method),['answerCallbackQuery']);
+  assert.match(h.calls.at(-1)!.body.text,/Resolve open feedback/);
+});
+
+test('a refreshed keyboard replaces the old one only after successful Telegram delivery',async()=>{
+  for (const valid of [false,true]) {
+    const h=harness();
+    h.options.messageId=valid?18:0;
+    h.options.preview={...record,application_guide:stepsGuide};
+    const open=press('reviews.open.'+record.id);
+    assert.equal((await h.trigger(open,nonce())).status,403);
+    assert.deepEqual(h.refreshes,[]);
+    assert.equal((await h.trigger(open)).status,valid?200:503);
+    const binding={p_id:record.id,p_chat_hash:sha(cfg.admin)};
+    const key=choose(h.calls[0].body,'Publish now').split('.')[2];
+    assert.deepEqual(h.refreshes,[{...binding,p_nonce_hash:null},...(valid?[{...binding,p_nonce_hash:sha(key)}]:[])]);
+    assert.deepEqual(h.decisions,[]);
+  }
+});
+
+test('review inbox page controls never issue a replacement or publish',async()=>{
+  const h=harness();
+  assert.equal((await h.trigger(press('reviews.page.8'))).status,200);
+  const menu=h.calls[0].body;
+  assert.match(menu.text,/9\. Design for learners/);
+  assert.equal(choose(menu,'‹ Back'),'reviews.page.0');
+  assert.equal(choose(menu,'Next ›'),'reviews.page.16');
+  assert.equal(choose(menu,'Open feedback'),'fb.notes.0');
+  assert.equal((await h.trigger(press('reviews.page.-1'))).status,400);
+  assert.equal((await h.trigger(press('reviews.open.broken'))).status,400);
+  assert.deepEqual([h.refreshes,h.decisions],[[],[]]);
 });

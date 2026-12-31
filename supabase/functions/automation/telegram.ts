@@ -1,6 +1,6 @@
 import {button,styled} from './format.ts';
 import {feedbackAction,feedbackInput} from './feedback.ts';
-import {cycleDecision} from './cycle-review.ts';
+import {cycleDecision,reviewMenu,reviewMessage,type ReviewCard} from './cycle-review.ts';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
@@ -20,7 +20,7 @@ export function validSettings(c: Settings) {
 export {button};
 function unpack(data: unknown) {
   if (typeof data !== 'string') return null;
-  const m = /^([ARVGparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
+  const m = /^([ARVGPparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
   if (!m) return null;
   const id = Buffer.from(m[2],'base64url');
   if (id.toString('base64url') !== m[2]) return null;
@@ -150,6 +150,11 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
     }
     const owner={updateId:update.update_id,sentAt:m.date,text:m.text};
     try {
+      if (m.text.trim()==='/reviews') {
+        const menu=await reviewMenu(rpc,feedback.chatHash,0);
+        if (menu) await send('sendMessage',{chat_id:cfg.admin,...menu});
+        return new Response('OK');
+      }
       const reply=m.reply_to_message;
       if (reply || m.text.trim()==='/feedback') {
         if (reply && (reply.from?.is_bot!==true || String(reply.from.id)!==cfg.token.split(':')[0] ||
@@ -157,7 +162,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
             !Number.isSafeInteger(reply.message_id) || reply.message_id<=0)) return new Response('Ignored');
         const response=await feedbackInput(feedback,owner,reply,raw=>{
           const press=unpack(raw);
-          return press && /^[AVRG]$/.test(press.action)?{p_review_id:press.id,p_nonce_hash:sha(press.key)}:null;
+          return press && /^[AVRGP]$/.test(press.action)?{p_review_id:press.id,p_nonce_hash:sha(press.key)}:null;
         },()=>receive(owner));
         return response??new Response('OK');
       }
@@ -183,6 +188,36 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
     try {return await feedbackAction(feedback,q.data,q.id,msg.message_id);}
     catch {return new Response('Retry later',{status:503});}
   }
+  if (typeof q.data==='string' && q.data.startsWith('reviews.')) {
+    const page=/^reviews\.page\.(0|[1-9]\d{0,4})$/.exec(q.data);
+    const open=/^reviews\.open\.([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(q.data);
+    if (!page && !open) return new Response('Invalid callback',{status:400});
+    let notice='This review is unavailable. Send /reviews to refresh.';
+    try {
+      if (page) {
+        const menu=await reviewMenu(rpc,feedback.chatHash,Number(page[1]));
+        if (menu) {
+          await send('editMessageText',{chat_id:cfg.admin,message_id:msg.message_id,...menu});
+          notice='';
+        }
+      } else if (open) {
+        const key=nonce();
+        const refresh=(digest:string|null)=>rpc('refresh_telegram_review',{
+          p_chat_hash:feedback.chatHash,p_id:open[1],p_nonce_hash:digest,
+        }) as Promise<ReviewCard|null>;
+        const card=await refresh(null);
+        if (card) {
+          if (card.id!==open[1]) throw Error('Mismatched review');
+          const receipt=await send('sendMessage',reviewMessage(card,key,cfg)) as {message_id?:number};
+          if (!Number.isSafeInteger(receipt?.message_id) || Number(receipt.message_id)<=0)
+            throw Error('No Telegram review receipt');
+          if ((await refresh(sha(key)))?.id===card.id) notice='Use the newest card for this listing.';
+        }
+      }
+    } catch {return new Response('Retry later',{status:503});}
+    await Promise.allSettled([ack(notice)]);
+    return new Response('OK');
+  }
   const choice = unpack(q.data);
   if (!choice) return new Response('Invalid callback',{status:400});
   const {action,id,key} = choice;
@@ -191,7 +226,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   });
   try {
     const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
-    if (action==='A' || action==='R' || action==='V' || action==='G') {
+    if (action==='A' || action==='R' || action==='V' || action==='G' || action==='P') {
       await cycleDecision(action,args,key,cfg,rpc,send,msg.message_id,q.id);
     } else if (/^[sfxuvw0-4]$/.test(action)) {
       const outcome=await rpc('decide_owner_link',{...args,p_action:action});

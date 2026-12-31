@@ -6,7 +6,7 @@ export type LiveNotice = {title:string; official_url:string; slug:string; cycle_
 type GuideItem = {text:string;source:string;url:string};
 export type ReviewCard = LiveNotice & {
   id:string; organisation:string; org_domain:string; verify_org:boolean;
-  prompt:string|null; summary:string; deadline:string; held:boolean;
+  prompt:string|null; summary:string; deadline:string; held:boolean; feedback_open?:boolean; unsafe_evidence?:boolean;
   open_when_checked:boolean; proof:string|null; proof_url:string|null;
   apply_url:string|null; guide_url?:string|null; extra_url?:string|null;
   fee_required:boolean|null; fee_note:string|null;
@@ -60,7 +60,9 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
     citations.push({type:'text_link',offset:lines.join('\n').length-label.length,length:label.length,
       url:link(label,destination).url});
   }
-  const guide=approved && c.application_guide;
+  const needsProof=c.open_when_checked || / WAT/.test(c.deadline);
+  const prepared=!c.held && !c.unsafe_evidence && (!needsProof || !!(c.proof?.trim() && c.proof_url));
+  const guide=prepared && c.application_guide;
   if (guide) {
     if (!Array.isArray(guide.steps) || guide.steps.length<2 || guide.steps.length>8 ||
       ![guide.summary,guide.route,guide.watchOut].every(s=>s?.trim()) ||
@@ -89,26 +91,30 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
     if (c.proof) lines.push('Confirm this wording is still on the '+(c.proof_url===c.official_url?'official':'evidence')+' page.', '“'+line(c.proof)+'”','');
     if (c.verify_org) lines.push('This also verifies '+line(c.org_domain)+' for '+line(c.organisation)+'.');
     if (c.extra_url) lines.push('Confirm the additional source is genuine and may be linked.');
-    lines.push('Tap Verified only if applications are open to Nigerians, the details match and we may use the facts and link to the source.',
-      'Verified publishes to staging. Confirm within 24 hours or leave it pending if unsure.');
+    lines.push('Confirm that applications are open to Nigerians, the details match and we may link to the source.');
+    lines.push(approved?'Verified publishes to staging.':'Publish now confirms this review and publishes to staging in one tap.');
+    if (c.feedback_open) lines.push('Paused for feedback. Resolve the note under Open feedback, then return to publish.');
+  } else if (!prepared) {
+    lines.push('Held · Check the official evidence and resolve any safety hold before publishing.');
   } else if (approved) {
     lines.push('Waiting for application instructions. This listing stays hidden.',
       'Tap Give feedback to flag missing details. Tap Refresh preview to check for the steps.');
-  } else if (c.held) {
-    lines.push('Held · Approval cannot lift this hold. Resolve the disputed details in the editor first.');
   } else {
     lines.push('1. Open the official page. Check that Nigerians can apply now and we may link to it.',
       '2. Approve for a final check or Reject to keep it hidden. This card expires in 7 days.');
   }
   const text=lines.join('\n');
   if (text.length>4096) throw Error('Review card exceeds Telegram limit');
-  const actions=[guide?button('G','Verified · Publish',c.id,key):button('A',approved?'Refresh preview':'Approve',c.id,key),
-    button('R','Reject',c.id,key)];
+  const actions=[button('R','Reject',c.id,key)];
+  if (prepared) actions.unshift(guide
+    ? approved ? button('G','Verified · Publish',c.id,key) : button('P','Publish now',c.id,key)
+    : button('A',approved?'Refresh preview':'Approve',c.id,key));
   const formatted=styled(text,[title,'Preparation','Documents','Before funding','Before publishing']);
   formatted.entities.push(...citations);
   formatted.entities.sort((a,b)=>a.offset-b.offset);
   return {chat_id:cfg.admin,...formatted,link_preview_options:{is_disabled:true},
-    reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions,[feedbackButton(c.cycle_id)]]}};
+    reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions,[feedbackButton(c.cycle_id)],
+      ...(c.feedback_open?[[{text:'Open feedback',callback_data:'fb.notes.0'}]]:[])]}};
 }
 
 type Decision = {
@@ -116,7 +122,7 @@ type Decision = {
   card?:ReviewCard; reason?:string;
 } & Partial<LiveNotice>;
 
-export async function cycleDecision(action:'A'|'V'|'G'|'R',args:{p_id:string;p_nonce_hash:string;p_chat_hash:string},
+export async function cycleDecision(action:'A'|'V'|'G'|'P'|'R',args:{p_id:string;p_nonce_hash:string;p_chat_hash:string},
   key:string,cfg:Settings,rpc:Rpc,send:Telegram,messageId:number,callbackId:string) {
   const ack=(text:string,alert=false)=>send('answerCallbackQuery',{callback_query_id:callbackId,text,show_alert:alert});
   const edit=(body:Record<string,unknown>)=>send('editMessageText',{chat_id:cfg.admin,message_id:messageId,...body});
@@ -132,9 +138,9 @@ export async function cycleDecision(action:'A'|'V'|'G'|'R',args:{p_id:string;p_n
     }
   }
   const result=await rpc('decide_cycle_review',{...args,
-    p_action:({A:'approve',V:'verify',G:'verify_steps',R:'reject'})[action]}) as Decision;
+    p_action:({A:'approve',V:'verify',G:'verify_steps',P:'publish_now',R:'reject'})[action]}) as Decision;
   if (result.status==='blocked' || result.status==='forbidden' || result.status==='stale') {
-    const reason=result.status==='forbidden'?'This review is unavailable.':
+    const reason=result.status==='forbidden'?'This review is unavailable. Send /reviews to open the latest card.':
       result.reason || 'Expired or changed. Request a fresh card.';
     await ack(line(reason).replace(/^GB[0-9]{3} /,'').slice(0,190),true);
     return;
@@ -144,7 +150,7 @@ export async function cycleDecision(action:'A'|'V'|'G'|'R',args:{p_id:string;p_n
     await edit(reviewMessage(result.card,key,cfg,true));
     message=result.card.application_guide?'Review saved. Check the details before publishing.':
       'Still hidden. Waiting for application instructions.';
-  } else if ((result.status==='published' && (action==='V' || action==='G')) || (result.status==='rejected' && action==='R')) {
+  } else if ((result.status==='published' && (action==='V' || action==='G' || action==='P')) || (result.status==='rejected' && action==='R')) {
     const published=result.status==='published';
     message=published?'Published to staging. Site rebuild queued.':'Rejected. This listing stays hidden.';
     const links=[];
@@ -156,4 +162,33 @@ export async function cycleDecision(action:'A'|'V'|'G'|'R',args:{p_id:string;p_n
   } else throw Error('Unconfirmed review decision');
   // Telegram expires callback IDs. The edited message is the durable receipt.
   await Promise.allSettled([ack(message)]);
+}
+
+type ReviewEntry = Pick<ReviewCard,'id'|'title'|'held'> & {
+  status:'pending'|'approved'; feedback:boolean; prepared:boolean;
+};
+
+export async function reviewMenu(rpc:Rpc,chatHash:string,offset:number) {
+  const page=await rpc('telegram_review_list',{p_chat_hash:chatHash,p_offset:offset}) as
+    {status:'ok';total:number;items:ReviewEntry[]}|{status:'forbidden'};
+  if (page.status==='forbidden') return null;
+  if (page.status!=='ok' || !Array.isArray(page.items) || page.items.length>8 || !Number.isSafeInteger(page.total))
+    throw Error('Invalid review list');
+  const lines=['GrantBase · Reviews','',page.items.length
+    ? 'Open a listing to see its latest card. This replaces its previous buttons. Nothing publishes until you choose Publish now.'
+    : offset?'No more reviews on this page.':'No current reviews.'];
+  const rows=page.items.map((entry,i)=>{
+    const title=line(entry.title);
+    const status=entry.held?'On hold':entry.feedback?'Open feedback':!entry.prepared?'Steps missing':
+      entry.status==='approved'?'Approved · awaiting publication':'Review';
+    const number=offset+i+1;
+    lines.push('',number+'. '+title.slice(0,200),status);
+    return [{text:'Open '+number+' · '+Array.from(title).slice(0,35).join(''),callback_data:'reviews.open.'+entry.id}];
+  });
+  const nav=[];
+  if (offset>0) nav.push({text:'‹ Back',callback_data:'reviews.page.'+Math.max(0,offset-8)});
+  if (offset+8<page.total) nav.push({text:'Next ›',callback_data:'reviews.page.'+(offset+8)});
+  if (nav.length) rows.push(nav);
+  rows.push([{text:'Open feedback',callback_data:'fb.notes.0'}]);
+  return {...styled(lines.join('\n')),link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:rows}};
 }

@@ -137,6 +137,94 @@ test('editor rejects a stale revision without losing evidence and checks before 
   await expect(page.locator('#publish')).toBeDisabled();
 });
 
+async function openSavedDraft(page: Page, onRequest: (route: Route, name: string) => Promise<void> | undefined, role = 'admin') {
+  const writes: { name: string; body: unknown }[] = [];
+  const draft = { ...cycle, status: 'draft', risk_score: 0 };
+  await staff(page, (route, name) => {
+    if (name === 'cycle' && new URL(route.request().url()).searchParams.get('status') === 'eq.draft') {
+      return route.fulfill({ json: [draft] });
+    }
+    if (['publish_reviewed_listing', 'publish_editor_draft', 'save_editor_draft'].includes(name)) {
+      writes.push({ name, body: route.request().postDataJSON() });
+    }
+    return onRequest(route, name) ?? (name === 'load_editor_draft'
+      ? route.fulfill({ json: { cycle: draft, evidence, revision: 'saved-review' } })
+      : undefined);
+  }, role);
+  await queue(page, 'draft');
+  await page.locator('#queue [data-open]').first().click();
+  const checklist = page.getByRole('region', { name: 'Publishing checklist' });
+  await expect(checklist).toBeVisible();
+  return { writes, checklist, publishNow: checklist.getByRole('button', { name: 'Publish now', exact: true }) };
+}
+
+test('an admin can publish a saved draft with one request and an unticked checklist', async ({ page }) => {
+  let published = false;
+  let finishPublish = () => {};
+  const pending = new Promise<void>(resolve => { finishPublish = resolve; });
+  const { writes, checklist, publishNow } = await openSavedDraft(page, (route, name) => {
+    if (name === 'load_editor_draft' && published) return route.fulfill({ json: {
+      cycle: { ...cycle, status: 'published' }, evidence, revision: 'published-review',
+    } });
+    if (name !== 'publish_reviewed_listing') return;
+    return pending.then(() => {
+      published = true;
+      return route.fulfill({ json: {
+        status: 'published', title: cycle.programme.name, slug: cycle.programme.slug, cycle_id: id, version_id: 29,
+      } });
+    });
+  });
+  await expect(checklist.locator('input:checked')).toHaveCount(0);
+  await expect(page.locator('#publish')).toBeDisabled();
+  await expect(publishNow).toBeEnabled();
+  try {
+    await publishNow.dblclick();
+    await expect(page.locator('#ed')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#publish-now')).toBeDisabled();
+  } finally {
+    finishPublish();
+  }
+  await expect(page.locator('#ed-msg')).toContainText(/Version 29.*rebuild/i);
+  await expect(page.locator('#ed-title')).toContainText('published');
+  await expect(page.locator('#publish-now')).toBeHidden();
+  expect(writes).toEqual([{ name: 'publish_reviewed_listing', body: { p_cycle_id: id, p_revision: 'saved-review' } }]);
+});
+
+test('a refused quick publication leaves the saved draft available for review', async ({ page }) => {
+  const reason = 'Resolve open feedback before publishing.';
+  let blocked = true;
+  const { writes, publishNow } = await openSavedDraft(page, (route, name) => {
+    if (name !== 'publish_reviewed_listing') return;
+    return blocked ? route.fulfill({ json: { status: 'blocked', reason } })
+      : route.fulfill({ status: 403, json: { message: 'denied' } });
+  });
+  await publishNow.click();
+  await expect(page.locator('#ed-msg')).toHaveText(reason);
+  blocked = false;
+  await publishNow.click();
+  await expect(page.locator('#ed-msg')).toContainText('Could not confirm publication');
+  await expect(page.locator('#ed input[name=name]')).toHaveValue(cycle.programme.name);
+  await expect(publishNow).toBeEnabled();
+  await expect(page.locator('#publish')).toHaveText('Publish');
+  expect(writes.map(write => write.name)).toEqual(['publish_reviewed_listing', 'publish_reviewed_listing']);
+});
+
+test('unsaved changes disable Publish now', async ({ page }) => {
+  const { writes, publishNow } = await openSavedDraft(page, () => undefined);
+  await expect(publishNow).toBeEnabled();
+  await page.locator('#ed input[name=name]').fill('Unsaved opportunity');
+  await expect(page.locator('#draft-status')).toBeVisible();
+  await expect(publishNow).toBeDisabled();
+  expect(writes).toEqual([]);
+});
+
+test('editors can open a saved draft without the admin Publish now action', async ({ page }) => {
+  const { writes, publishNow } = await openSavedDraft(page, () => undefined, 'editor');
+  await expect(page.locator('#ed input[name=name]')).toHaveValue(cycle.programme.name);
+  await expect(publishNow).toBeHidden();
+  expect(writes).toEqual([]);
+});
+
 test('a draft never drops an unavailable organisation', async ({ page }) => {
   await staff(page, (r,key) => {
     if (key === 'load_editor_draft') return r.fulfill({json:{

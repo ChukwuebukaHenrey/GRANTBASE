@@ -159,7 +159,7 @@ try {
     body:JSON.stringify({update_id,message:{message_id:99,from:{id:12345,is_bot:false},
       chat:{id:12345,type:'private'},date:Math.floor(Date.now()/1000),text,
       reply_to_message:{message_id:13,chat:{id:12345,type:'private'},from:{id:312345,is_bot:true},
-        text:target.text,entities:target.entities}}})}),cfg,rpc,fixture);
+        text:target.text,entities:target.entities,reply_markup:target.reply_markup}}})}),cfg,rpc,fixture);
   const privateNote='This belongs under internships, not scholarships';
   for(let i=0;i<2;i++) assert.equal((await reply(prompt,privateNote,82001)).status,200);
   const issues=()=>rpc('listing_feedback_queue',{p_chat_hash:sha(cfg.admin),p_cycle_id:cycle,p_offset:0});
@@ -214,6 +214,56 @@ try {
   assert.equal(await sql("select count(*) from app.cycle_review where cycle_id=t.c8(1438);"),'1');
   await sql('rollback to savepoint manual_review;');
   console.log('PASS: existing draft → one private card → Approve (hidden) → Verified (organiser and listing) → single build on replay');
+  // A guide ready before dispatch can publish directly. A fresh card replaces
+  // only this review's actions, without extending the decision window.
+  const reviewedGuide={...guide,steps:guide.steps.map(s=>({...s,url:'https://lifecycle.example.org/p1439'}))};
+  await sql(`delete from public.outbox where channel='build';
+    select t.mk8(1439,null);
+    update public.cycle set open_when_checked=true where id=t.c8(1439);
+    insert into public.cycle_evidence(cycle_id,field,url,quote,retrieved_at)
+      values(t.c8(1439),'open_status','https://lifecycle.example.org/p1439',
+        'Nigerian engineering students can register today.',now()-interval '10 days');
+    select app.queue_cycle_review(t.c8(1439),'Check the intake.','prepared-review');`);
+  const reviewId=await sql('select id from app.cycle_review where cycle_id=t.c8(1439);');
+  const expiry=()=>sql('select expires_at from app.cycle_review where cycle_id=t.c8(1439);');
+  const expires=await expiry();
+  const quick=(message,label)=>message.reply_markup.inline_keyboard.flat().find(b=>b.text===label)?.callback_data;
+  assert.equal(await sql('select app.prepare_review_steps(id,'+literal(reviewedGuide)+') from app.cycle_review where cycle_id=t.c8(1439);'),'t');
+  assert.equal((await rpc('telegram_review_list',{p_chat_hash:sha(cfg.admin),p_offset:0})).total,0);
+  await dispatch();
+  const delivered=sent.at(-1), original=quick(delivered,'Publish now');
+  assert.match(original,/^P\./);
+  assert.match(delivered.text,/Nigerian engineering students can register today/);
+  assert.equal((await reply(delivered,'Double-check the registration date.',82003)).status,200);
+  const ticket=(await rpc('listing_feedback_queue',{p_chat_hash:sha(cfg.admin),p_cycle_id:null,p_offset:0})).items[0];
+  assert.equal(ticket.cycle_id,await sql('select t.c8(1439);'));
+  assert.equal((await callback(original)).status,200);
+  assert.equal(await sql(`select r.status='pending' and r.approved_at is null and e.retrieved_at=now()-interval '10 days'
+    and not exists(select from public.outbox where channel='build')
+    and (select verified_at is null from public.organisation where official_domain='lifecycle.example.org')
+    from app.cycle_review r join public.cycle_evidence e using(cycle_id)
+    where r.cycle_id=t.c8(1439) and e.field='open_status';`),'t');
+  assert.equal((await reply(delivered,'/reviews',82004)).status,200);
+  const reviewList=sent.at(-1);
+  assert.match(reviewList.text,/Open feedback/);
+  const openReview=reviewList.reply_markup.inline_keyboard.flat()[0].callback_data;
+  assert.equal(openReview,'reviews.open.'+reviewId);
+  assert.equal((await callback(openReview)).status,200);
+  const refreshed=sent.at(-1), publishNow=quick(refreshed,'Publish now');
+  assert.match(publishNow,/^P\./);
+  assert.notEqual(original,publishNow);
+  assert.equal(await expiry(),expires);
+  assert.equal((await callback('fb.done.'+ticket.id)).status,200);
+  assert.equal((await callback(original)).status,200);
+  assert.equal(await sql('select count(*) from public.publication_version where cycle_id=t.c8(1439);'),'0');
+  for (let i=0;i<2;i++) assert.equal((await callback(publishNow)).status,200);
+  assert.match(edits.at(-1).text,/Published to staging/);
+  assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'1');
+  assert.equal(await sql('select count(*) from public.publication_version where cycle_id=t.c8(1439);'),'1');
+  assert.deepEqual(JSON.parse(await sql("select doc->'application_guide' from public.v_public_cycle where cycle_id=t.c8(1439);")),reviewedGuide);
+  assert.equal((await rpc('telegram_review_list',{p_chat_hash:sha(cfg.admin),p_offset:0})).total,0);
+  await sql('rollback to savepoint manual_review;');
+  console.log('PASS: prepared card → feedback hold → /reviews → replaced keyboard → one publish and build despite retry');
   // Use the same local Postgres transaction and real Edge router. Fake only the clock and provider HTTP.
   await sql(`\\i db/staging-research.sql
     create or replace function app.research_now() returns timestamp language sql stable as $$

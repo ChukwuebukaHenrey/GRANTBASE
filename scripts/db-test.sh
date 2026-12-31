@@ -94,3 +94,5 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/139_telegram_cycle_review.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/140_listing_feedback.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/141_review_steps.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/142_review_preparation.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/143_publish_reviewed.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/144_review_inbox.sql
