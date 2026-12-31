@@ -1,3 +1,9 @@
+import { Buffer } from 'node:buffer';
+
+export function button(action:string, label:string, id:string, key:string) {
+  const encoded = Buffer.from(id.replaceAll('-',''),'hex').toString('base64url');
+  return { text: label, callback_data: [action,encoded,key].join('.') };
+}
 // Telegram offsets use UTF-16 code units, the same units as JS string.length.
 // Format the final plain text so names, URLs and quotes never become markup.
 type Entity={type:'bold'|'code'|'pre'|'text_link';offset:number;length:number;url?:string};

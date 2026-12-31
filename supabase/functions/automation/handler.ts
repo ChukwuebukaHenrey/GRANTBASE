@@ -1,3 +1,4 @@
+import {reviewMessage, liveNotice, type ReviewCard, type LiveNotice} from './cycle-review.ts';
 import {permissionPreview} from './permissions.ts';
 import {styled} from './format.ts';
 import {searchConfiguration} from './providers.ts';
@@ -10,6 +11,7 @@ import { callback, card, nonce, sha, telegramClient, validSettings, type Rpc, ty
 
 type Config = Settings & { enabled:boolean; ai?:{account:string;token:string}; research?:ResearchEnv };
 type Task = {id:number; lease:string} & (
+  {kind:'review';payload:ReviewCard} | {kind:'live_notice';payload:LiveNotice} |
   {kind:'card';payload:Card} | {kind:'scan';payload:Source & {kind:string}} | {kind:'alert';payload:string}
 );
 
@@ -93,6 +95,11 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
         }
       } else if (job.kind==='card') {
         await send('sendMessage',card(job.payload,key,cfg));
+      } else if (job.kind==='review' || job.kind==='live_notice') {
+        const message = job.kind==='review' ? reviewMessage(job.payload,key,cfg) : liveNotice(job.payload,cfg);
+        const receipt = await send('sendMessage',{...message,disable_notification:true}) as {message_id?:number};
+        if (!Number.isSafeInteger(receipt?.message_id) || Number(receipt.message_id)<=0)
+          throw Error('Missing Telegram message receipt');
       } else if (job.kind==='alert') {
         await send('sendMessage',{ chat_id:cfg.admin,
           ...styled('GrantBase · Action needed\n\n'+job.payload+'\n\nOpen the daily review\n'+cfg.origin+'/admin?queue=daily',['Open the daily review']),link_preview_options:{is_disabled:true} });

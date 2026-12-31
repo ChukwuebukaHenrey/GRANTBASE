@@ -30,6 +30,19 @@ Owner paste → private, replay-safe queue → policy and source decision
 
 The extractor uses deterministic English patterns. It recognises selected scholarship, grant, internship and fellowship notices, worldwide or explicit Nigerian eligibility, named subjects, costs and benefits, application materials, direct, email, nomination and referee routes. Ambiguous conditions are held. Date-only notices keep an unspecified time. Supported timed deadlines keep their UTC instant and WAT display. Line numbers refer to normalised visible blocks on the captured official HTML. The portal itself is never submitted to or tested for accepting applications.
 
+## Individual reviews of existing listings
+
+An operator can queue a private card for a specific saved cycle. This flow does not fetch the site, grant source permissions, enable monitoring or consume a paid API. The Telegram owner checks the evidence manually.
+
+1. Open **Official page**. Confirm the organiser, student eligibility, current intake, closing time, charges, application route and permission to use the facts and link. Where the page is a directory, find the exact programme. If a detail differs, leave the card pending and correct the listing first.
+2. **Approve** shows the final check in the same message. The listing stays hidden. **Reject** records a rejection for this revision and removes the decision buttons. It never takes a published page down. An existing publication gets links only.
+3. Compare the displayed evidence with the page today. **Verified · Publish** attests that the shown facts and exact links are current and permitted. When indicated, this also verifies the specified organiser and domain. For an undated listing it records the owner's check of the displayed opening evidence and starts the seven-day recheck window. It does not grant ongoing collection rights.
+4. The final tap publishes the approved snapshot and queues the normal staging rebuild. A new page can take time to appear. A changed record, unsafe link, missing proof, policy hold or expired decision cannot be published from the card. An active hold needs independent resolution. Leave an uncertain listing hidden.
+
+Initial cards expire after seven days. Final confirmation is valid for at most 24 hours after approval and never extends the initial deadline. Only the paired private owner can decide. Repeated taps return the original receipt without adding another publication.
+
+For staging, apply migration 0043, update the automation Edge Function and apply the staging automation installer before queueing. The database owner calls `app.queue_cycle_review(cycle_id, prompt, batch_name)` with a checked cycle UUID, a specific question and a stable batch name. The existing scheduler delivers quiet cards. A repeated batch skips the same cycle. Retry a terminal delivery failure with a fresh batch only after checking its receipt. Changed records need fresh review. No organisation, contact or student account receives review messages.
+
 ## Email from a review card
 
 1. Tap **Open email draft** in Telegram. Review the recipient, subject and message, then tap **Open email app**. This opens your device’s default email composer. Choose Gmail if prompted.

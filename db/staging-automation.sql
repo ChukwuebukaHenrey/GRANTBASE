@@ -1,14 +1,14 @@
--- Opt-in staging installer. Requires staging-dispatch, staging-operations and 0032.
+-- Opt-in staging installer. Requires staging-dispatch, staging-operations and 0043.
 -- The scheduler never receives the bot token or a reusable database credential.
 do $$ begin
   if to_regclass('app.dispatch_ticket') is null or to_regclass('app.operation_incident') is null
-     or to_regclass('app.telegram_intake') is null then raise exception 'Install staging prerequisites first'; end if;
+     or to_regclass('app.cycle_review') is null then raise exception 'Install staging prerequisites first'; end if;
 end $$;
 
 create table if not exists app.scholarship_job (
   id bigint generated always as identity primary key,
   job_key text not null unique,
-  kind text not null check (kind in ('scan','card','alert')),
+  kind text not null,
   target uuid,
   summary text check(length(summary)<=220),
   attempts int not null default 0,
@@ -18,6 +18,8 @@ create table if not exists app.scholarship_job (
   failed boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table app.scholarship_job drop constraint if exists scholarship_job_kind_check,
+  add constraint scholarship_job_kind_check check (kind in ('scan','card','alert','review','live_notice'));
 create index if not exists scholarship_ready on app.scholarship_job(next_at,id) where finished_at is null;
 create table if not exists app.ai_allowance (day date primary key, calls int not null check(calls between 0 and 6));
 alter table app.scholarship_job enable row level security;
@@ -55,6 +57,7 @@ begin
     on conflict(job_key) do nothing;
   insert into app.scholarship_job(job_key,kind,summary)
     select 'failure:'||j.id,'alert',case when j.kind='scan' then 'Source check failed after four attempts.'
+      when j.kind in ('review','live_notice') then coalesce(j.summary,'Telegram review delivery failed after four attempts.')
       else 'Candidate notification failed after four attempts.' end
     from app.scholarship_job j where j.failed and j.kind<>'alert' on conflict(job_key) do nothing;
   insert into app.scholarship_job(job_key,kind,summary)
@@ -69,6 +72,30 @@ begin
         where 'ops:'||i.id=j.job_key and i.resolved_at is null)));
 end $$;
 
+-- Only an operator can request a batch. A rerun cannot turn an informational
+-- card into a publication request or invalidate buttons already delivered.
+create or replace function app.queue_cycle_review(p_cycle uuid,p_prompt text,p_batch text) returns boolean
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+declare k text:='review:'||p_batch||':'||p_cycle; review_id uuid;
+begin
+  if p_batch is null or p_batch !~ '^[a-z0-9-]{1,48}$' or length(btrim(coalesce(p_prompt,''))) not between 1 and 220
+    then raise exception 'Invalid review batch or prompt'; end if;
+  perform 1 from public.cycle where id=p_cycle for update;
+  if not found or exists(select from app.scholarship_job where job_key=k) then return false; end if;
+  if exists(select from public.v_public_cycle where cycle_id=p_cycle) then
+    insert into app.scholarship_job(job_key,kind,target) values(k,'live_notice',p_cycle);
+  else
+    review_id:=(app.prepare_cycle_review(p_cycle)->>'id')::uuid;
+    if review_id is null or exists(select from app.scholarship_job where kind='review' and target=review_id and not failed)
+      then return false; end if;
+    update app.cycle_review set prompt=btrim(p_prompt),nonce_hash=null where id=review_id and status='pending';
+    if not found then return false; end if;
+    insert into app.scholarship_job(job_key,kind,target) values(k,'review',review_id);
+  end if;
+  return true;
+end $$;
+revoke all on function app.queue_cycle_review(uuid,text,text) from public,anon,authenticated,service_role;
+
 create or replace function public.take_scholarship_job(p_chat_hash text,p_nonce_hash text) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare j app.scholarship_job; payload jsonb;
@@ -79,7 +106,16 @@ begin
   select * into j from app.scholarship_job where finished_at is null and attempts<4 and next_at<=now()
     order by (kind='alert') desc,next_at,id limit 1 for update skip locked;
   if not found then return null; end if;
-  if j.kind='card' then
+  if j.kind='review' then
+    update app.cycle_review r set nonce_hash=p_nonce_hash
+      where r.id=j.target and r.status='pending' and r.expires_at>now()
+        and exists(select from app.scholarship_admin where chat_hash=p_chat_hash and admin_id=r.admin_id)
+      returning app.cycle_review_card(r.id) into payload;
+  elsif j.kind='live_notice' then
+    select jsonb_build_object('title',doc->>'programme_name','official_url',doc->>'official_url',
+      'slug',programme_slug,'cycle_id',cycle_id) into payload
+      from public.v_public_cycle where cycle_id=j.target;
+  elsif j.kind='card' then
     update app.scholarship_candidate c set nonce_hash=p_nonce_hash where c.id=j.target
       and c.status in ('pending','review') and c.created_at>=now()-interval '24 hours'
       and exists(select from public.scholarship_sources() s where s.id=c.source_id)
@@ -89,7 +125,9 @@ begin
       from public.scholarship_sources() s join public.source src on src.id=s.id where s.id=j.target;
   else payload:=to_jsonb(j.summary); end if;
   if payload is null then
-    update app.scholarship_job set finished_at=now(),lease=null where id=j.id;
+    update app.scholarship_job set finished_at=now(),lease=null,failed=j.kind in ('review','live_notice'),
+      summary=case when j.kind in ('review','live_notice') then 'Review changed before delivery. Queue the current listing again.' end
+      where id=j.id;
     return null;
   end if;
   update app.scholarship_job set attempts=attempts+1,lease=gen_random_uuid(),next_at=now()+interval '3 minutes'

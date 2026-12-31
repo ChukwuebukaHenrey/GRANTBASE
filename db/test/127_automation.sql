@@ -101,4 +101,51 @@ select t.ok((select count(*)=1 and bool_and(kind='alert' and summary like '3 new
   from app.scholarship_job where job_key='review-reminder:'||(now() at time zone 'Africa/Lagos')::date),
   'AJ23 one alert for two due registrations and three recent pending leads');
 rollback to review_reminder;
+
+savepoint review_delivery;
+-- Keep AJ15's outstanding failure alert out of this isolated queue.
+update app.scholarship_job set next_at=now()+interval '1 hour' where finished_at is null;
+select t.mk8(n,now()+interval '1 month') from generate_series(12701,12703) n;
+select t.publish8(12701,'a1');
+select t.ok(app.queue_cycle_review(t.c8(12701),'Check the fee','initial'),'AJ24 queue an existing publication');
+select public.take_scholarship_job(repeat('a',64),repeat('1',64)) as live \gset
+select t.ok(:'live'::jsonb->>'kind'='live_notice' and :'live'::jsonb->'payload'=jsonb_build_object(
+    'cycle_id',t.c8(12701),'slug','lifecycle-prog-12701','title','Lifecycle Programme 12701',
+    'official_url','https://lifecycle.example.org/p12701')
+    and not exists(select from app.cycle_review where cycle_id=t.c8(12701)),
+  'AJ25 live listing includes the official link and no callback ID or approval state');
+select t.ok(public.finish_scholarship_job((:'live'::jsonb->>'id')::bigint,(:'live'::jsonb->>'lease')::uuid,true),
+  'AJ26 informational receipt acknowledged');
+
+select t.ok(app.queue_cycle_review(t.c8(12702),'Check the fee','initial'),'AJ27 queue a draft before editing it');
+update public.cycle set fee_note='Fee under review' where id=t.c8(12702);
+select t.ok(public.take_scholarship_job(repeat('a',64),repeat('2',64)) is null,'AJ28 changed draft cannot be sent');
+select app.plan_scholarship_jobs();
+select public.take_scholarship_job(repeat('a',64),repeat('3',64)) as warning \gset
+select t.ok(:'warning'::jsonb->>'kind'='alert' and
+    :'warning'::jsonb->>'payload'='Review changed before delivery. Queue the current listing again.'
+    and exists(select from app.scholarship_job where job_key='review:initial:'||t.c8(12702) and failed and attempts=0),
+  'AJ29 a superseded review alerts the owner without claiming four delivery attempts');
+
+select t.ok(app.queue_cycle_review(t.c8(12703),'Check eligibility','initial'),'AJ30 queue a separate draft');
+do $$ declare j jsonb; attempt int;
+begin
+  for attempt in 1..4 loop
+    update app.scholarship_job set next_at=now() where job_key='review:initial:'||t.c8(12703);
+    j:=public.take_scholarship_job(repeat('a',64),app.sha256_hex('delivery-'||attempt));
+    perform t.ok(j->>'kind'='review' and j#>>'{payload,cycle_id}'=t.c8(12703)::text and
+      public.finish_scholarship_job((j->>'id')::bigint,(j->>'lease')::uuid,false),'AJ31 failed review delivery '||attempt);
+  end loop;
+end $$;
+select t.ok(exists(select from app.scholarship_job where job_key='review:initial:'||t.c8(12703) and failed and attempts=4)
+    and not app.queue_cycle_review(t.c8(12703),'Check eligibility','initial'),
+  'AJ32 same batch remains idempotent after terminal failure');
+select t.ok(app.queue_cycle_review(t.c8(12703),'Check eligibility','retry'),'AJ33 explicit retry after four failures');
+select public.take_scholarship_job(repeat('a',64),repeat('4',64)) as retried \gset
+select t.ok(:'retried'::jsonb#>>'{payload,cycle_id}'=t.c8(12703)::text and
+    public.finish_scholarship_job((:'retried'::jsonb->>'id')::bigint,(:'retried'::jsonb->>'lease')::uuid,true),
+  'AJ34 retry actually delivers the requested card');
+select t.ok(not app.queue_cycle_review(t.c8(12703),'Check eligibility','third'),
+  'AJ35 another batch cannot invalidate the delivered buttons');
+rollback to review_delivery;
 rollback;
