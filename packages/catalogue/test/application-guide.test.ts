@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { applicationGuide, evidenceHash, guideFingerprint } from '../src/application-guide.ts';
 import { verifiedGuides } from '../src/verified-guides.ts';
-import { needsStagingFeeReview } from '../../../apps/site/src/lib/staging-listing.ts';
+import { needsStagingFeeReview } from '../src/staging-listing.ts';
 import type { PublicDoc } from '../src/index.ts';
 
 const url = 'https://awards.example.org/apply';

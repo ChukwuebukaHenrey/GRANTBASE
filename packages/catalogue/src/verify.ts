@@ -1,6 +1,8 @@
+import { applicationGuide } from './application-guide.ts';
+import { needsStagingFeeReview } from './staging-listing.ts';
 import { deadlineText } from './display.ts';
 import { freeToApply, type PublicDoc } from './index.ts';
-import { sha256Hex } from '../../platform/src/index.ts';
+import { safeTarget, sha256Hex } from '../../platform/src/index.ts';
 
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<unknown>;
 
@@ -48,47 +50,80 @@ function visibleFactsMatch(html: string, doc: Record<string, unknown>, gated: bo
       text(/<p class="eligibility-summary"[^>]*>([^<]+)<\/p>/) !== doc.eligibility_summary ||
       text(/<p class="award"[^>]*>\s*<strong\b[^>]*>[^<]*<\/strong>([^<]+)<\/p>/) !== doc.benefit ||
       text(/<p class="cutoff"[^>]*>\s*<span\b[^>]*>[^<]*<\/span>([^<]+)<\/p>/) !== deadlineText(doc as unknown as PublicDoc) ||
-      /<span class="badge"[^>]*>Free to apply<\/span>/.test(html) !== (free === true) ||
+      /<span class="badge"[^>]*>Free to apply<\/span>/.test(html) !== (!gated && free === true) ||
+      /<span class="badge danger"[^>]*>Check application costs<\/span>/.test(html) !== (gated && free !== false) ||
       /<span class="badge danger"[^>]*>Application fee<\/span>/.test(html) !== (free === false)) return false;
   const cost = text(/<p class="decision-cost"[^>]*>\s*<strong\b[^>]*>[^<]*<\/strong>([^<]+)<\/p>/);
-  if (cost !== (doc.fee_note ?? '')) return false;
+  if (cost !== (doc.fee_note || (gated || free === null ? 'Confirm costs with the organiser.' : ''))) return false;
   const action = text(/<a class="btn has-icon cta"[^>]*\bhref="([^"]+)"/);
   if (gated) {
-    return action === '#fee-requirements' &&
-      text(/<div class="fee-review"[^>]*>[\s\S]*?<a href="([^"]+)"[^>]*data-apply-outbound/) === doc.official_url;
+    const target = safeTarget(doc.official_url, {orgDomain: typeof doc.official_domain === 'string' ? doc.official_domain : null});
+    return target.ok && action === '#fee-requirements' &&
+      text(/<div class="fee-review"[^>]*>[\s\S]*?<a href="([^"]+)"[^>]*data-apply-outbound/) === target.href;
   }
   return action === '/go/' + doc.cycle_id + '?s=web';
 }
 
-// A stale template can serve correct JSON-LD and still omit the instructions.
-// Compare the rendered step text and destinations in order, independent of
-// Astro's generated scope attributes and the database hash in the head.
-function guideMatches(html: string, doc: Record<string, unknown>): boolean {
-  if (!doc.application_guide) return !('eligibility_summary' in doc);
-  const guide = doc.application_guide as { route: string; summary: string; watchOut: string; steps?: { text: string; url: string; source: string }[] };
-  if (!Array.isArray(guide.steps) || guide.steps.length < 2) return false;
+function guideMatches(html: string, snapshot: Record<string, unknown>, staging: boolean): boolean {
+  if (!snapshot.application_guide) return !('eligibility_summary' in snapshot);
+  // A snapshot lacks the status which v_public_cycle adds on export.
+  const doc = { ...snapshot, status:'published' } as unknown as PublicDoc;
+  const guide = applicationGuide(doc);
+  const gated = staging && needsStagingFeeReview(doc);
+  return !!guide && gated === html.includes('id="fee-requirements"') && visibleFactsMatch(html, snapshot, gated)
+    && renderedGuideMatches(html,guide,gated);
+}
+
+type Guide = NonNullable<ReturnType<typeof applicationGuide>>;
+
+function notesMatch(section: string, guide: Guide, gated: boolean): boolean {
+  const expected = [
+    { heading:'How to prepare', notes:guide.preparation },
+    { heading:'Documents to prepare', notes:guide.documents },
+    { heading:'What the organiser checks', notes:guide.beforeFunding },
+  ].filter(group => group.notes);
+  const groups = [...section.matchAll(/<div class="guide-notes"[^>]*>([\s\S]*?)<\/div>/g)];
+  if (groups.length !== expected.length) return false;
+  return groups.every(([, body], i) => {
+    const { heading, notes } = expected[i];
+    const items = [...body.matchAll(/<li data-guide-note\b[^>]*>([\s\S]*?)<\/li>/g)];
+    if (!notes || items.length !== notes.length ||
+        decode(/<h3\b[^>]*>([^<]+)<\/h3>/.exec(body)?.[1] ?? '') !== heading) return false;
+    return items.every(([, item], j) => {
+      const label = gated
+        ? /^\s*<span\b[^>]*>([^<]+)<\/span>\s*<small\b[^>]*>([^<]+)<\/small>\s*$/.exec(item)
+        : /^\s*<span\b[^>]*>([^<]+)<\/span>\s*<a href="([^"]+)"[^>]*>([^<]+)<\/a>\s*$/.exec(item);
+      return !!label && decode(label[1]) === notes[j].text && (gated || decode(label[2]) === notes[j].url)
+        && decode(label[gated ? 2 : 3]) === notes[j].source;
+    });
+  });
+}
+
+// Verify the actual visible content and citation destinations, independently
+// of Astro's scope attributes and the snapshot hash embedded in the head.
+export function renderedGuideMatches(html: string, guide: Guide, gated: boolean): boolean {
   const section = /<section\b[^>]*\bid="how-to-apply"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
   const steps = [...section.matchAll(/<p class="step-text"[^>]*>([^<]+)<\/p>/g)];
   const links = [...section.matchAll(/<a class="step-source"[^>]*\bhref="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
   // Staging restricts paid notices to the fee review and one verified
   // organiser link. Its source labels remain visible but aren't links.
-  const gated = doc.fee_required === true && html.includes('id="fee-requirements"');
   const labels = [...section.matchAll(/<span class="step-source"[^>]*>([^<]+)<\/span>/g)];
   const route = /<p class="route"[^>]*>[\s\S]*?<\/svg>([^<]+)<\/p>/.exec(section);
   const summary = /<p class="guide-summary"[^>]*>([^<]+)<\/p>/.exec(section);
-  const note = /<div class="guide-note"[^>]*>[\s\S]*?<p\b[^>]*>([^<]+)<\/p>/.exec(section);
+  const note = /<div class="prepare-info"[^>]*>\s*<h2\b[^>]*>Before you apply<\/h2>\s*<p\b[^>]*>([^<]+)<\/p>/.exec(section);
   if (!route || !summary || !note || decode(route[1]) !== guide.route ||
       decode(summary[1]) !== guide.summary || decode(note[1]) !== guide.watchOut) return false;
   if (steps.length !== guide.steps.length || links.length !== (gated ? 0 : steps.length) ||
-      labels.length !== (gated ? steps.length : 0) || !visibleFactsMatch(html, doc, gated)) return false;
+      labels.length !== (gated ? steps.length : 0) || !notesMatch(section, guide, gated)) return false;
   return guide.steps.every((s,i) => decode(steps[i][1]) === s.text &&
-    (gated ? s.url === doc.official_url : decode(links[i][1]) === s.url) &&
+    (gated || decode(links[i][1]) === s.url) &&
     decode(gated ? labels[i][1] : links[i][2]) === 'Source · ' + s.source);
 }
 
 interface VerifyOptions {
   /** Loads the approved snapshot document for a version (service-key read of publication_version.snapshot). */
   loadApproved: (versionId: number) => Promise<Record<string, unknown> | null>;
+  staging?: boolean;
   timeoutMs?: number; intervalMs?: number;
   sleep?: (ms: number) => Promise<void>; now?: () => number;
 }
@@ -116,7 +151,7 @@ export async function verifyDeploy(rpc: Rpc, fetchPage: (slug: string) => Promis
       const doc = await opts.loadApproved(p.version_id);
       if (!doc) { done.set(p.version_id, { version: p.version_id, slug: p.programme_slug, outcome: 'unverifiable (approved snapshot not readable)' }); continue; }
       const liveHash = await factsHash(live);
-      const same = liveHash === (await factsHash(approvedFacts(doc, p.version_id))) && guideMatches(html,doc);
+      const same = liveHash === (await factsHash(approvedFacts(doc, p.version_id))) && guideMatches(html,doc,opts.staging === true);
       // the DB compares the hash we present with snapshot_hash: present the approved hash only when the LIVE facts matched, never the page's own claim
       const outcome = (await rpc('mark_version_live', { p_version: p.version_id, p_observed_hash: same ? p.snapshot_hash : 'live-facts:' + liveHash })) as string;
       done.set(p.version_id, { version: p.version_id, slug: p.programme_slug, outcome: same ? outcome : 'mismatch' });

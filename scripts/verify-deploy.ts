@@ -20,6 +20,7 @@ const results = await verifyDeploy(db.rpc, async (slug) => {
   const r = await fetch(`${origin}/p/${slug}?v=${Date.now()}`, { redirect:'error', signal:AbortSignal.timeout(10000), headers: { 'Cache-Control': 'no-cache' } });
   return r.ok ? r.text() : null;
 }, {
+  staging: origin === 'https://grantbase-staging.pages.dev',
   timeoutMs: Number(process.env.VERIFY_TIMEOUT_MS ?? 600_000), intervalMs: Number(process.env.VERIFY_INTERVAL_MS ?? 15_000),
   loadApproved: async (id) => (await db.select<Array<{ snapshot: Record<string, unknown> }>>(`publication_version?id=eq.${id}&select=snapshot`))[0]?.snapshot ?? null,
 });
