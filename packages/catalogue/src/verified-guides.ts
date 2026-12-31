@@ -2,7 +2,7 @@
 export const verifiedGuides: Record<string, {
   version: number;
   fingerprint: string;
-  audience: { text: string; evidence: number[] };
+  audience: { text: string; evidence: number[] } | null;
   route: string;
   summary: string;
   watchOut: string;
@@ -513,6 +513,68 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Confirm that you are enrolled in a master’s or higher programme at a university and were born in 1997 or later.', evidence: 2 },
       { text: 'Complete your competition submission by 12:59 pm WAT on 2 February 2027.', evidence: 0 },
+    ],
+  },
+  'aws-educate': {
+    audience: { text: 'Beginners learning cloud computing. The jobs board has a separate minimum age of 18.', evidence: [ 1 ] },
+    fingerprint: '_5pwCR5yExNf7WmWenR6ZcX4wvsVnLTRl7YBQTFUH0k',
+    version: 67,
+    route: 'AWS Educate learner registration',
+    summary: 'Practise cloud skills at your own pace with free AWS lessons and labs.',
+    watchOut: 'The training and the jobs board have different access rules. Each employer sets its own requirements.',
+    steps: [
+      { text: 'Open AWS Educate and register as a learner with your email address.', evidence: 0 },
+      { text: 'Choose a course on storage, computing or databases and try the practical exercises.', evidence: 3 },
+    ],
+  },
+  '3mtt-nigeria-fellow-training': {
+    audience: null,
+    fingerprint: 'g8LFTiojVG6nZzqPjIB9A1HyySxohv3qsmYbZXwYQhY',
+    version: 68,
+    route: '3MTT fellow portal',
+    summary: 'Use Nigeria’s 3MTT programme to register your interest in technical skills training.',
+    watchOut: 'Registration does not guarantee a place. Confirm the current costs and closing date with 3MTT.',
+    steps: [
+      { text: 'Check who the current 3MTT cohort accepts and whether new fellows can still register.', evidence: 3 },
+      { text: 'Choose the fellow application route and complete registration on the linked 3MTT portal.', evidence: 2 },
+    ],
+  },
+  'harvard-cs50x': {
+    audience: { text: 'First-time programmers can start without prior coding experience or admission to Harvard.', evidence: [ 1 ] },
+    fingerprint: 'LY1ZIeUjU4IIdbuTh74CSNb-AWOSvCwMngJ3R144MQs',
+    version: 69,
+    route: 'CS50x OpenCourseWare',
+    summary: 'Study programming online through Harvard’s free course materials, exercises and final project.',
+    watchOut: 'For a verified certificate or academic credit, check the separate enrolment route and the current course year’s submission rules.',
+    steps: [
+      { text: 'Open CS50x and start with the first week of the introductory course.', evidence: 0 },
+      { text: 'Work through the programming exercises and plan your final project.', evidence: 3 },
+      { text: 'If you want feedback on submitted work, create an edX account.', evidence: 4 },
+    ],
+  },
+  'bif-biomedical-research-travel-grants': {
+    audience: { text: 'MD or PhD students and postdocs in basic biomedical research who plan a visit to a European lab.', evidence: [ 2, 3, 4, 5 ] },
+    fingerprint: 'TJw8sCJXmz0jXQsA3zpZ6moCbqHNvChkJ1x6hpLPUVk',
+    version: 70,
+    route: 'BIF online travel grant application',
+    summary: 'Apply for a contribution towards travel and accommodation for a research visit lasting up to three months.',
+    watchOut: 'Check what you will need to pay for living costs, insurance and a visa. The application fee is unconfirmed.',
+    steps: [
+      { text: 'Check that your research and proposed European lab visit meet the travel grant rules.', evidence: 2 },
+      { text: 'Use BIF’s eligibility page to check the time limit since your university entrance qualification.', evidence: 3 },
+      { text: 'Count back from departure. Submit through BIF’s portal between six months and six weeks before you leave.', evidence: 0 },
+    ],
+  },
+  'amnesty-introduction-human-rights': {
+    audience: { text: 'Learners looking for an online introduction to human rights.', evidence: [ 1 ] },
+    fingerprint: '0XY8EVNEO5bTx4kXdTtB3LzMBEhMst4UDCokN4vskMw',
+    version: 71,
+    route: 'Amnesty Human Rights Academy course directory',
+    summary: 'Study the basics of human rights in a free online course lasting about 90 minutes.',
+    watchOut: 'The organiser’s link opens a course directory. Check that the introductory course itself is open.',
+    steps: [
+      { text: 'Open Amnesty’s online course directory and select Introduction to Human Rights.', evidence: 0 },
+      { text: 'Follow the link to the academy and set aside about 90 minutes for the introductory course.', evidence: 2 },
     ],
   },
 };

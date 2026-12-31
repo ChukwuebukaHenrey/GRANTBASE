@@ -91,3 +91,5 @@ psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/136_verified_path.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/137_active_catalogue.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/138_public_evidence.sql
 psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/139_telegram_cycle_review.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/140_listing_feedback.sql
+psql -X -v ON_ERROR_STOP=1 -q -d "$DB" -f db/test/141_review_steps.sql

@@ -14,7 +14,7 @@ type Job={id:string;lease:string} & (
   {kind:'inspect';payload:Origin & {url:string;review?:Parameters<typeof inspectOwner>[1]}} | {kind:'card';payload:Card & Origin} | {kind:'notice';payload:Summary}
 );
 const clean=(s:string)=>s.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,200);
-const hint='Paste up to five public HTTPS links, separated by spaces or new lines. Use /status for the last five checks, /pipeline for discovery and /permissions for sources.';
+const hint='Paste up to five public HTTPS links, separated by spaces or new lines. Use /status for the last five checks, /pipeline for discovery, /permissions for sources and /feedback for listing corrections.';
 const privateText=(send:Telegram,cfg:Settings,text:string)=>send('sendMessage',{
   chat_id:cfg.admin,...styled(text),link_preview_options:{is_disabled:true},
 });

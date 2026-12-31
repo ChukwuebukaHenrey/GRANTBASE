@@ -307,12 +307,11 @@ const confirmations = [
       box.replaceChildren(warning, button);
     }
     // Preserve recognised staff queue and cycle links across sign-in.
-    type LinkedQueue = 'draft' | 'in_review' | 'published';
-    type ReviewStatus = LinkedQueue | 'quarantined';
+    type LinkedQueue = 'draft' | 'in_review' | 'published' | 'quarantined';
     type QueueView = LinkedQueue | 'catalogue' | 'daily' | 'research';
     type StaffLink = {queue: QueueView; cycle?: undefined} | {queue: LinkedQueue; cycle: string};
     function canLink(q: string): q is LinkedQueue {
-      return q === 'draft' || q === 'in_review' || q === 'published';
+      return q === 'draft' || q === 'in_review' || q === 'published' || q === 'quarantined';
     }
     function canBrowse(q: string): q is QueueView {
       return q === 'catalogue' || q === 'daily' && !!dailyLink || q === 'research' && !!researchIntro || canLink(q);
@@ -1169,7 +1168,7 @@ const confirmations = [
         renderDailyReview(box, review, item => {
           if (!activeViewer() || !box.isConnected || box.hidden) return;
           if (item.cycle_id) {
-            const expected = canLink(item.queue) || item.queue === 'quarantined' ? item.queue : undefined;
+            const expected = canLink(item.queue) ? item.queue : undefined;
             void open(item.cycle_id, false, expected);
           } else if (item.queue !== 'daily') {
             void show(item.queue, true, 0, false, item.external_id);
@@ -1339,7 +1338,7 @@ const confirmations = [
       for (const c of data as unknown as QueueRow[]) box.append(cycleCard(c, q, queueTiming(c,Date.now())));
       pager(box, page, data.length, count, refreshPage);
     }
-    async function open(id: string, afterChange = false, expected?: ReviewStatus) {
+    async function open(id: string, afterChange = false, expected?: LinkedQueue) {
       if (afterChange) void refreshQuarantineIncident();
       if (expected === 'published' && !isAdmin) return;
       if (!afterChange && !canLeave()) return;
@@ -1372,7 +1371,7 @@ const confirmations = [
       $('#ed-msg').textContent = '';
       shortcuts.hidden = true;
       if (active === 'daily') $('#queue').hidden = true;
-      else if (expected && canLink(expected)) history.replaceState(history.state, '', reviewLink(c.id, expected));
+      else if (expected) history.replaceState(history.state, '', reviewLink(c.id, expected));
       $('#close-editor').textContent = active === 'daily' ? '← Back to daily approvals' : '← Back to queue';
       $('#publish').textContent = c.status === 'published' ? 'Publish changes' : 'Publish';
       $('#slug-preview').textContent = c.programme.slug;

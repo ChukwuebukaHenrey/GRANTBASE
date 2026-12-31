@@ -53,11 +53,24 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
         !guide.steps.every(s => s?.url === doc.official_url && present(s.text) && present(s.source)) ||
         new Set(guide.steps.map(s => s.text.trim().toLowerCase())).size !== guide.steps.length) return null;
     const { route, summary, watchOut, steps } = guide;
-    return { route, summary, watchOut, steps };
+    // Telegram review steps are submitted against the official page. Deep links
+    // can only come from the ordered public evidence in that same snapshot.
+    const linked=[];
+    for (const step of steps) {
+      if (!step.source.startsWith('Reference #')) { linked.push(step); continue; }
+      const ref=/^Reference #([1-9]\d*) · (.+)$/.exec(step.source);
+      if (!ref) return null;
+      const citation=doc.evidence?.[Number(ref[1])-1];
+      if (!citation || !evidenceHash(citation) || citation.field.replaceAll('_',' ')!==ref[2]) return null;
+      linked.push({...step,url:citation.url});
+    }
+    return { route, summary, watchOut, steps:linked };
   }
   const entry = verifiedGuides[doc.programme_slug];
   if (!entry || entry.version !== doc.version_id || entry.fingerprint !== guideFingerprint(doc)) return null;
-  if (!present(entry.audience.text) || !entry.audience.evidence.length || !entry.audience.evidence.every(index => {
+  if (entry.audience === null) {
+    if (doc.evidence?.some(e => e.field.split('.')[0] === 'eligibility')) return null;
+  } else if (!present(entry.audience.text) || !entry.audience.evidence.length || !entry.audience.evidence.every(index => {
     const citation = doc.evidence?.[index];
     return citation?.field.split('.')[0] === 'eligibility';
   })) return null;
@@ -68,5 +81,5 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
     steps.push({ text: step.text, url: citation.url, source: new URL(citation.url).hostname.replace(/^www\./, '') + ' · ' +
       (citation.field === 'other' ? 'details' : citation.field.split('.')[0]) + ' #' + (step.evidence + 1) });
   }
-  return steps.length < 2 ? null : { audience: entry.audience.text, route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
+  return steps.length < 2 ? null : { ...(entry.audience && { audience: entry.audience.text }), route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
 }

@@ -1,3 +1,4 @@
+import {feedbackMenu} from './feedback.ts';
 import {reviewMessage, liveNotice, type ReviewCard, type LiveNotice} from './cycle-review.ts';
 import {permissionPreview} from './permissions.ts';
 import {styled} from './format.ts';
@@ -11,7 +12,7 @@ import { callback, card, nonce, sha, telegramClient, validSettings, type Rpc, ty
 
 type Config = Settings & { enabled:boolean; ai?:{account:string;token:string}; research?:ResearchEnv };
 type Task = {id:number; lease:string} & (
-  {kind:'review';payload:ReviewCard} | {kind:'live_notice';payload:LiveNotice} |
+  {kind:'feedback_menu'} | {kind:'review';payload:ReviewCard} | {kind:'live_notice';payload:LiveNotice} |
   {kind:'card';payload:Card} | {kind:'scan';payload:Source & {kind:string}} | {kind:'alert';payload:string}
 );
 
@@ -95,9 +96,11 @@ export async function automation(req:Request,cfg:Config,rpc:Rpc,fetcher:typeof f
         }
       } else if (job.kind==='card') {
         await send('sendMessage',card(job.payload,key,cfg));
-      } else if (job.kind==='review' || job.kind==='live_notice') {
-        const message = job.kind==='review' ? reviewMessage(job.payload,key,cfg) : liveNotice(job.payload,cfg);
-        const receipt = await send('sendMessage',{...message,disable_notification:true}) as {message_id?:number};
+      } else if (job.kind==='review' || job.kind==='live_notice' || job.kind==='feedback_menu') {
+        const message = job.kind==='feedback_menu' ? await feedbackMenu(rpc,sha(cfg.admin))
+          : job.kind==='review' ? reviewMessage(job.payload,key,cfg) : liveNotice(job.payload,cfg);
+        if (!message) throw Error('Unpaired feedback menu');
+        const receipt = await send('sendMessage',{...message,chat_id:cfg.admin,disable_notification:true}) as {message_id?:number};
         if (!Number.isSafeInteger(receipt?.message_id) || Number(receipt.message_id)<=0)
           throw Error('Missing Telegram message receipt');
       } else if (job.kind==='alert') {

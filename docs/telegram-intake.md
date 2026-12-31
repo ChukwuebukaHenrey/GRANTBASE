@@ -35,13 +35,29 @@ The extractor uses deterministic English patterns. It recognises selected schola
 An operator can queue a private card for a specific saved cycle. This flow does not fetch the site, grant source permissions, enable monitoring or consume a paid API. The Telegram owner checks the evidence manually.
 
 1. Open **Official page**. Confirm the organiser, student eligibility, current intake, closing time, charges, application route and permission to use the facts and link. Where the page is a directory, find the exact programme. If a detail differs, leave the card pending and correct the listing first.
-2. **Approve** shows the final check in the same message. The listing stays hidden. **Reject** records a rejection for this revision and removes the decision buttons. It never takes a published page down. An existing publication gets links only.
+2. **Approve** shows the final check in the same message. The listing stays hidden. **Reject** records a rejection for this revision and removes the decision buttons. It never takes a published page down. An existing publication gets links and a feedback option.
 3. Compare the displayed evidence with the page today. **Verified · Publish** attests that the shown facts and exact links are current and permitted. When indicated, this also verifies the specified organiser and domain. For an undated listing it records the owner's check of the displayed opening evidence and starts the seven-day recheck window. It does not grant ongoing collection rights.
 4. The final tap publishes the approved snapshot and queues the normal staging rebuild. A new page can take time to appear. A changed record, unsafe link, missing proof, policy hold or expired decision cannot be published from the card. An active hold needs independent resolution. Leave an uncertain listing hidden.
 
 Initial cards expire after seven days. Final confirmation is valid for at most 24 hours after approval and never extends the initial deadline. Only the paired private owner can decide. Repeated taps return the original receipt without adding another publication.
 
 For staging, apply migration 0043, update the automation Edge Function and apply the staging automation installer before queueing. The database owner calls `app.queue_cycle_review(cycle_id, prompt, batch_name)` with a checked cycle UUID, a specific question and a stable batch name. The existing scheduler delivers quiet cards. A repeated batch skips the same cycle. Retry a terminal delivery failure with a fresh batch only after checking its receipt. Changed records need fresh review. No organisation, contact or student account receives review messages.
+
+### Confirming application steps
+
+Apply migration 0045 before the new handler. The database owner prepares the numbered instructions privately with `app.prepare_review_steps(review_id, guide)` for the unchanged review. Each step uses the official URL. A source labelled `Reference #2 · deadline` links to the second saved citation only if the field matches. Keep the reference order from the cycle. Prepare a new review if the facts change.
+
+**Approve** shows the proposed steps. If instructions are missing, **Refresh preview** checks again. A final button sent before the steps were added first displays the new preview. Read it before tapping **Verified · Publish**. Only the confirmed revision enters the public snapshot.
+
+## Private listing feedback
+
+Reply to an old card or receipt, tap **Give feedback** on a new card, or send `/feedback` and choose the listing. Reply to the prompt with up to 800 characters. For example, “Move this to internships” or “The application form says closed.” Use `/cancel` to leave the prompt. Exclude personal details and credentials.
+
+The bot matches the exact review where available and asks you to choose if the reference is ambiguous. It records a private issue for the paired owner, classifies it by topic and suggests the next check. **Open feedback** lists these notes, with links to edit the record, add context or resolve an issue. Check the official page and correct any errors before tapping **Resolve**. Repeated updates cannot create duplicate issues.
+
+An unresolved note pauses final publication from a Telegram review. Feedback never changes a category, reverses a decision, hides a published page or approves a listing. Resolving a note does not publish. Resolved notes older than 30 days are pruned on the next save. Telegram keeps its own chat history.
+
+Apply migration 0044 and refresh the staging automation installer before deploying the corresponding Telegram handler. The optional `feedback_menu` job delivers one quiet picker to the paired owner.
 
 ## Email from a review card
 

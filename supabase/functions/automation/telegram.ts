@@ -1,4 +1,5 @@
 import {button,styled} from './format.ts';
+import {feedbackAction,feedbackInput} from './feedback.ts';
 import {cycleDecision} from './cycle-review.ts';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -19,7 +20,7 @@ export function validSettings(c: Settings) {
 export {button};
 function unpack(data: unknown) {
   if (typeof data !== 'string') return null;
-  const m = /^([ARVparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
+  const m = /^([ARVGparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
   if (!m) return null;
   const id = Buffer.from(m[2],'base64url');
   if (id.toString('base64url') !== m[2]) return null;
@@ -135,6 +136,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   const actual = req.headers.get('x-telegram-bot-api-secret-token') || '';
   if (!timingSafeEqual(Buffer.from(sha(actual)),Buffer.from(sha(cfg.secret)))) return forbidden();
   const update = await boundedJson(req).catch(()=>null);
+  const feedback={admin:cfg.admin,origin:cfg.origin,chatHash:sha(cfg.admin),rpc,send};
   if (receive && update?.message) {
     const m=update.message;
     if (update.callback_query || update.edited_message || update.channel_post || m.edit_date ||
@@ -146,7 +148,21 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
       // Acknowledge irrelevant updates so Telegram cannot block subsequent owner updates with retries.
       return new Response('Ignored');
     }
-    try {return await receive({updateId:update.update_id,sentAt:m.date,text:m.text});}
+    const owner={updateId:update.update_id,sentAt:m.date,text:m.text};
+    try {
+      const reply=m.reply_to_message;
+      if (reply || m.text.trim()==='/feedback') {
+        if (reply && (reply.from?.is_bot!==true || String(reply.from.id)!==cfg.token.split(':')[0] ||
+            reply.chat?.type!=='private' || reply.chat.id!==m.chat.id || reply.forward_origin || reply.via_bot ||
+            !Number.isSafeInteger(reply.message_id) || reply.message_id<=0)) return new Response('Ignored');
+        const response=await feedbackInput(feedback,owner,reply,raw=>{
+          const press=unpack(raw);
+          return press && /^[AVRG]$/.test(press.action)?{p_review_id:press.id,p_nonce_hash:sha(press.key)}:null;
+        },()=>receive(owner));
+        return response??new Response('OK');
+      }
+      return await receive(owner);
+    }
     catch {return new Response('Retry later',{status:503});}
   }
   const q = update?.callback_query, msg = q?.message;
@@ -163,6 +179,10 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
     await Promise.allSettled([ack('')]);
     return new Response('OK');
   }
+  if (typeof q.data==='string' && q.data.startsWith('fb.')) {
+    try {return await feedbackAction(feedback,q.data,q.id,msg.message_id);}
+    catch {return new Response('Retry later',{status:503});}
+  }
   const choice = unpack(q.data);
   if (!choice) return new Response('Invalid callback',{status:400});
   const {action,id,key} = choice;
@@ -171,7 +191,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   });
   try {
     const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
-    if (action==='A' || action==='R' || action==='V') {
+    if (action==='A' || action==='R' || action==='V' || action==='G') {
       await cycleDecision(action,args,key,cfg,rpc,send,msg.message_id,q.id);
     } else if (/^[sfxuvw0-4]$/.test(action)) {
       const outcome=await rpc('decide_owner_link',{...args,p_action:action});

@@ -15,6 +15,13 @@ create function t.prepare139(n int) returns jsonb language plpgsql as $$
 declare payload jsonb:=app.prepare_cycle_review(t.c8(n));
 begin
   update app.cycle_review set nonce_hash=app.sha256_hex('test-'||n) where id=(payload->>'id')::uuid;
+  if n in (1390,1397) then
+    perform app.prepare_review_steps((payload->>'id')::uuid,jsonb_build_object(
+      'summary','Study engineering.','watchOut','Check the closing date.','route','Registration form',
+      'steps',jsonb_build_array(
+        jsonb_build_object('source','Official page','text','Check your major.','url',payload->>'official_url'),
+        jsonb_build_object('source','Official page','text','Register online.','url',payload->>'official_url'))));
+  end if;
   return payload;
 end $$;
 create function t.tap139(n int, action text) returns jsonb language sql as $$
@@ -47,7 +54,7 @@ select t.ok(t.tap139(1390,'approve')->'card'=app.prepare_cycle_review(t.c8(1390)
   and (select max(retrieved_at)=now()-interval '8 days' from public.cycle_evidence where cycle_id=t.c8(1390) and field='open_status')
   and (select expires_at=now()+interval '24 hours' from app.cycle_review where cycle_id=t.c8(1390)),
   'TR06 same card on retry, no change to the evidence or organiser until Verified');
-select t.ok(t.tap139(1390,'verify')->>'status'='published','TR07 explicit final tap publishes an undated registration');
+select t.ok(t.tap139(1390,'verify_steps')->>'status'='published','TR07 explicit final tap publishes an undated registration');
 select t.ok((select verified_at=now() and verified_by=t.u8('a1') from public.organisation where id=t.u8('0a'))
   and (select count(*)=1 and bool_and(approved_by=t.u8('a1')) from public.publication_version where cycle_id=t.c8(1390))
   and (select count(*)=1 from public.cycle_evidence where cycle_id=t.c8(1390) and field='open_status' and retrieved_at=now())
@@ -81,7 +88,7 @@ select t.ok(t.tap139(1393,'approve')->>'status'='blocked' and t.tap139(1394,'app
 select t.ok(not app.cycle_is_public(t.c8(1395)) and exists(select from public.edge_blocklist where cycle_id=t.c8(1395))
   and t.tap139(1397,'approve')#>>'{card,extra_url}'='https://fees.lifecycle.example.org/terms',
   'TR15 preserve holds and show a single exact child evidence URL');
-select t.ok(t.tap139(1397,'verify')->>'status'='published','TR16 approved child link publishes');
+select t.ok(t.tap139(1397,'verify_steps')->>'status'='published','TR16 approved child link publishes');
 select t.ok((select evidence_approved=array['https://fees.lifecycle.example.org/terms']
    from public.publication_version where cycle_id=t.c8(1397)) and
    (select not ('fees.lifecycle.example.org'=any(allowed_subdomains)) from public.organisation where id=t.u8('0a')),
