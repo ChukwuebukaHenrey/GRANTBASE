@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mock } from 'node:test';
+import { catalogueReport } from '../catalogue-report.ts';
 import { automation } from '../../supabase/functions/automation/handler.ts';
 import { nonce, sha } from '../../supabase/functions/automation/telegram.ts';
 
@@ -123,13 +124,22 @@ try {
   assert.ok(!review.some(b=>b.text.includes('Publish')));
   const first=review.find(b=>b.text==='Approve')?.callback_data;
   assert.ok(first);
+  const guide={summary:'Apply for an engineering award.',route:'University portal',watchOut:'Check the current fee.',
+    steps:['Confirm your degree is eligible.','Use the engineering application form.'].map(text=>
+      ({text,url:'https://lifecycle.example.org/p1438',source:'Official page'}))};
+  assert.equal(await sql('select app.prepare_review_steps(id,'+literal(guide)+') from app.cycle_review where cycle_id=t.c8(1438);'),'t');
   assert.equal((await callback(first)).status,200);
   assert.equal(await sql("select status from app.cycle_review where cycle_id=t.c8(1438);"),'approved');
   assert.equal(await sql("select count(*) from public.v_public_cycle where cycle_id=t.c8(1438);"),'0');
   assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'0');
   assert.equal(await sql("select verified_at is null from public.organisation where official_domain='lifecycle.example.org';"),'t');
   const confirm=edits.at(-1).reply_markup.inline_keyboard.flat().find(b=>b.text==='Verified · Publish')?.callback_data;
-  assert.ok(confirm);
+  assert.match(confirm,/^G\./);
+  for(const step of guide.steps) assert.ok(edits.at(-1).text.includes(step.text));
+  const oldButton='V'+confirm.slice(1);
+  assert.equal((await callback(oldButton)).status,200);
+  assert.deepEqual(edits.at(-1),edits.at(-2));
+  assert.equal(await sql("select count(*) from public.publication_version where cycle_id=t.c8(1438);"),'0');
   // A private issue pauses the same review before publication. Feedback must
   // never become a source, modify the listing or stand in for a final tap.
   const cycle=await sql('select t.c8(1438);');
@@ -185,6 +195,9 @@ try {
   const notice=sent.at(-1).reply_markup.inline_keyboard.flat();
   assert.deepEqual(notice.filter(b=>b.callback_data).map(b=>b.callback_data),[feedback]);
   assert.deepEqual(notice.filter(b=>b.url).map(b=>b.url),receipt.reply_markup.inline_keyboard.flat().filter(b=>b.url).map(b=>b.url));
+  const publicDoc=JSON.parse(await sql('select app.public_references(doc) from public.v_public_cycle where cycle_id=t.c8(1438);'));
+  assert.deepEqual(publicDoc.application_guide,guide);
+  assert.equal(catalogueReport([{doc:publicDoc}],1,new Date().toISOString()).steps,2);
   const publicCopy=()=>sql('select doc::text from public.v_public_cycle where cycle_id=t.c8(1438);');
   const published=await publicCopy();
   assert.ok(published && !published.includes(privateNote));

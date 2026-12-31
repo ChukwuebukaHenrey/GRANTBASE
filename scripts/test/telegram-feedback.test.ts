@@ -91,6 +91,14 @@ test('replying with a URL to a pre-update card binds its nonce and never initiat
   assert.ok(!h.messages.some(m=>m.text.includes(key)));
 });
 
+test('feedback on a waiting preview is tied to the same review, even for repeated titles',async()=>{
+  const h=harness(),key=nonce();
+  const card={...parent,reply_markup:{inline_keyboard:[[button('A','Refresh preview',review,key)]]}};
+  assert.equal((await h.run(say('Check the steps',card))).status,200);
+  assert.equal(h.calls[0].args.p_nonce_hash,sha(key));
+  assert.equal(h.calls[0].args.p_review_id,review);
+});
+
 test('old terminal and informational cards with no keyboard use exact titles and never repeat a decision',async()=>{
   const h=harness();
   for(const text of [item.title+'\n\nPublished to staging. Site rebuild queued.',item.title+'\n\nRejected. This listing stays hidden.',

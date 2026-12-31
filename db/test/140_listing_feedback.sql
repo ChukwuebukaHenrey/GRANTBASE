@@ -42,6 +42,12 @@ select t.ok((select bool_and(public.save_listing_feedback(:'admin',8,:stamp,msg,
   and not exists(select from app.listing_feedback),'FB05 blanks, oversized input, private values, unsupported types and stale updates refused');
 
 delete from public.outbox where channel='build';
+select app.prepare_review_steps(:'rid','{
+  "summary":"Study engineering.","watchOut":"Check fees first.","route":"Student portal",
+  "steps":[
+    {"source":"Official page","text":"Check eligibility.","url":"https://lifecycle.example.org/p14001"},
+    {"source":"Official page","text":"Submit the form.","url":"https://lifecycle.example.org/p14001"}
+  ]}');
 select public.decide_cycle_review(:'admin',:'rid','approve',:'nonce') as result \gset
 select t.ok(:'result'::jsonb->>'status'='approved','FB06 positive control accepts a valid approval');
 select public.save_listing_feedback(:'admin',13,:stamp,E' Offered\nunder grants. ','placement','grant',null,:'rid',:'nonce') as saved \gset
@@ -56,7 +62,7 @@ select t.ok(public.listing_feedback_targets(:'admin',0,t.c8(14001))#>'{items,0}'
     '{"note":"Offered under grants.","current_type":"scholarship","cycle_status":"draft","slug":"lifecycle-prog-14001"}'
   and public.listing_feedback_queue(:'admin',0,t.c8(14002))->>'total'='0',
   'FB08 private issue has the original category, proposal and normalized text on only the intended cycle');
-select t.ok(public.decide_cycle_review(:'admin',:'rid','verify',:'nonce') @>
+select t.ok(public.decide_cycle_review(:'admin',:'rid','verify_steps',:'nonce') @>
   '{"status":"blocked","reason":"GB082 Resolve open feedback in /feedback before publishing."}',
   'FB09 unresolved issue pauses verification with actionable guidance');
 select t.ok((select status='approved' from app.cycle_review where id=:'rid')
@@ -70,7 +76,7 @@ select t.ok(public.resolve_listing_feedback(:'admin',:'fid') @> '{"status":"reso
   and public.resolve_listing_feedback(:'admin',:'fid')->>'status'='resolved'
   and public.listing_feedback_queue(:'admin')->>'total'='0'
   and not app.cycle_is_public(t.c8(14001)), 'FB12 resolution is idempotent and does not publish');
-select t.ok(public.decide_cycle_review(:'admin',:'rid','verify',:'nonce')->>'status'='published',
+select t.ok(public.decide_cycle_review(:'admin',:'rid','verify_steps',:'nonce')->>'status'='published',
   'FB13 fresh final tap required to publish');
 select doc as snapshot from public.v_public_cycle where cycle_id=t.c8(14001) \gset
 select t.ok(public.save_listing_feedback(:'admin',14,:stamp,'Broken registration button','broken',p_title=>'Matching title',

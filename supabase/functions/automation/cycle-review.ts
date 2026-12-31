@@ -9,6 +9,7 @@ export type ReviewCard = LiveNotice & {
   open_when_checked:boolean; proof:string|null; proof_url:string|null;
   apply_url:string|null; guide_url?:string|null; extra_url?:string|null;
   fee_required:boolean|null; fee_note:string|null;
+  application_guide?:{summary:string;route:string;watchOut:string;steps:{text:string;source:string;url:string}[]}|null;
 };
 const line=(s:string)=>s.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
 
@@ -48,13 +49,25 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
     'Deadline · '+line(c.deadline),
     'Fee · '+(c.fee_note?.trim()?line(c.fee_note):c.fee_required?'Required, amount unconfirmed':'Unknown'),
     'Check · '+line(c.prompt || 'Confirm eligibility, costs, dates and how to apply.'),''];
-  if (approved) {
+  const guide=approved && c.application_guide;
+  if (guide) {
+    if (!Array.isArray(guide.steps) || guide.steps.length<2 || guide.steps.length>8 ||
+      ![guide.summary,guide.route,guide.watchOut].every(s=>s?.trim()) ||
+      !guide.steps.every(s=>s.url===c.official_url && s.text?.trim() && s.source?.trim()))
+      throw Error('Incomplete application guide');
+    lines.push('How to apply',line(guide.summary),'Route · '+line(guide.route),
+      ...guide.steps.map((step,i)=>(i+1)+'. '+line(step.text)+' · '+line(step.source)),
+      'Conditions · '+line(guide.watchOut),'',
+      'Compare each step with the official page. Use Give feedback if anything is wrong.','');
     lines.push('Before publishing');
     if (c.proof) lines.push('Confirm this wording is still on the '+(c.proof_url===c.official_url?'official':'evidence')+' page.', '“'+line(c.proof)+'”','');
     if (c.verify_org) lines.push('This also verifies '+line(c.org_domain)+' for '+line(c.organisation)+'.');
     if (c.extra_url) lines.push('Confirm the additional source is genuine and may be linked.');
     lines.push('Tap Verified only if applications are open to Nigerians, the details match and we may use the facts and link to the source.',
       'Verified publishes to staging. Confirm within 24 hours or leave it pending if unsure.');
+  } else if (approved) {
+    lines.push('Waiting for application instructions. This listing stays hidden.',
+      'Tap Give feedback to flag missing details. Tap Refresh preview to check for the steps.');
   } else if (c.held) {
     lines.push('Held · Approval cannot lift this hold. Resolve the disputed details in the editor first.');
   } else {
@@ -63,7 +76,7 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
   }
   const text=lines.join('\n');
   if (text.length>4096) throw Error('Review card exceeds Telegram limit');
-  const actions=[approved?button('V','Verified · Publish',c.id,key):button('A','Approve',c.id,key),
+  const actions=[guide?button('G','Verified · Publish',c.id,key):button('A',approved?'Refresh preview':'Approve',c.id,key),
     button('R','Reject',c.id,key)];
   return {chat_id:cfg.admin,...styled(text,[title,'Before publishing']),link_preview_options:{is_disabled:true},
     reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions,[feedbackButton(c.cycle_id)]]}};
@@ -74,11 +87,23 @@ type Decision = {
   card?:ReviewCard; reason?:string;
 } & Partial<LiveNotice>;
 
-export async function cycleDecision(action:'A'|'V'|'R',args:{p_id:string;p_nonce_hash:string;p_chat_hash:string},
+export async function cycleDecision(action:'A'|'V'|'G'|'R',args:{p_id:string;p_nonce_hash:string;p_chat_hash:string},
   key:string,cfg:Settings,rpc:Rpc,send:Telegram,messageId:number,callbackId:string) {
-  const result=await rpc('decide_cycle_review',{...args,p_action:({A:'approve',V:'verify',R:'reject'})[action]}) as Decision;
   const ack=(text:string,alert=false)=>send('answerCallbackQuery',{callback_query_id:callbackId,text,show_alert:alert});
   const edit=(body:Record<string,unknown>)=>send('editMessageText',{chat_id:cfg.admin,message_id:messageId,...body});
+  // A card already in the chat may predate the guide. Show it first and
+  // reserve publication for the new button on that exact review.
+  if (action==='V') {
+    const card=await rpc('review_application_steps',args) as ReviewCard|null;
+    if (card!==null) {
+      if (card.id!==args.p_id || !card.application_guide) throw Error('Mismatched guide preview');
+      await edit(reviewMessage(card,key,cfg,true));
+      await Promise.allSettled([ack('Check the new application steps before publishing.')]);
+      return;
+    }
+  }
+  const result=await rpc('decide_cycle_review',{...args,
+    p_action:({A:'approve',V:'verify',G:'verify_steps',R:'reject'})[action]}) as Decision;
   if (result.status==='blocked' || result.status==='forbidden' || result.status==='stale') {
     const reason=result.status==='forbidden'?'This review is unavailable.':
       result.reason || 'Expired or changed. Request a fresh card.';
@@ -88,8 +113,9 @@ export async function cycleDecision(action:'A'|'V'|'R',args:{p_id:string;p_nonce
   let message:string;
   if (result.status==='approved' && action==='A' && result.card?.id===args.p_id) {
     await edit(reviewMessage(result.card,key,cfg,true));
-    message='Review saved. Check the details before publishing.';
-  } else if ((result.status==='published' && action==='V') || (result.status==='rejected' && action==='R')) {
+    message=result.card.application_guide?'Review saved. Check the details before publishing.':
+      'Still hidden. Waiting for application instructions.';
+  } else if ((result.status==='published' && (action==='V' || action==='G')) || (result.status==='rejected' && action==='R')) {
     const published=result.status==='published';
     message=published?'Published to staging. Site rebuild queued.':'Rejected. This listing stays hidden.';
     const links=[];

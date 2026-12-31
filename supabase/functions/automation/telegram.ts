@@ -20,7 +20,7 @@ export function validSettings(c: Settings) {
 export {button};
 function unpack(data: unknown) {
   if (typeof data !== 'string') return null;
-  const m = /^([ARVparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
+  const m = /^([ARVGparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
   if (!m) return null;
   const id = Buffer.from(m[2],'base64url');
   if (id.toString('base64url') !== m[2]) return null;
@@ -157,7 +157,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
             !Number.isSafeInteger(reply.message_id) || reply.message_id<=0)) return new Response('Ignored');
         const response=await feedbackInput(feedback,owner,reply,raw=>{
           const press=unpack(raw);
-          return press && /^[AVR]$/.test(press.action)?{p_review_id:press.id,p_nonce_hash:sha(press.key)}:null;
+          return press && /^[AVRG]$/.test(press.action)?{p_review_id:press.id,p_nonce_hash:sha(press.key)}:null;
         },()=>receive(owner));
         return response??new Response('OK');
       }
@@ -191,7 +191,7 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   });
   try {
     const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
-    if (action==='A' || action==='R' || action==='V') {
+    if (action==='A' || action==='R' || action==='V' || action==='G') {
       await cycleDecision(action,args,key,cfg,rpc,send,msg.message_id,q.id);
     } else if (/^[sfxuvw0-4]$/.test(action)) {
       const outcome=await rpc('decide_owner_link',{...args,p_action:action});

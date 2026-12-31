@@ -43,6 +43,12 @@ Initial cards expire after seven days. Final confirmation is valid for at most 2
 
 For staging, apply migration 0043, update the automation Edge Function and apply the staging automation installer before queueing. The database owner calls `app.queue_cycle_review(cycle_id, prompt, batch_name)` with a checked cycle UUID, a specific question and a stable batch name. The existing scheduler delivers quiet cards. A repeated batch skips the same cycle. Retry a terminal delivery failure with a fresh batch only after checking its receipt. Changed records need fresh review. No organisation, contact or student account receives review messages.
 
+### Confirming application steps
+
+Apply migration 0045 before the new handler. The database owner prepares the numbered instructions privately with `app.prepare_review_steps(review_id, guide)` for the unchanged review. Each step uses the official URL. A source labelled `Reference #2 · deadline` links to the second saved citation only if the field matches. Keep the reference order from the cycle. Prepare a new review if the facts change.
+
+**Approve** shows the proposed steps. If instructions are missing, **Refresh preview** checks again. A final button sent before the steps were added first displays the new preview. Read it before tapping **Verified · Publish**. Only the confirmed revision enters the public snapshot.
+
 ## Private listing feedback
 
 Reply to an old card or receipt, tap **Give feedback** on a new card, or send `/feedback` and choose the listing. Reply to the prompt with up to 800 characters. For example, “Move this to internships” or “The application form says closed.” Use `/cancel` to leave the prompt. Exclude personal details and credentials.

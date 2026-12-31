@@ -30,6 +30,19 @@ test('only complete, distinct, official steps on a published intake are shown', 
   ]) assert.equal(applicationGuide(broken),null);
 });
 
+test('a review step can only link to its pinned reference on the public record', () => {
+  const input={...doc,evidence:[doc.evidence![0],{...doc.evidence![1],url:url+'/dates'}],
+    application_guide:{route,summary,watchOut,steps:[steps[0],{...steps[1],source:'Reference #2 · deadline'}]}};
+  assert.equal(applicationGuide(input)?.steps[1].url,url+'/dates');
+  for (const source of ['Reference #t · eligibility','Reference #02 · deadline','Reference #999 · deadline']) {
+    const changed={...input.application_guide,steps:[steps[0],{...steps[1],source}]};
+    assert.equal(applicationGuide({...input,application_guide:changed}),null);
+  }
+  for (const evidence of [input.evidence.slice(0,1),[...input.evidence].reverse(),
+    [input.evidence[0],{...input.evidence[1],url:'http://example.org/'}]])
+    assert.equal(applicationGuide({...input,evidence}),null);
+});
+
 test('an editorial guide is bound to the actual cycle, version, destinations and ordered evidence', () => {
   const fingerprint = guideFingerprint(doc);
   assert.ok(fingerprint);

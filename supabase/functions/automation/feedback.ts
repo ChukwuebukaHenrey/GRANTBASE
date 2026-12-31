@@ -141,7 +141,7 @@ function identify(reply:Reply,origin:string,review:(raw:unknown)=>Target|null):T
   }
   const rows=reply.reply_markup?.inline_keyboard;
   const buttons=Array.isArray(rows)?rows.flat():[];
-  const reviewButton=buttons.find(b=>b?.text==='Approve'||b?.text==='Verified · Publish');
+  const reviewButton=buttons.find(b=>b?.text==='Approve'||b?.text==='Refresh preview'||b?.text==='Verified · Publish');
   if (reviewButton) return review(reviewButton.callback_data);
   const feedback=buttons.find(b=>b?.text==='Give feedback')?.callback_data;
   if (feedback) return feedback.startsWith('fb.add.')&&uuid.test(feedback.slice(7))?{p_cycle_id:feedback.slice(7)}:null;

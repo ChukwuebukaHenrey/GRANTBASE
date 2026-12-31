@@ -30,7 +30,8 @@ function press(data:string) {
 function harness(payload:typeof record=record,kind:'review'|'live_notice'='review') {
   const calls:{method:string;body:Message}[]=[],receipts:unknown[]=[],decisions:unknown[]=[];
   let binding:unknown;
-  const options={reply:{} as unknown,refuse:false,messageId:13,editError:'',expiredAck:false};
+  const previews:unknown[]=[];
+  const options={preview:null as unknown,reply:{} as unknown,refuse:false,messageId:13,editError:'',expiredAck:false};
   const rpc:Rpc=async(name,args)=>{
     if(name==='consume_dispatch_ticket') return true;
     if(name==='take_scholarship_job') {
@@ -38,6 +39,7 @@ function harness(payload:typeof record=record,kind:'review'|'live_notice'='revie
       return {id:17,lease:'lease',kind,payload};
     }
     if(name==='finish_scholarship_job') {receipts.push(args);return true;}
+    if(name==='review_application_steps') {previews.push(args);return options.preview;}
     if(name==='decide_cycle_review') {decisions.push(args);return options.reply;}
     throw Error('Unexpected RPC '+name);
   };
@@ -61,7 +63,7 @@ function harness(payload:typeof record=record,kind:'review'|'live_notice'='revie
     assert.deepEqual(calls.map(c=>c.method),['sendMessage']);
     return calls[0].body;
   }
-  return {decisions,receipts,calls,options,initial,dispatch,trigger,binding:()=>binding};
+  return {decisions,previews,receipts,calls,options,initial,dispatch,trigger,binding:()=>binding};
 }
 
 test('each private review opens its own official page and requires a second explicit publication decision',async()=>{
@@ -86,18 +88,45 @@ test('each private review opens its own official page and requires a second expl
   const approved=h.calls.find(c=>c.method==='editMessageText')?.body;
   assert.ok(approved);
   assert.equal(approved.message_id,13);
-  const verify=choose(approved,'Verified · Publish');
-  assert.equal(verify,'V.'+id+'.'+key);
+  assert.match(approved.text,/waiting for application instructions/i);
+  assert.doesNotMatch(approved.text,/Tap Verified/);
+  assert.ok(!buttons(approved).some(b=>b.text.includes('Publish')));
+  assert.equal(choose(approved,'Give feedback'),'fb.add.'+record.cycle_id);
+  assert.equal(choose(approved,'Reject'),reject);
+  const refresh=choose(approved,'Refresh preview');
+  assert.equal(refresh,approve);
   assert.deepEqual(h.decisions,[{...binding,p_id:record.id,p_action:'approve'}]);
+  h.options.reply={status:'approved',card:{...record,application_guide:stepsGuide}};
+  assert.equal((await h.trigger(press(refresh))).status,200);
+  const reviewed=h.calls.filter(c=>c.method==='editMessageText').at(-1)!.body;
+  const verify=choose(reviewed,'Verified · Publish');
+  assert.equal(verify,'G.'+id+'.'+key);
   h.options.reply={status:'published',slug:record.slug,cycle_id:record.cycle_id};
   assert.equal((await h.trigger(press(verify))).status,200);
+  assert.deepEqual(h.previews,[]);
   assert.deepEqual(h.decisions,[{...binding,p_id:record.id,p_action:'approve'},
-    {...binding,p_id:record.id,p_action:'verify'}]);
-  assert.equal(h.calls.filter(c=>c.method==='answerCallbackQuery').length,2);
+    {...binding,p_id:record.id,p_action:'approve'},{...binding,p_id:record.id,p_action:'verify_steps'}]);
+  assert.equal(h.calls.filter(c=>c.method==='answerCallbackQuery').length,3);
   const done=h.calls.filter(c=>c.method==='editMessageText').at(-1)!.body;
   assert.match(done.text,/publish|release|build/i);
   assert.deepEqual(buttons(done).filter(b=>b.callback_data),[{text:'Give feedback',callback_data:'fb.add.'+record.cycle_id}]);
   assert.ok(buttons(done).some(b=>b.url===cfg.origin+'/p/'+record.slug+'/'+record.cycle_id));
+});
+
+test('old Verified buttons can replay a published receipt but never present a blocked decision as published',async()=>{
+  const h=harness(),m=await h.initial(),old='V'+choose(m,'Approve').slice(1);
+  const args={p_id:record.id,p_nonce_hash:sha(old.split('.')[2]),p_chat_hash:sha(cfg.admin)};
+  h.options.reply={status:'blocked',reason:'Waiting for application instructions.'};
+  assert.equal((await h.trigger(press(old))).status,200);
+  assert.deepEqual(h.calls.slice(1).map(c=>c.method),['answerCallbackQuery']);
+  assert.match(h.calls.at(-1)!.body.text,/Waiting for application instructions/);
+  h.options.reply={status:'published',...record};
+  assert.equal((await h.trigger(press(old))).status,200);
+  assert.deepEqual(h.previews,[args,args]);
+  assert.deepEqual(h.decisions,Array(2).fill({...args,p_action:'verify'}));
+  const receipt=h.calls.find(c=>c.method==='editMessageText')!.body;
+  assert.match(receipt.text,/Published to staging/);
+  assert.equal(choose(receipt,'Give feedback'),'fb.add.'+record.cycle_id);
 });
 
 test('rejection is bound to the second listing, and stale and forbidden presses cannot report a publication',async()=>{
@@ -185,4 +214,54 @@ test('an expired Telegram spinner cannot cause endless retries of a refused deci
     assert.equal((await h.trigger(tap)).status,200);
   }
   assert.deepEqual(h.calls.slice(1).map(c=>c.method),Array(3).fill('answerCallbackQuery'));
+});
+
+const stepsGuide={
+  summary:'Join the beginner course.',route:'Course portal',watchOut:'Check the certificate charge.',
+  steps:[
+    {text:'Check the course dates.',source:'Opening dates',url:record.official_url},
+    {text:'Select the learner registration form.',source:'Registration',url:record.official_url},
+  ],
+};
+test('the owner sees the complete proposed guide before the guide-specific publication tap',async()=>{
+  const h=harness(),initial=await h.initial(),first=choose(initial,'Approve');
+  h.options.reply={status:'approved',card:{...record,application_guide:stepsGuide}};
+  assert.equal((await h.trigger(press(first))).status,200);
+  const final=h.calls.find(c=>c.method==='editMessageText')!.body;
+  for (const value of [stepsGuide.route,stepsGuide.watchOut,stepsGuide.summary,'How to apply',
+    ...stepsGuide.steps.flatMap((step,i)=>[(i+1)+'. '+step.text,step.source])])
+    assert.ok(final.text.includes(value),'Missing preview text '+value);
+  assert.equal(choose(final,'Give feedback'),'fb.add.'+record.cycle_id);
+  const confirmed=choose(final,'Verified · Publish');
+  assert.equal(confirmed,'G'+first.slice(1));
+  h.options.reply={status:'published',...record};
+  assert.equal((await h.trigger(press(confirmed))).status,200);
+  assert.deepEqual(h.previews,[]);
+  assert.deepEqual(h.decisions,[{p_id:record.id,p_action:'approve',p_nonce_hash:sha(first.split('.')[2]),p_chat_hash:sha(cfg.admin)},
+    {p_id:record.id,p_action:'verify_steps',p_nonce_hash:sha(first.split('.')[2]),p_chat_hash:sha(cfg.admin)}]);
+});
+
+test('an old Verified button upgrades in place without publishing or losing feedback',async()=>{
+  const h=harness(),m=await h.initial(),old='V'+choose(m,'Approve').slice(1);
+  h.options.preview={...record,application_guide:stepsGuide};
+  assert.equal((await h.trigger(press(old))).status,200);
+  assert.equal(h.decisions.length,0);
+  assert.deepEqual(h.previews,[{p_id:record.id,p_nonce_hash:sha(old.split('.')[2]),p_chat_hash:sha(cfg.admin)}]);
+  const final=h.calls.find(c=>c.method==='editMessageText')!.body;
+  assert.equal(final.message_id,13);
+  assert.equal(choose(final,'Verified · Publish'),'G'+old.slice(1));
+  assert.equal(choose(final,'Give feedback'),'fb.add.'+record.cycle_id);
+  assert.ok(final.text.includes('2. '+stepsGuide.steps[1].text));
+});
+
+test('missing, mismatched or unsafe previews never turn an old tap into a publication',async()=>{
+  for(const preview of [record,{...record,id:record.cycle_id,application_guide:stepsGuide},
+    {...record,application_guide:{...stepsGuide,steps:[stepsGuide.steps[0]]}},
+    {...record,application_guide:{...stepsGuide,steps:[stepsGuide.steps[0],{...stepsGuide.steps[1],url:'https://wrong.example.org/'}]}}]) {
+    const h=harness(),m=await h.initial();
+    h.options.preview=preview;
+    assert.equal((await h.trigger(press('V'+choose(m,'Approve').slice(1)))).status,503);
+    assert.deepEqual(h.decisions,[]);
+    assert.deepEqual(h.calls.map(c=>c.method),['sendMessage']);
+  }
 });
