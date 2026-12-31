@@ -71,12 +71,32 @@ begin
   ) then return false; end if;
   -- Do not let the public summary or a citation label reproduce a private
   -- evidence sentence. Short incidental labels are checked editorially.
-  if exists(select from public.cycle_evidence e where e.cycle_id=r.cycle_id
-      and length(btrim(e.quote))>=24 and strpos(lower(p_guide::text),lower(btrim(e.quote)))>0)
+  if exists(select from public.cycle_evidence e
+      cross join jsonb_path_query(p_guide,'strict $.** ? (@.type() == "string")') as v(item)
+      where e.cycle_id=r.cycle_id and length(btrim(e.quote))>=24
+        and strpos(lower(v.item #>> '{}'),lower(btrim(e.quote)))>0)
     then return false; end if;
   insert into app.review_steps(review_id,revision,application_guide) values(r.id,r.revision,p_guide)
     on conflict do nothing;
   return exists(select from app.review_steps where review_id=p_id and revision=r.revision and application_guide=p_guide);
 end $$;
+
+-- Supply only the referenced public destinations to the private review.
+-- Keep the signed-off guide itself unchanged for publication.
+create or replace function app.cycle_review_card(p_id uuid) returns jsonb
+language sql stable set search_path=pg_catalog,pg_temp as $$
+  select app.cycle_review_facts(p_id)||coalesce((
+    select jsonb_build_object('application_guide',s.application_guide,'guide_sources',(
+      select coalesce(jsonb_object_agg(label,e->>'url'),'{}'::jsonb)
+      from jsonb_array_elements(app.public_references(app.cycle_snapshot(r.cycle_id))->'evidence')
+        with ordinality src(e,n)
+      cross join lateral (select 'Reference #'||n||' · '||replace(e->>'field','_',' ') as label) ref
+      where exists (select from jsonb_path_query(s.application_guide,'lax $.*[*].source') as v(item)
+        where v.item #>> '{}' = label)
+    ))
+    from app.review_steps s join app.cycle_review r on s.review_id=r.id and s.revision=r.revision
+    where r.id=p_id
+  ),'{}'::jsonb)
+$$;
 
 notify pgrst,'reload schema';

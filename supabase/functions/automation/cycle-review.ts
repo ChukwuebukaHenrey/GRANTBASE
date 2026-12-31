@@ -10,6 +10,7 @@ export type ReviewCard = LiveNotice & {
   open_when_checked:boolean; proof:string|null; proof_url:string|null;
   apply_url:string|null; guide_url?:string|null; extra_url?:string|null;
   fee_required:boolean|null; fee_note:string|null;
+  guide_sources?:Record<string,string>;
   application_guide?:{summary:string;route:string;watchOut:string;steps:GuideItem[];preparation?:GuideItem[];documents?:GuideItem[];beforeFunding?:GuideItem[]}|null;
 };
 const line=(s:string)=>s.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
@@ -50,6 +51,15 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
     'Deadline · '+line(c.deadline),
     'Fee · '+(c.fee_note?.trim()?line(c.fee_note):c.fee_required?'Required, amount unconfirmed':'Unknown'),
     'Check · '+line(c.prompt || 'Confirm eligibility, costs, dates and how to apply.'),''];
+  const citations:{type:'text_link';offset:number;length:number;url:string}[]=[];
+  function instruction(prefix:string,item:GuideItem) {
+    const label=line(item.source);
+    lines.push(prefix+line(item.text)+' · '+label);
+    const destination=label.startsWith('Reference #')?c.guide_sources?.[label]:c.official_url;
+    if (!destination) throw Error('Missing guide source');
+    citations.push({type:'text_link',offset:lines.join('\n').length-label.length,length:label.length,
+      url:link(label,destination).url});
+  }
   const guide=approved && c.application_guide;
   if (guide) {
     if (!Array.isArray(guide.steps) || guide.steps.length<2 || guide.steps.length>8 ||
@@ -66,11 +76,13 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
           typeof item.source === 'string' && item.source.trim()) ||
         new Set(items.map(item => item.text.trim().toLowerCase())).size !== items.length)) throw Error('Incomplete application guide');
     }
-    lines.push('How to apply',line(guide.summary),'Route · '+line(guide.route),
-      ...guide.steps.map((step,i)=>(i+1)+'. '+line(step.text)+' · '+line(step.source)),
-      'Conditions · '+line(guide.watchOut),'');
+    lines.push('How to apply',line(guide.summary),'Route · '+line(guide.route));
+    guide.steps.forEach((step,i)=>instruction((i+1)+'. ',step));
+    lines.push('Conditions · '+line(guide.watchOut),'');
     for (const [label, items] of groups) if (items) {
-      lines.push(label, ...items.map(item => '• '+line(item.text)+' · '+line(item.source)), '');
+      lines.push(label);
+      for (const item of items) instruction('• ',item);
+      lines.push('');
     }
     lines.push('Compare each step with the official page. Use Give feedback if anything is wrong.','');
     lines.push('Before publishing');
@@ -92,7 +104,10 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
   if (text.length>4096) throw Error('Review card exceeds Telegram limit');
   const actions=[guide?button('G','Verified · Publish',c.id,key):button('A',approved?'Refresh preview':'Approve',c.id,key),
     button('R','Reject',c.id,key)];
-  return {chat_id:cfg.admin,...styled(text,[title,'Before publishing']),link_preview_options:{is_disabled:true},
+  const formatted=styled(text,[title,'Preparation','Documents','Before funding','Before publishing']);
+  formatted.entities.push(...citations);
+  formatted.entities.sort((a,b)=>a.offset-b.offset);
+  return {chat_id:cfg.admin,...formatted,link_preview_options:{is_disabled:true},
     reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions,[feedbackButton(c.cycle_id)]]}};
 }
 
