@@ -130,6 +130,43 @@ try {
   assert.equal(await sql("select verified_at is null from public.organisation where official_domain='lifecycle.example.org';"),'t');
   const confirm=edits.at(-1).reply_markup.inline_keyboard.flat().find(b=>b.text==='Verified · Publish')?.callback_data;
   assert.ok(confirm);
+  // A private issue pauses the same review before publication. Feedback must
+  // never become a source, modify the listing or stand in for a final tap.
+  const cycle=await sql('select t.c8(1438);');
+  const feedback=review.find(b=>b.text==='Give feedback')?.callback_data;
+  assert.equal(feedback,'fb.add.'+cycle);
+  await sql("insert into app.scholarship_job(job_key,kind) values('feedback:qa','feedback_menu');");
+  await dispatch();
+  const menu=sent.at(-1);
+  assert.equal(menu.chat_id,cfg.admin);
+  assert.equal(menu.disable_notification,true);
+  assert.ok(menu.reply_markup.inline_keyboard.flat().some(b=>b.callback_data===feedback));
+  assert.equal((await callback(feedback)).status,200);
+  const prompt=sent.at(-1);
+  assert.equal(prompt.reply_markup?.force_reply,true);
+  const reply=(target,text,update_id)=>automation(new Request(cfg.origin+'/automation/telegram',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':cfg.secret},
+    body:JSON.stringify({update_id,message:{message_id:99,from:{id:12345,is_bot:false},
+      chat:{id:12345,type:'private'},date:Math.floor(Date.now()/1000),text,
+      reply_to_message:{message_id:13,chat:{id:12345,type:'private'},from:{id:312345,is_bot:true},
+        text:target.text,entities:target.entities}}})}),cfg,rpc,fixture);
+  const privateNote='This belongs under internships, not scholarships';
+  for(let i=0;i<2;i++) assert.equal((await reply(prompt,privateNote,82001)).status,200);
+  const issues=()=>rpc('listing_feedback_queue',{p_chat_hash:sha(cfg.admin),p_cycle_id:cycle,p_offset:0});
+  const queue=await issues();
+  assert.equal(queue.total,1,'Webhook retries must not duplicate a private issue');
+  const [issue]=queue.items;
+  assert.equal(issue.cycle_id,cycle);
+  assert.equal(issue.note,privateNote);
+  assert.equal(issue.topic,'placement');
+  assert.equal(issue.suggested_type,'internship');
+  assert.equal((await callback(confirm)).status,200);
+  assert.equal(await sql("select status from app.cycle_review where cycle_id=t.c8(1438);"),'approved');
+  assert.equal(await sql("select count(*) from public.publication_version where cycle_id=t.c8(1438);"),'0');
+  assert.equal((await callback('fb.done.'+issue.id)).status,200);
+  assert.equal((await issues()).total,0);
+  assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'0');
+  assert.equal(await sql("select count(*) from public.publication_version where cycle_id=t.c8(1438);"),'0');
   assert.equal((await callback(confirm)).status,200);
   assert.equal((await callback(confirm)).status,200);
   const receipt=edits.at(-1);
@@ -142,11 +179,25 @@ try {
   assert.equal(await sql(`select verified_at is not null and verified_by='00000000-0000-0000-0000-0000000000a1'
     from public.organisation where official_domain='lifecycle.example.org';`),'t');
   await sql("select app.queue_cycle_review(t.c8(1438),'Skip published entries.','test-notice');");
+  const beforeNotice=sent.length;
   await dispatch();
-  assert.equal(sent.length,3);
-  const notice=sent[2].reply_markup.inline_keyboard.flat();
-  assert.ok(!notice.some(b=>b.callback_data));
-  assert.deepEqual(notice.map(b=>b.url),receipt.reply_markup.inline_keyboard.flat().map(b=>b.url));
+  assert.equal(sent.length,beforeNotice+1);
+  const notice=sent.at(-1).reply_markup.inline_keyboard.flat();
+  assert.deepEqual(notice.filter(b=>b.callback_data).map(b=>b.callback_data),[feedback]);
+  assert.deepEqual(notice.filter(b=>b.url).map(b=>b.url),receipt.reply_markup.inline_keyboard.flat().filter(b=>b.url).map(b=>b.url));
+  const publicCopy=()=>sql('select doc::text from public.v_public_cycle where cycle_id=t.c8(1438);');
+  const published=await publicCopy();
+  assert.ok(published && !published.includes(privateNote));
+  assert.equal(JSON.parse(published).type,'scholarship','Placement suggestion cannot silently edit the category');
+  // Old published receipts do not contain callback buttons or feedback IDs.
+  assert.equal((await reply(receipt,'The page gives a 404',82002)).status,200);
+  const afterPublish=await issues();
+  assert.equal(afterPublish.total,1);
+  assert.equal(afterPublish.items[0].topic,'broken');
+  assert.equal(afterPublish.items[0].cycle_id,cycle);
+  assert.equal(await publicCopy(),published);
+  assert.equal(await sql("select status from app.cycle_review where cycle_id=t.c8(1438);"),'published');
+  console.log('PASS: Telegram reply → one private issue → pause → resolve → explicit verification → old receipt feedback');
   assert.equal(await sql("select count(*) from app.cycle_review where cycle_id=t.c8(1438);"),'1');
   await sql('rollback to savepoint manual_review;');
   console.log('PASS: existing draft → one private card → Approve (hidden) → Verified (organiser and listing) → single build on replay');

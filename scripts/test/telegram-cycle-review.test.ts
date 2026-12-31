@@ -96,7 +96,7 @@ test('each private review opens its own official page and requires a second expl
   assert.equal(h.calls.filter(c=>c.method==='answerCallbackQuery').length,2);
   const done=h.calls.filter(c=>c.method==='editMessageText').at(-1)!.body;
   assert.match(done.text,/publish|release|build/i);
-  assert.ok(!buttons(done).some(b=>b.callback_data));
+  assert.deepEqual(buttons(done).filter(b=>b.callback_data),[{text:'Give feedback',callback_data:'fb.add.'+record.cycle_id}]);
   assert.ok(buttons(done).some(b=>b.url===cfg.origin+'/p/'+record.slug+'/'+record.cycle_id));
 });
 
@@ -105,11 +105,12 @@ test('rejection is bound to the second listing, and stale and forbidden presses 
   const h=harness(second),m=await h.initial();
   assert.equal(buttons(m).find(b=>b.text==='Official page')?.url,second.official_url);
   const reject=choose(m,'Reject');
-  h.options.reply={status:'rejected'};
+  h.options.reply={status:'rejected',cycle_id:record.cycle_id};
   assert.equal((await h.trigger(press(reject))).status,200);
   assert.deepEqual(h.decisions,[{p_action:'reject',p_id:second.id,p_chat_hash:sha(cfg.admin),p_nonce_hash:sha(reject.split('.')[2])}]);
   const rejected=h.calls.find(c=>c.method==='editMessageText')?.body;
-  assert.ok(rejected && /reject/i.test(rejected.text) && !buttons(rejected).some(b=>b.callback_data));
+  assert.ok(rejected && /reject/i.test(rejected.text));
+  assert.deepEqual(buttons(rejected).filter(b=>b.callback_data),[{text:'Give feedback',callback_data:'fb.add.'+record.cycle_id}]);
   for (const status of ['stale','blocked','forbidden']) {
     const before=h.calls.length;
     h.options.reply={status,reason:'Check the cutoff'};
@@ -154,8 +155,8 @@ test('already published notices offer the two direct links and never a second se
   const h=harness(record,'live_notice'),notice=await h.initial();
   assert.equal(notice.disable_notification,true);
   assert.ok(notice.text.includes(record.title));
-  assert.deepEqual(buttons(notice).map(b=>b.url),[record.official_url,cfg.origin+'/p/'+record.slug+'/'+record.cycle_id]);
-  assert.ok(!buttons(notice).some(b=>b.callback_data));
+  assert.deepEqual(buttons(notice).filter(b=>b.url).map(b=>b.url),[record.official_url,cfg.origin+'/p/'+record.slug+'/'+record.cycle_id]);
+  assert.deepEqual(buttons(notice).filter(b=>b.callback_data),[{text:'Give feedback',callback_data:'fb.add.'+record.cycle_id}]);
   assert.deepEqual(h.decisions,[]);
 });
 

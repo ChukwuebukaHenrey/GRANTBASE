@@ -1,4 +1,4 @@
--- Opt-in staging installer. Requires staging-dispatch, staging-operations and 0043.
+-- Opt-in staging installer. Requires staging-dispatch, staging-operations and 0044.
 -- The scheduler never receives the bot token or a reusable database credential.
 do $$ begin
   if to_regclass('app.dispatch_ticket') is null or to_regclass('app.operation_incident') is null
@@ -19,7 +19,8 @@ create table if not exists app.scholarship_job (
   created_at timestamptz not null default now()
 );
 alter table app.scholarship_job drop constraint if exists scholarship_job_kind_check,
-  add constraint scholarship_job_kind_check check (kind in ('scan','card','alert','review','live_notice'));
+  add constraint scholarship_job_kind_check check (kind in ('scan','card','alert','review','live_notice','feedback_menu'));
+select app.install_feedback_notices();
 create index if not exists scholarship_ready on app.scholarship_job(next_at,id) where finished_at is null;
 create table if not exists app.ai_allowance (day date primary key, calls int not null check(calls between 0 and 6));
 alter table app.scholarship_job enable row level security;
@@ -106,7 +107,9 @@ begin
   select * into j from app.scholarship_job where finished_at is null and attempts<4 and next_at<=now()
     order by (kind='alert') desc,next_at,id limit 1 for update skip locked;
   if not found then return null; end if;
-  if j.kind='review' then
+  if j.kind='feedback_menu' then
+    payload:='{}'::jsonb;
+  elsif j.kind='review' then
     update app.cycle_review r set nonce_hash=p_nonce_hash
       where r.id=j.target and r.status='pending' and r.expires_at>now()
         and exists(select from app.scholarship_admin where chat_hash=p_chat_hash and admin_id=r.admin_id)

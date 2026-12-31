@@ -1,3 +1,4 @@
+import {feedbackButton} from './feedback.ts';
 import {button, styled} from './format.ts';
 import type {Rpc, Settings, Telegram} from './telegram.ts';
 
@@ -30,7 +31,7 @@ export function liveNotice(c:LiveNotice,cfg:Settings) {
   return {chat_id:cfg.admin, ...styled(['GrantBase · Already approved',title,'',
     'Already approved in the staging database. The page may still be rebuilding. No second approval is needed.'].join('\n'),[title]),
     link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[[
-      link('Official page',c.official_url),link('View listing',listingUrl(cfg,c.slug,c.cycle_id))]]}};
+      link('Official page',c.official_url),link('View listing',listingUrl(cfg,c.slug,c.cycle_id))],[feedbackButton(c.cycle_id)]]}};
 }
 
 export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=false) {
@@ -65,7 +66,7 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
   const actions=[approved?button('V','Verified · Publish',c.id,key):button('A','Approve',c.id,key),
     button('R','Reject',c.id,key)];
   return {chat_id:cfg.admin,...styled(text,[title,'Before publishing']),link_preview_options:{is_disabled:true},
-    reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions]}};
+    reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions,[feedbackButton(c.cycle_id)]]}};
 }
 
 type Decision = {
@@ -81,7 +82,7 @@ export async function cycleDecision(action:'A'|'V'|'R',args:{p_id:string;p_nonce
   if (result.status==='blocked' || result.status==='forbidden' || result.status==='stale') {
     const reason=result.status==='forbidden'?'This review is unavailable.':
       result.reason || 'Expired or changed. Request a fresh card.';
-    await ack(line(reason).slice(0,190),true);
+    await ack(line(reason).replace(/^GB[0-9]{3} /,'').slice(0,190),true);
     return;
   }
   let message:string;
@@ -96,7 +97,7 @@ export async function cycleDecision(action:'A'|'V'|'R',args:{p_id:string;p_nonce
     if (published && result.slug && result.cycle_id)
       links.push(link('Listing after rebuild',listingUrl(cfg,result.slug,result.cycle_id)));
     await edit({...styled(line(result.title || 'GrantBase')+'\n\n'+message),link_preview_options:{is_disabled:true},
-      reply_markup:{inline_keyboard:links.length?[links]:[]}});
+      reply_markup:{inline_keyboard:[...(links.length?[links]:[]),...(result.cycle_id?[[feedbackButton(result.cycle_id)]]:[])]}});
   } else throw Error('Unconfirmed review decision');
   // Telegram expires callback IDs. The edited message is the durable receipt.
   await Promise.allSettled([ack(message)]);
