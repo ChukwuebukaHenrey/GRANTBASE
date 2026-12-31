@@ -76,7 +76,7 @@ async function inbox(ctx:Context,offset:number) {
     rows.push([{text:'Edit '+number,url:editorUrl(ctx.origin,item)},
       {...feedbackButton(item.cycle_id),text:'Add note '+number},button('Resolve '+number,'fb.done.'+item.id)]);
   }
-  return payload(lines.join('\n'),[...rows,...pages('notes',offset,3,r.total),[picker()]]);
+  return payload(lines.join('\n'),[...rows,...pages('notes',offset,3,r.total),[picker(),button('Review listings','reviews.page.0')]]);
 }
 async function prompt(ctx:Context,id:string) {
   const result=await loadTargets(ctx.rpc,ctx.chatHash,0,id);
@@ -141,7 +141,7 @@ function identify(reply:Reply,origin:string,review:(raw:unknown)=>Target|null):T
   }
   const rows=reply.reply_markup?.inline_keyboard;
   const buttons=Array.isArray(rows)?rows.flat():[];
-  const reviewButton=buttons.find(b=>b?.text==='Approve'||b?.text==='Refresh preview'||b?.text==='Verified · Publish');
+  const reviewButton=buttons.find(b=>b?.text==='Publish now'||b?.text==='Approve'||b?.text==='Refresh preview'||b?.text==='Verified · Publish');
   if (reviewButton) return review(reviewButton.callback_data);
   const feedback=buttons.find(b=>b?.text==='Give feedback')?.callback_data;
   if (feedback) return feedback.startsWith('fb.add.')&&uuid.test(feedback.slice(7))?{p_cycle_id:feedback.slice(7)}:null;

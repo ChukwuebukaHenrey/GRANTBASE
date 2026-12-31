@@ -252,8 +252,15 @@ const confirmations = [
             <button type="button" data-jump="review-h">Review evidence</button>
             <button type="button" data-jump="summary-card">Open preview</button>
           </div>
+          <div id="publish-now-section" hidden>
+            <div>
+              <strong>Already reviewed this listing?</strong>
+              <p id="quick-publish-info">Publish the saved Telegram review to staging without ticking the boxes. You confirm the organiser, source, eligibility, fees, steps and open intake.</p>
+            </div>
+            <button class="btn" type="button" id="publish-now" aria-describedby="quick-publish-info" disabled>Publish now</button>
+          </div>
           {confirmations.map(label => <label><input type="checkbox" /> <span>{label}</span></label>)}
-          <p class="muted">Complete all six checks before publishing. Editing a listing resets the checks. You can save a draft at any time.</p>
+          <p class="muted">For standard publishing, complete all six checks. Editing resets them. You can save a draft at any time.</p>
         </section>
         <div class="deployment">
           <div><strong>Latest publication</strong><p id="deployment-state" role="status"></p></div>
@@ -455,6 +462,7 @@ const confirmations = [
     async function writing(operation: () => Promise<unknown>) {
       if (busy || !activeViewer()) return;
       busy = true;
+      progress();
       f.setAttribute('aria-busy','true');
       // Keep fields readable by FormData and reportValidity, but prevent duplicate writes.
       const active = document.activeElement as HTMLElement | null;
@@ -470,6 +478,7 @@ const confirmations = [
         f.inert = false;
         $('#rule-panel').inert = false;
         f.removeAttribute('aria-busy');
+        progress();
         if (active && $('#rule-panel').contains(active) && !$('#editor').hidden) $('#rule-title').focus();
         if (active && f.contains(active) && document.activeElement === document.body) active.focus({ preventScroll:true });
       }
@@ -562,6 +571,10 @@ const confirmations = [
       $('#check-total').textContent = count + ' of ' + checks.length + ' reviewed';
       $<HTMLProgressElement>('#check-progress').value = count;
       $<HTMLButtonElement>('#publish').disabled = count < checks.length || requiresVerification();
+      const eligible = isAdmin && !!current.cycle_id && !!current.revision &&
+        ['draft','in_review','quarantined'].includes(current.status ?? '');
+      $('#publish-now-section').hidden = !eligible;
+      $<HTMLButtonElement>('#publish-now').disabled = !eligible || dirty || rules.editing || busy;
     }
     function jump(target: HTMLElement) {
       target.focus({ preventScroll:true });
@@ -776,6 +789,33 @@ const confirmations = [
       refreshReview();
       void deployment();
       msg('Version ' + r.data.version_id + ' approved. Check the publication status after the site rebuilds.');
+    });
+    $('#publish-now').onclick = () => writing(async () => {
+      const id = current.cycle_id, revision = current.revision;
+      if (!isAdmin || !id || !revision || dirty || rules.editing ||
+          !['draft','in_review','quarantined'].includes(current.status ?? '')) return;
+      const {data, error} = await supabase.rpc('publish_reviewed_listing', {
+        p_cycle_id:id, p_revision:revision,
+      });
+      if (!activeViewer()) return;
+      if (error || !data || !['published','blocked','stale','forbidden'].includes(data.status)) {
+        return msg('Could not confirm publication. Reopen the listing before trying again.', true);
+      }
+      if (data.status !== 'published') {
+        const reason = typeof data.reason === 'string' && data.reason.trim() ? data.reason :
+          data.status === 'stale' ? 'This listing changed. Reopen it before publishing.' :
+          data.status === 'forbidden' ? 'You cannot publish this listing.' : 'This listing is not ready to publish.';
+        return msg(reason, true);
+      }
+      if (data.cycle_id !== id || !data.version_id) {
+        return msg('Could not confirm publication. Reopen the listing before trying again.', true);
+      }
+      // Prevent another attempt even if reloading the editor fails.
+      current.status = 'published';
+      progress();
+      await open(id, true);
+      if (!activeViewer()) return;
+      msg('Version ' + String(data.version_id) + ' approved. Check the publication status after the staging site rebuilds.');
     });
     $('#withdraw').onclick = () => writing(async () => {
       if (!current.cycle_id) return;
@@ -1607,6 +1647,11 @@ const confirmations = [
   #editor .checklist input {flex:none;margin:0;accent-color:var(--forest)}
   .checklist .muted {margin:12px 0 0}
   .checklist .review-footer {margin-bottom:8px}
+  #publish-now-section:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:16px;margin:8px 0 18px;border-radius:16px;background:var(--color-panel)}
+  #publish-now-section div {flex:1 1 22rem}
+  #quick-publish-info {margin:4px 0 0;line-height:1.45;font-size:.94rem}
+  #publish-now {flex:1 0 auto;min-height:48px}
+  #publish-now:disabled {cursor:not-allowed;opacity:.55}
   #review-advice {margin:0;font-size:1rem}
   .deployment {margin:20px 0;border-bottom:1px solid #d9ddda;padding-bottom:16px}
   .deployment p {font-size:.95rem}
