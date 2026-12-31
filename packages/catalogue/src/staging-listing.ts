@@ -1,4 +1,4 @@
-import type { PublicDoc } from '../../../../packages/catalogue/src/index.ts';
+import type { PublicDoc } from './index.ts';
 
 // Mirror the fee part of app.snapshot_risk for the public snapshot. Other
 // risk scores and current publication checks still belong to staging /go.

@@ -1,4 +1,5 @@
 ---
+import { tefGuideAvailable } from '../lib/preparation';
 import { availability } from '../lib/availability';
 // Page shell: top bar, main, forest footer. Visual tokens come from styles/tokens.css. No supabase-js here (A1 I17):
 // pages that need a session (saved, account, auth callback, admin, the Save button) import it themselves.
@@ -140,6 +141,7 @@ const year = new Date().getFullYear();
             <li><a href="/saved">Saved</a></li>
             <li><a href="/tracker">Application tracker</a></li>
             <li><a href="/calendar">Deadline calendar</a></li>
+            {tefGuideAvailable(Astro.site) && <li><a href="/guides/tef-2027">TEF 2027 preparation guide</a></li>}
             <li><a href="/about/verification">How we check listings</a></li>
             <li><a href="/submit">Submit an opportunity</a></li>
             <li><a href="/advertise">Partner with us</a></li>

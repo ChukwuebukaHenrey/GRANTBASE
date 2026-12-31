@@ -7,6 +7,9 @@ export const verifiedGuides: Record<string, {
   summary: string;
   watchOut: string;
   steps: Array<{ text: string; evidence: number }>;
+  preparation?: Array<{ text: string; evidence: number }>;
+  documents?: Array<{ text: string; evidence: number }>;
+  beforeFunding?: Array<{ text: string; evidence: number }>;
 }> = {
   'vienna-biocenter-talents-for-future': {
     audience: { text: 'Students in eligible countries including Nigeria with limited access to research. Complete two years by 31 May 2027 and stay enrolled at the start.', evidence: [1, 2, 3, 5] },
@@ -20,6 +23,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check that your university has limited access to research facilities or international research networks.', evidence: 1 },
       { text: 'Submit through Vienna BioCenter’s online system by 11 pm WAT on 11 January 2027.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Review any internships, summer schools or lab placements you have already done. The programme looks for applicants with little or no prior access to those opportunities.', evidence: 2 },
+    ],
   },
   'world-press-photo-contest': {
     audience: { text: 'Professional photojournalists and documentary photographers with dated proof of their professional status.', evidence: [1, 2] },
@@ -31,6 +37,12 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Prepare a dated document that confirms your current professional status.', evidence: 2 },
       { text: 'Complete your contest entry by 1 pm WAT on 13 January 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Check that the date on your proof is legible and still reflects your professional status.', evidence: 2 },
+    ],
+    documents: [
+      { text: 'A document with a valid date that confirms your current professional status.', evidence: 2 },
     ],
   },
   'cern-openlab-summer-student-programme': {
@@ -44,6 +56,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check that you will have completed at least six semesters of full-time university study in the required field by the start of summer.', evidence: 4 },
       { text: 'Check that your institution will keep you enrolled full-time throughout the placement.', evidence: 2 },
       { text: 'Submit for the CERN Openlab vacancy before 11:59 pm WAT on 21 January 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Count your completed semesters and check the enrolment dates for your next term against the placement dates.', evidence: 4 },
     ],
   },
   'mext-nigeria-teacher-training': {
@@ -59,6 +74,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Address your submission to the embassy at 9 Bobo Street, off Gana Street, Maitama, Abuja.', evidence: 5 },
       { text: 'Get the submission to the embassy by noon WAT on Thursday 14 January 2027.', evidence: 4 },
     ],
+    preparation: [
+      { text: 'List your periods of teaching and add them up to see whether you reach five years by 1 October 2027.', evidence: 2 },
+    ],
   },
   'nnpc-totalenergies-international-scholarship': {
     audience: { text: 'Nigerian graduates who completed NYSC and earned at least a second-class upper degree within the past five years.', evidence: [2, 3, 4] },
@@ -71,6 +89,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check that you earned a university degree with at least a Second Class Upper within the last five years.', evidence: 3 },
       { text: 'Confirm that you have completed NYSC before applying.', evidence: 4 },
       { text: 'Use the TotalEnergies scholarship portal and submit by 31 January 2027. The closing time is unstated.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Have your degree award date and classification handy so you can compare both with the scholarship rules.', evidence: 3 },
     ],
   },
   'cosmo-hacks': {
@@ -86,6 +107,12 @@ export const verifiedGuides: Record<string, {
       { text: 'State your division at the start of the demo to stay eligible for prizes.', evidence: 6 },
       { text: 'Finish registration and submission by 11 pm WAT on 18 January 2027.', evidence: 3 },
     ],
+    preparation: [
+      { text: 'Put your division in the opening line of the demo script so the judges can identify it right away.', evidence: 6 },
+    ],
+    documents: [
+      { text: 'A public GitHub repository containing the project code and a demo video lasting two to three minutes.', evidence: 8 },
+    ],
   },
   'checkpoint-01-games-for-good': {
     audience: { text: 'Young people aged 13 to 18 anywhere in the world. This event runs online.', evidence: [0, 2] },
@@ -100,6 +127,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Wait until kickoff before creating code, assets or builds.', evidence: 10 },
       { text: 'Submit the project by 1 pm WAT on 10 January 2027.', evidence: 7 },
     ],
+    preparation: [
+      { text: 'Plan enough time after kickoff to create the code, artwork and build. Starting any of them early breaks the rules.', evidence: 10 },
+    ],
   },
   'gates-cambridge-january': {
     audience: { text: 'Non-UK citizens applying for an eligible Cambridge PhD, full-time MLitt or qualifying one-year postgraduate course.', evidence: [2, 3] },
@@ -111,6 +141,12 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Look up your course in the Course Directory to identify its funding deadline.', evidence: 0 },
       { text: 'Complete the course application, funding sections and references by the earlier of the course application and funding deadlines.', evidence: 1 },
+    ],
+    preparation: [
+      { text: 'Give your referees the earlier deadline if your course application closes before its funding round.', evidence: 1 },
+    ],
+    documents: [
+      { text: 'References must be complete alongside the course application and funding sections.', evidence: 1 },
     ],
   },
   'desy-summer-student-programme': {
@@ -125,6 +161,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Confirm that you can participate for the full programme, from 20 July to 9 September 2027.', evidence: 5 },
       { text: 'Submit for the 2027 intake by 31 January 2027. The closing time is unstated.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Check with your university whether your enrolment will cover the whole summer placement.', evidence: 2 },
+    ],
   },
   'kaust-visiting-student-research': {
     audience: { text: 'Undergraduates in year three or above and master’s students. You need a GPA equivalent to 3.5/4 and proof of English proficiency.', evidence: [1] },
@@ -138,6 +177,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Plan for a placement of two to six months.', evidence: 7 },
       { text: 'Submit one KAUST application at a time.', evidence: 8 },
     ],
+    preparation: [
+      { text: 'Check your academic calendar for a continuous period of two to six months when you could take up a placement.', evidence: 7 },
+    ],
+    documents: [
+      { text: 'Evidence of English proficiency.', evidence: 1 },
+    ],
   },
   'ista-scientific-internships': {
     audience: { text: 'Students and recent graduates in science, maths, computing or a related field. You cannot have another job or other funding during the internship.', evidence: [1, 2, 3] },
@@ -150,6 +195,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Work back at least four months from your proposed start date, as ISTA recommends.', evidence: 8 },
       { text: 'Email the group leader or staff scientist directly.', evidence: 9 },
       { text: 'Check that you can take the placement without other employment or funding.', evidence: 2 },
+    ],
+    preparation: [
+      { text: 'Put your preferred start date on a calendar and mark the recommended application date four months earlier.', evidence: 8 },
     ],
   },
   'notion-education-individual': {
@@ -166,6 +214,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Select “Get free education plan”.', evidence: 10 },
       { text: 'Verify your student status with your school email once a year to keep the plan.', evidence: 8 },
     ],
+    preparation: [
+      { text: 'Check your Notion account settings to see which email address is currently primary.', evidence: 3 },
+    ],
   },
   'syntax-hacks-2026': {
     audience: { text: 'Secondary school and university students aged 13 or over, subject to the standard Devpost exclusions.', evidence: [0] },
@@ -178,7 +229,13 @@ export const verifiedGuides: Record<string, {
       { text: 'Enter solo or bring together a team of up to four participants.', evidence: 5 },
       { text: 'Register by 11 pm WAT on 17 January 2027.', evidence: 1 },
       { text: 'Build during the event and credit any code, assets or libraries you use from others.', evidence: 9 },
-      { text: 'Add your description, live link and public repository with a README to the Devpost submission.', evidence: 6 },
+      { text: 'Add the project description, website or live demo link and public repository with a README to the Devpost submission.', evidence: 6 },
+    ],
+    preparation: [
+      { text: 'Keep a running record of third-party code, assets and libraries during the hackathon so you can credit them in your entry.', evidence: 9 },
+    ],
+    documents: [
+      { text: 'A project description, a website or live demo link, and a public code repository with a README.', evidence: 6 },
     ],
   },
   'rockefeller-surf': {
@@ -194,6 +251,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Start the summer 2027 online application on the Rockefeller SURF page.', evidence: 4 },
       { text: 'Submit by 1 February 2027. The closing time is unstated.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Compare the summer placement dates with your university calendar to spot any exams or classes that overlap.', evidence: 5 },
+    ],
   },
   'thiel-fellowship': {
     audience: { text: 'Applicants aged 22 or younger who have no university degree and can show progress on a project. Students must leave school to accept.', evidence: [2, 3, 4] },
@@ -207,6 +267,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Prepare examples that show tangible progress toward a specific project goal.', evidence: 4 },
       { text: 'Decide whether you could leave school if offered the fellowship before accepting it.', evidence: 3 },
     ],
+    preparation: [
+      { text: 'Make a short list of what you have already achieved toward your project goal, with a concrete example for each achievement.', evidence: 4 },
+    ],
+    beforeFunding: [
+      { text: 'If you are enrolled and choose to accept the fellowship after selection, you must leave school.', evidence: 3 },
+    ],
   },
   'bridport-prize-short-story': {
     audience: { text: 'Writers from any country who are at least 16 years old.', evidence: [1] },
@@ -219,6 +285,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Confirm that you meet the minimum age of 16 before entering.', evidence: 1 },
       { text: 'Allow £15 for each short story you intend to enter.', evidence: 4 },
       { text: 'Complete your contest entry by 11:59 pm WAT on 31 May 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Choose how many stories to enter and calculate your total entry cost at £15 per story.', evidence: 4 },
     ],
   },
   'bristol-think-big-scholarships': {
@@ -234,6 +303,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Submit the scholarship form by 2 pm WAT on 19 March 2027.', evidence: 1 },
       { text: 'Make sure you receive your offer of admission before 8 April 2027.', evidence: 4 },
     ],
+    preparation: [
+      { text: 'Set a reminder to complete the scholarship form while you are waiting for Bristol’s admission decision.', evidence: 3 },
+    ],
+    beforeFunding: [
+      { text: 'You must have a Bristol offer of admission before 8 April 2027, even if you submit the scholarship form first.', evidence: 4 },
+    ],
   },
   'diamond-challenge-high-school-entrepreneurs': {
     audience: { text: 'Teams of two to four secondary students aged 14 to 18 at the deadline, with an adviser aged 21 or older.', evidence: [3] },
@@ -247,6 +322,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check whether Abeokuta or Bayelsa is a practical pitch location for your team.', evidence: 4 },
       { text: 'Submit your team entry by 11 pm WAT on 14 January 2027.', evidence: 1 },
     ],
+    preparation: [
+      { text: 'Check each student’s age on the submission deadline and confirm your adviser’s eligibility before settling on your team.', evidence: 3 },
+    ],
   },
   'drk-social-enterprise-funding': {
     audience: { text: 'Organisations operating in Africa, Europe, India or the United States. Check the foundation’s other funding requirements.', evidence: [1] },
@@ -259,6 +337,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check that your organisation operates in Africa, Europe, India or the United States.', evidence: 1 },
       { text: 'Check whether a grant or investment released over three years fits your organisation’s plans.', evidence: 2 },
       { text: 'Use the foundation’s application page when ready. DRK accepts applications year-round.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Map out what your organisation would need over three years and compare it with DRK’s usual funding in instalments.', evidence: 2 },
     ],
   },
   'emai-artificial-intelligence-tuition-waiver': {
@@ -275,6 +356,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check your transcript for at least 12 ECTS in computer science or computer engineering.', evidence: 6 },
       { text: 'Submit for the tuition-waiver round by 11:59 pm WAT on 2 February 2027.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Have your transcript to hand when you compare your degree subject and total credits with the programme requirements.', evidence: 3 },
+    ],
   },
   'embo-postdoctoral-fellowships': {
     audience: { text: 'PhD holders moving countries for research. Check the two-year limit after your PhD and the first-author publication requirement.', evidence: [2, 3, 4, 5] },
@@ -290,6 +374,11 @@ export const verifiedGuides: Record<string, {
       { text: 'If you are relying on a preprint, check that it is refereed and lists you as first author.', evidence: 5 },
       { text: 'Submit by 2 pm WAT on 22 January 2027 for this round.', evidence: 1 },
     ],
+    preparation: [
+      { text: 'Find the date your PhD was awarded so you can check the two-year application limit.', evidence: 3 },
+      { text: 'Check whether your first-author paper has already been accepted or published in an international peer-reviewed journal.', evidence: 4 },
+      { text: 'If you rely on a preprint instead, verify that it is refereed and lists you as first author.', evidence: 5 },
+    ],
   },
   'europubhealth-erasmus-mundus-scholarship': {
     audience: { text: 'Graduates with a bachelor’s degree worth 180 ECTS or equivalent who meet the language requirements. Previous EMJM scholars are excluded.', evidence: [2, 3, 5, 7] },
@@ -304,6 +393,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Fill out the eMundus application in English and upload all supporting documents.', evidence: 6 },
       { text: 'Submit before 1 pm WAT on 8 January 2027 for scholarship consideration.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Compare any language result you already have with the required test type, date and score for your pathway.', evidence: 5 },
+    ],
+    documents: [
+      { text: 'Upload all supporting documents in eMundus with the application, which must be completed in English.', evidence: 6 },
+    ],
   },
   'eui-economics-phd-italian-government-grants': {
     audience: { text: 'Nigerians are among the eligible nationalities. Applicants who also hold citizenship of an EU country cannot receive this scholarship.', evidence: [3, 4] },
@@ -316,6 +411,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Select the Grants for Foreigners option that includes NGA in EUI’s funding form.', evidence: 5 },
       { text: 'Arrange for your references to be submitted by 15 January 2027, the same date as the application cutoff.', evidence: 1 },
       { text: 'Submit your Economics PhD application by 2 pm WAT on 15 January 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Contact your referees early so they can plan for the same submission date as your application.', evidence: 1 },
+    ],
+    documents: [
+      { text: 'References are due on the same date as the application.', evidence: 1 },
     ],
   },
   'femi-bewaji-undergraduate-scholarship': {
@@ -330,6 +431,13 @@ export const verifiedGuides: Record<string, {
       { text: 'Gather an accepted proof of financial need, such as a letter from your university bursar or a payslip or bank statement showing household income below ₦3 million per year.', evidence: 9 },
       { text: 'Submit to the foundation by 8 January 2027. The closing time is unstated.', evidence: 8 },
     ],
+    preparation: [
+      { text: 'Work out which accepted proof of financial need you can obtain in time. The foundation accepts several forms of evidence.', evidence: 9 },
+    ],
+    documents: [
+      { text: 'Your most recent academic result showing a CGPA of at least 3.0 out of 4.0 or its equivalent.', evidence: 2 },
+      { text: 'One accepted proof of financial need. For example, you can use a university bursar’s letter or a payslip or bank statement showing household income below ₦3 million per year.', evidence: 9 },
+    ],
   },
   'hansen-leadership-institute': {
     audience: { text: 'Applicants aged 20 to 25 on 1 July 2027 with at least a year of university study. If no longer enrolled, you must have graduated in 2025 or 2026.', evidence: [2, 3, 4] },
@@ -342,6 +450,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Confirm that you will be between 20 and 25 on 1 July 2027.', evidence: 2 },
       { text: 'If you are no longer enrolled, check that you graduated in 2025 or 2026.', evidence: 4 },
       { text: 'Submit the international application and have all references in by 8:55 am WAT on 16 January 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Set a reminder to check whether your references have arrived before the international deadline.', evidence: 0 },
+    ],
+    documents: [
+      { text: 'References are due by the international deadline, along with the rest of your application materials.', evidence: 0 },
     ],
   },
   'gem-geoinformation-erasmus-mundus': {
@@ -357,6 +471,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Submit through the GEM portal by 11:59 pm WAT on 15 January 2027.', evidence: 0 },
       { text: 'Check whether you receive an interview invitation, which is required to remain eligible for the scholarship.', evidence: 8 },
     ],
+    preparation: [
+      { text: 'Look up your university’s entry in the Webometrics Ranking of World Universities so you can check its rank.', evidence: 4 },
+    ],
+    beforeFunding: [
+      { text: 'You need an interview invitation to stay eligible for the scholarship. Admission may still be possible without one.', evidence: 8 },
+    ],
   },
   'idea-wild-conservation-equipment-grants': {
     audience: { text: 'Conservationists working in the Global South, especially those in areas with limited resources or high biodiversity.', evidence: [2] },
@@ -369,6 +489,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Read the Application Guidelines and FAQs before creating an application.', evidence: 1 },
       { text: 'Check the programme guidance on keeping project costs below US$1,500.', evidence: 4 },
       { text: 'Identify a U.S. contact who can receive and deliver the equipment.', evidence: 5 },
+    ],
+    preparation: [
+      { text: 'Price the equipment you need and compare the project total with the programme’s US$1,500 guidance.', evidence: 4 },
     ],
   },
   'ista-funded-phd': {
@@ -383,6 +506,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Submit your application by 3 pm WAT on 8 January 2027.', evidence: 0 },
       { text: 'Ask referees to submit their recommendation letters by 11:59 pm WAT on 12 January 2027.', evidence: 2 },
     ],
+    preparation: [
+      { text: 'Give referees their own January deadline when you ask for a recommendation.', evidence: 2 },
+    ],
+    documents: [
+      { text: 'Letters of recommendation submitted by your referees.', evidence: 2 },
+    ],
   },
   'intermaths-erasmus-mundus': {
     audience: { text: 'Graduates in mathematics, applied mathematics, physics or engineering. Previous Erasmus Mundus Joint Master scholarship holders are excluded.', evidence: [2, 3, 4] },
@@ -395,6 +524,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check your bachelor’s against the listed fields, including mathematics, physics and engineering.', evidence: 3 },
       { text: 'Use the degree application to be considered for funding. InterMaths requires no separate scholarship application.', evidence: 8 },
       { text: 'Submit by 1 pm WAT on 17 February 2027 and ask referees to respond by 1 pm WAT on 3 March 2027.', evidence: 1 },
+    ],
+    preparation: [
+      { text: 'Tell referees their March deadline when you make the request, so they can work to their own cutoff.', evidence: 1 },
     ],
   },
   'manchester-global-futures-nigeria-masters': {
@@ -410,6 +542,10 @@ export const verifiedGuides: Record<string, {
       { text: 'Once you qualify, look for the scholarship form in the email from Manchester.', evidence: 1 },
       { text: 'Submit the online scholarship form by 20 April 2027. Manchester does not state a closing time in the notice.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'You need an unconditional offer for a full-time Manchester master’s before submitting the scholarship form.', evidence: 0 },
+      { text: 'Check your master’s course is eligible before applying. The award excludes MBA and MPhil programmes and requires you to be self-funded.', evidence: 3 },
+    ],
   },
   'nottingham-developing-solutions-masters': {
     audience: { text: 'Overseas fee payers based in eligible countries including Nigeria with a full-time master’s offer for September 2027 in a qualifying faculty.', evidence: [3, 4, 5] },
@@ -424,6 +560,10 @@ export const verifiedGuides: Record<string, {
       { text: 'If your offer is for an MRes, email Nottingham’s scholarships team using the details on the scholarship page.', evidence: 2 },
       { text: 'Apply for the scholarship by 14 April 2027. The closing time is unstated.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'You need an offer for a full-time master’s or MRes starting in September 2027 before applying for the scholarship.', evidence: 4 },
+      { text: 'Look up which faculty runs your chosen course and compare it with the list of eligible faculties.', evidence: 5 },
+    ],
   },
   'mundus-journalism-erasmus-mundus': {
     audience: { text: 'Graduates or final-year students with a relevant degree path, above-average results and at least three months of full-time work in journalism.', evidence: [3, 4, 5, 6] },
@@ -436,6 +576,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Check that you have at least three months of full-time journalism experience or the equivalent.', evidence: 6 },
       { text: 'Prepare evidence of at least C1 English proficiency if you do not qualify for an exemption.', evidence: 7 },
       { text: 'Submit through the consortium’s admissions route by 1 pm WAT on 10 January 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Add up your periods of journalism work to see whether they amount to at least three months of full-time experience.', evidence: 6 },
+    ],
+    documents: [
+      { text: 'Evidence of English at CEFR C1 or above, unless you qualify for an exemption.', evidence: 7 },
     ],
   },
   'perimeter-scholars-international': {
@@ -450,6 +596,12 @@ export const verifiedGuides: Record<string, {
       { text: 'Open the admissions application through the Apply online link on Perimeter’s page.', evidence: 1 },
       { text: 'Submit by 5:59 am WAT on 25 January 2027.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Find out whether the English requirement applies to you before paying for a language test.', evidence: 4 },
+    ],
+    documents: [
+      { text: 'If English-language proof applies to you, accepted tests include TOEFL, IELTS, C1 Advanced and C2 Proficiency.', evidence: 4 },
+    ],
   },
   'pulitzer-global-reporting-grants': {
     audience: { text: 'Journalists in any country, whether employed by a newsroom or working freelance.', evidence: [1] },
@@ -461,6 +613,12 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Draft a detailed budget for the expenses needed to report your story.', evidence: 2 },
       { text: 'Use the Global Reporting Grants application route once your budget is ready. The Pulitzer Center awards these grants on a rolling basis.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'List your expected reporting expenses by item so you can explain the amount you are requesting.', evidence: 2 },
+    ],
+    documents: [
+      { text: 'A detailed budget covering the costs of reporting your story.', evidence: 2 },
     ],
   },
   'rufford-small-grants-nature-conservation': {
@@ -474,6 +632,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check the project country on Rufford’s list of eligible locations, which includes Nigeria.', evidence: 2 },
       { text: 'If you are outside Rufford’s priority group, check the additional criteria before applying.', evidence: 3 },
       { text: 'Submit a completed application through Rufford’s grants portal at any time of year.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Check which career-stage rules apply to you before drafting your application, particularly if you are outside the priority group.', evidence: 3 },
     ],
   },
   'radboud-international-masters-scholarship': {
@@ -489,6 +650,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Check that the file is complete by 11:59 pm WAT on 14 February 2027.', evidence: 1 },
       { text: 'If you choose a bank transfer to pay the admission fee, use the bank details in Radboud’s AcceptEmail.', evidence: 12 },
     ],
+    preparation: [
+      { text: 'Set a reminder for the later file-completion date as well as your initial submission date.', evidence: 1 },
+    ],
   },
   'wikimedia-nigeria-national-funding-program': {
     audience: { text: 'Wikimedia contributors and groups based in Nigeria. If applying from elsewhere, check the rules for working with Nigerian partners.', evidence: [1, 2] },
@@ -502,6 +666,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Use the application box on the Wikimedia Nigeria funding page to submit your proposal.', evidence: 4 },
       { text: 'Submit for this cycle by 31 December 2026. The closing time is unstated.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'If you are applying from outside Nigeria, check whether your work with a Nigerian partner or community meets the programme rules.', evidence: 2 },
+    ],
   },
   'st-gallen-global-ideas-competition': {
     audience: { text: 'University students born in 1997 or later studying for a master’s or higher degree in any discipline.', evidence: [1, 2] },
@@ -513,6 +680,9 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Confirm that you are enrolled in a master’s or higher programme at a university and were born in 1997 or later.', evidence: 2 },
       { text: 'Complete your competition submission by 12:59 pm WAT on 2 February 2027.', evidence: 0 },
+    ],
+    preparation: [
+      { text: 'Check that your current enrolment meets the postgraduate rule before starting your entry.', evidence: 2 },
     ],
   },
   'aws-educate': {
@@ -526,6 +696,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Open AWS Educate and register as a learner with your email address.', evidence: 0 },
       { text: 'Choose a course on storage, computing or databases and try the practical exercises.', evidence: 3 },
     ],
+    preparation: [
+      { text: 'Pick one cloud topic you want to practise first, such as storage, computing or databases.', evidence: 3 },
+    ],
   },
   '3mtt-nigeria-fellow-training': {
     audience: null,
@@ -537,6 +710,9 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Check who the current 3MTT cohort accepts and whether new fellows can still register.', evidence: 3 },
       { text: 'Choose the fellow application route and complete registration on the linked 3MTT portal.', evidence: 2 },
+    ],
+    preparation: [
+      { text: 'Read the current cohort notice to check both eligibility and registration availability before you start the form.', evidence: 3 },
     ],
   },
   'harvard-cs50x': {
@@ -551,6 +727,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Work through the programming exercises and plan your final project.', evidence: 3 },
       { text: 'If you want feedback on submitted work, create an edX account.', evidence: 4 },
     ],
+    preparation: [
+      { text: 'Decide whether you want feedback on your assignments so you know whether to set up an edX account.', evidence: 4 },
+    ],
   },
   'bif-biomedical-research-travel-grants': {
     audience: { text: 'MD or PhD students and postdocs in basic biomedical research who plan a visit to a European lab.', evidence: [ 2, 3, 4, 5 ] },
@@ -564,6 +743,9 @@ export const verifiedGuides: Record<string, {
       { text: 'Use BIF’s eligibility page to check the time limit since your university entrance qualification.', evidence: 3 },
       { text: 'Count back from departure. Submit through BIF’s portal between six months and six weeks before you leave.', evidence: 0 },
     ],
+    preparation: [
+      { text: 'Write down your planned departure date so you can calculate when your application window opens and closes.', evidence: 0 },
+    ],
   },
   'amnesty-introduction-human-rights': {
     audience: { text: 'Learners looking for an online introduction to human rights.', evidence: [ 1 ] },
@@ -575,6 +757,9 @@ export const verifiedGuides: Record<string, {
     steps: [
       { text: 'Open Amnesty’s online course directory and select Introduction to Human Rights.', evidence: 0 },
       { text: 'Follow the link to the academy and set aside about 90 minutes for the introductory course.', evidence: 2 },
+    ],
+    preparation: [
+      { text: 'Pick a time when you can spend about 90 minutes on the course.', evidence: 2 },
     ],
   },
 };

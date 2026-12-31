@@ -326,7 +326,7 @@ try {
       const response = await fetch(`${origin}/p/${slug}`, { redirect: 'error', signal: AbortSignal.timeout(4000) });
       return response.ok ? response.text() : null;
     }, {
-      timeoutMs: 0,
+      staging: true, timeoutMs: 0,
       loadApproved: async id => JSON.parse(await query(`select snapshot from public.publication_version where id=${Number(id)};`)),
     });
     assert.equal(results.length, 1);

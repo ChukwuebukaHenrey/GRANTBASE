@@ -49,6 +49,12 @@ Apply migration 0045 before the new handler. The database owner prepares the num
 
 **Approve** shows the proposed steps. If instructions are missing, **Refresh preview** checks again. A final button sent before the steps were added first displays the new preview. Read it before tapping **Verified · Publish**. Only the confirmed revision enters the public snapshot.
 
+### Preparation, documents and payment
+
+With migration 0046 a review guide can also contain `preparation`, `documents` and `beforeFunding`. Each optional section holds one to four items with the same text, official URL and reference label as a step. Keep these sections within the existing 1,600-character guide budget. The owner sees them in Telegram before the final tap. The confirmed snapshot supplies the student page. Older cards still display their conditions under **Before you apply**.
+
+Use **Documents to prepare** for material needed at application. Requirements such as an admission offer needed before submitting belong in preparation. Reserve **Before you receive funding** for additional checks after application. Keep absent information absent and never infer a requirement from an opportunity category.
+
 ## Private listing feedback
 
 Reply to an old card or receipt, tap **Give feedback** on a new card, or send `/feedback` and choose the listing. Reply to the prompt with up to 800 characters. For example, “Move this to internships” or “The application form says closed.” Use `/cancel` to leave the prompt. Exclude personal details and credentials.

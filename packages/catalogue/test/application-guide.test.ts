@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { applicationGuide, evidenceHash, guideFingerprint } from '../src/application-guide.ts';
 import { verifiedGuides } from '../src/verified-guides.ts';
-import { needsStagingFeeReview } from '../../../apps/site/src/lib/staging-listing.ts';
+import { needsStagingFeeReview } from '../src/staging-listing.ts';
 import type { PublicDoc } from '../src/index.ts';
 
 const url = 'https://awards.example.org/apply';
@@ -132,4 +132,52 @@ test('redacting fee evidence cannot remove a warning or create a false applicati
   assert.equal(needsStagingFeeReview({...row,evidence,fee_review:false,summary:'Pay a fee.'}),true);
   assert.equal(needsStagingFeeReview({...row,evidence:[{field:'fee',url,quote:'Pay a fee.'}]}),true);
   assert.equal(needsStagingFeeReview({...row,evidence:[],fee_review:false}),false);
+});
+
+test('a later funding condition never becomes an application document or a numbered step', () => {
+  const prep = {text:'Check the intake date.',url,source:'Reference #2 · deadline'};
+  const id = {text:'Prepare an ID.',url,source:'Official form'};
+  const later = {text:'Register the business after selection.',url,source:'Disbursement conditions'};
+  const guide = {route,summary,watchOut,steps,preparation:[prep],documents:[id],beforeFunding:[later]};
+  const result=applicationGuide({...doc,application_guide:guide});
+  assert.deepEqual(result,guide);
+  assert.equal(result?.steps.length,2);
+  for (const group of ['preparation','documents','beforeFunding'] as const) {
+    for (const bad of [[],[prep,{...prep,text:prep.text.toUpperCase()}], [{...prep,source:'Reference #1 · deadline'}],
+      [{...prep,url:'https://other.example.org/'}],[{...prep,text:' '}],
+      Array.from({length:5},(_,i)=>({...prep,text:'Item '+i}))]) {
+      assert.equal(applicationGuide({...doc,application_guide:{...guide,[group]:bad}}),null);
+    }
+  }
+});
+
+test('every pinned preparation item uses a source already reviewed for this exact listing', () => {
+  for (const [slug,guide] of Object.entries(verifiedGuides)) {
+    assert.ok(guide.preparation?.length,slug);
+    const known=new Set([...guide.steps.map(s=>s.evidence),...guide.audience?.evidence??[]]);
+    const texts=new Set(guide.steps.map(s=>s.text.trim().toLowerCase()));
+    for (const group of [guide.preparation,guide.documents,guide.beforeFunding]) {
+      if (!group) continue;
+      assert.ok(group.length>=1 && group.length<=4,slug);
+      for (const note of group) {
+        assert.ok(known.has(note.evidence),slug+' has an unreviewed source');
+        assert.ok(note.text.trim().length>10 && !texts.has(note.text.trim().toLowerCase()),slug);
+        texts.add(note.text.trim().toLowerCase());
+      }
+    }
+  }
+});
+
+test('editorial preparation fails closed on missing references and never follows a new cycle', () => {
+  const fingerprint=guideFingerprint(doc)!;
+  const actions=steps.map(({text},evidence)=>({text,evidence}));
+  const entry={version:42,fingerprint,route,summary,watchOut,steps:actions,
+    audience:{text:'Eligible students',evidence:[0]},preparation:[{text:'Check dates',evidence:1}]};
+  verifiedGuides[doc.programme_slug]=entry;
+  try {
+    assert.equal(applicationGuide(doc)?.preparation?.[0].source,'awards.example.org · deadline #2');
+    assert.equal(applicationGuide({...doc,cycle_id:'next'}),null);
+    entry.preparation[0].evidence=50;
+    assert.equal(applicationGuide(doc),null);
+  } finally {delete verifiedGuides[doc.programme_slug];}
 });

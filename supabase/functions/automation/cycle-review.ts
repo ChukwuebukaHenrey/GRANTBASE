@@ -3,13 +3,15 @@ import {button, styled} from './format.ts';
 import type {Rpc, Settings, Telegram} from './telegram.ts';
 
 export type LiveNotice = {title:string; official_url:string; slug:string; cycle_id:string};
+type GuideItem = {text:string;source:string;url:string};
 export type ReviewCard = LiveNotice & {
   id:string; organisation:string; org_domain:string; verify_org:boolean;
   prompt:string|null; summary:string; deadline:string; held:boolean;
   open_when_checked:boolean; proof:string|null; proof_url:string|null;
   apply_url:string|null; guide_url?:string|null; extra_url?:string|null;
   fee_required:boolean|null; fee_note:string|null;
-  application_guide?:{summary:string;route:string;watchOut:string;steps:{text:string;source:string;url:string}[]}|null;
+  guide_sources?:Record<string,string>;
+  application_guide?:{summary:string;route:string;watchOut:string;steps:GuideItem[];preparation?:GuideItem[];documents?:GuideItem[];beforeFunding?:GuideItem[]}|null;
 };
 const line=(s:string)=>s.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
 
@@ -49,16 +51,40 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
     'Deadline · '+line(c.deadline),
     'Fee · '+(c.fee_note?.trim()?line(c.fee_note):c.fee_required?'Required, amount unconfirmed':'Unknown'),
     'Check · '+line(c.prompt || 'Confirm eligibility, costs, dates and how to apply.'),''];
+  const citations:{type:'text_link';offset:number;length:number;url:string}[]=[];
+  function instruction(prefix:string,item:GuideItem) {
+    const label=line(item.source);
+    lines.push(prefix+line(item.text)+' · '+label);
+    const destination=label.startsWith('Reference #')?c.guide_sources?.[label]:c.official_url;
+    if (!destination) throw Error('Missing guide source');
+    citations.push({type:'text_link',offset:lines.join('\n').length-label.length,length:label.length,
+      url:link(label,destination).url});
+  }
   const guide=approved && c.application_guide;
   if (guide) {
     if (!Array.isArray(guide.steps) || guide.steps.length<2 || guide.steps.length>8 ||
       ![guide.summary,guide.route,guide.watchOut].every(s=>s?.trim()) ||
       !guide.steps.every(s=>s.url===c.official_url && s.text?.trim() && s.source?.trim()))
       throw Error('Incomplete application guide');
-    lines.push('How to apply',line(guide.summary),'Route · '+line(guide.route),
-      ...guide.steps.map((step,i)=>(i+1)+'. '+line(step.text)+' · '+line(step.source)),
-      'Conditions · '+line(guide.watchOut),'',
-      'Compare each step with the official page. Use Give feedback if anything is wrong.','');
+    const groups = [
+      ['Preparation', guide.preparation], ['Documents', guide.documents],
+      ['Before funding', guide.beforeFunding],
+    ] as const;
+    for (const [, items] of groups) {
+      if (items !== undefined && (!Array.isArray(items) || items.length < 1 || items.length > 4 ||
+        !items.every(item => item && item.url === c.official_url && typeof item.text === 'string' && item.text.trim() &&
+          typeof item.source === 'string' && item.source.trim()) ||
+        new Set(items.map(item => item.text.trim().toLowerCase())).size !== items.length)) throw Error('Incomplete application guide');
+    }
+    lines.push('How to apply',line(guide.summary),'Route · '+line(guide.route));
+    guide.steps.forEach((step,i)=>instruction((i+1)+'. ',step));
+    lines.push('Conditions · '+line(guide.watchOut),'');
+    for (const [label, items] of groups) if (items) {
+      lines.push(label);
+      for (const item of items) instruction('• ',item);
+      lines.push('');
+    }
+    lines.push('Compare each step with the official page. Use Give feedback if anything is wrong.','');
     lines.push('Before publishing');
     if (c.proof) lines.push('Confirm this wording is still on the '+(c.proof_url===c.official_url?'official':'evidence')+' page.', '“'+line(c.proof)+'”','');
     if (c.verify_org) lines.push('This also verifies '+line(c.org_domain)+' for '+line(c.organisation)+'.');
@@ -78,7 +104,10 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
   if (text.length>4096) throw Error('Review card exceeds Telegram limit');
   const actions=[guide?button('G','Verified · Publish',c.id,key):button('A',approved?'Refresh preview':'Approve',c.id,key),
     button('R','Reject',c.id,key)];
-  return {chat_id:cfg.admin,...styled(text,[title,'Before publishing']),link_preview_options:{is_disabled:true},
+  const formatted=styled(text,[title,'Preparation','Documents','Before funding','Before publishing']);
+  formatted.entities.push(...citations);
+  formatted.entities.sort((a,b)=>a.offset-b.offset);
+  return {chat_id:cfg.admin,...formatted,link_preview_options:{is_disabled:true},
     reply_markup:{inline_keyboard:[links.slice(0,2),...(links.length>2?[links.slice(2)]:[]),actions,[feedbackButton(c.cycle_id)]]}};
 }
 

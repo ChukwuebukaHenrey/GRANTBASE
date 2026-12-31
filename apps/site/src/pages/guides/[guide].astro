@@ -1,0 +1,102 @@
+---
+import Base from '../../layouts/Base.astro';
+import Arrow from '../../components/Arrow.astro';
+import Artwork from '../../components/Artwork.astro';
+import ApplicationGuide from '../../components/ApplicationGuide.astro';
+import { tefGuideAvailable } from '../../lib/preparation';
+
+export function getStaticPaths() {
+  return tefGuideAvailable(new URL(import.meta.env.SITE!)) ? [{params:{guide:'tef-2027'}}] : [];
+}
+
+const portal = 'https://tefconnect.com/home';
+const programme = 'https://www.tonyelumelufoundation.org/tef-entrepreneurship-programme';
+const terms = 'https://www.tonyelumelufoundation.org/terms-conditions';
+const reference = (text:string, source:string, url=programme) => ({text,source,url});
+const guide = {
+  route:'Directly on TEFConnect',
+  summary:'Check that the 2027 programme is accepting applications. Complete your own form and submit only once during this window.',
+  watchOut:'You can start with a business idea. TEF asks for business registration at the funding stage. You do not need to pay anyone to enter.',
+  preparation:[
+    reference('Explain the problem you solve, who your customers are, what you charge and how you cover costs.', 'TEF selection criteria'),
+  ],
+  documents:[
+    reference('Prepare a clear government ID showing your photo and date of birth, plus a separate high-resolution headshot.', 'Application requirements'),
+  ],
+  steps:[
+    reference('Register or sign in and complete your profile. Match your name and personal details to your ID.', 'TEFConnect', portal),
+    reference('Choose the 2027 Tony Elumelu Foundation Entrepreneurship Programme. Read the business age rule in the form before going further.', 'Programme directory', portal),
+    reference('Enter your business idea and experience, complete the business assessment and declaration, then upload your ID and photo.', 'Application form'),
+    reference('Review your answers and submit. Check the result on screen and look for an email explaining the next step.', 'TEF application process'),
+  ],
+  beforeFunding:[
+    reference('Complete the training and submit a business plan, financial projections and a two-to-three-minute pitch video for review.', 'Investment readiness'),
+    reference('If you advance, provide identification, business registration, proof of tax registration and a reference from your business bank. Co-owners also need partner consent. Check the full list for any extra documents that apply to you.', 'Seed capital requirements'),
+    reference('TEF reviews the documents before payment. If approved, sign the funding undertaking to receive the money in your business account.', 'Disbursement process'),
+  ],
+};
+---
+<Base title="TEF 2027 application guide" description="Prepare for the Tony Elumelu Foundation Entrepreneurship Programme. Check the dates, documents and conditions for seed funding." noindex>
+  <article class="tef" data-pagefind-ignore>
+    <header class="guide-header">
+      <div>
+        <div class="label"><span>Preparation guide</span> Entrepreneurship grant</div>
+        <h1>Tony Elumelu Foundation Entrepreneurship Programme 2027</h1>
+        <p>Nigerian founders aged 18+ can apply with an idea or an early business. TEF offers training, mentoring and <strong>US$5,000 in non-repayable funding</strong> if you pass its final checks.</p>
+      </div>
+      <div class="dates">
+        <div class="stamp"><Artwork kind="grant" /></div>
+        <h2>Application window</h2>
+        <p><time datetime="2027-01-01">1 January 2027</time> – <time datetime="2027-03-01">1 March 2027</time></p>
+        <p>Free to apply. The exact closing time in WAT is unconfirmed.</p>
+        <a class="btn accent has-icon" href={portal} rel="noopener noreferrer">Check TEFConnect <Arrow /></a>
+      </div>
+    </header>
+    <section class="eligibility">
+      <div>
+        <h2>Who can apply</h2>
+        <p>You must be African, at least 18 and legally resident in Africa. You also need the right to work in the African country where you plan to run the business.</p>
+        <p>Submit one original, for-profit idea. Previous TEF beneficiaries and business partners of TEF alumni cannot reapply.</p>
+      </div>
+      <div class="conflict">
+        <h2>Is your business four or five years old?</h2>
+        <p>TEF’s rules differ. Its <a href={programme} rel="noopener noreferrer">programme guide</a> allows up to five years. The <a href={terms} rel="noopener noreferrer">published terms</a> say three years from the start of operations.</p>
+        <p><strong>Check the 2027 form before relying on either limit.</strong></p>
+      </div>
+    </section>
+    <ApplicationGuide guide={guide} cycle="tef-2027" version="1" feeReview={false}>
+      <p class="context">The dates come from TEFConnect. This guide does not confirm that applications are currently open.</p>
+    </ApplicationGuide>
+    <p class="credit">Checked 31 December 2026 against <a href={portal} rel="noopener noreferrer">TEFConnect</a>, the <a href={programme} rel="noopener noreferrer">Foundation’s programme guide</a> and its <a href={terms} rel="noopener noreferrer">terms</a>.</p>
+  </article>
+</Base>
+<style>
+  .tef {overflow-wrap:anywhere;margin-top:clamp(10px,3vw,38px)}
+  .guide-header,.eligibility {display:grid;gap:clamp(20px,3vw,44px);align-items:center;padding:clamp(18px,4vw,50px);border-radius:var(--radius-lg)}
+  .guide-header {background:var(--forest);color:var(--ivory)}
+  .label {display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:var(--text-sm)}
+  .label span {background:var(--citron);color:var(--forest);font-weight:600;padding:5px 12px;border-radius:99px}
+  .guide-header h1 {color:var(--ivory);font-size:clamp(1.76rem,4.4vw,3.6rem);line-height:1.05;letter-spacing:-.045em;max-width:23ch;margin:18px 0;text-wrap:balance}
+  .guide-header p,.eligibility p {line-height:1.5;max-width:62ch;margin:10px 0 0}
+  .guide-header strong {color:var(--citron)}
+  .dates {background:var(--forest-2);border-radius:20px;padding:clamp(16px,2.5vw,28px);position:relative}
+  .dates .stamp {position:absolute;right:8px;top:-38px;width:86px;transform:rotate(8deg)}
+  .dates h2 {color:var(--ivory);font-size:1.05rem;letter-spacing:0;margin:0}
+  .dates p:first-of-type {font-size:clamp(1.1rem,2vw,1.4rem);font-weight:600;color:var(--citron);line-height:1.3}
+  time {white-space:nowrap}
+  .dates a {margin:20px 0 0;color:var(--forest);width:100%}
+  .dates a :global(.btn-icon) {background:var(--forest);color:var(--ivory)}
+  .dates a:focus-visible {outline-color:var(--citron)}
+  .eligibility {align-items:start;background:var(--color-surface);border:1px solid var(--color-border);margin-top:var(--space-4)}
+  .eligibility h2 {font-size:clamp(1.3rem,2.2vw,1.7rem);margin:0}
+  .conflict {background:var(--color-urgent-bg);border-radius:var(--radius);padding:var(--space-4)}
+  .conflict,.conflict :is(h2,a) {color:var(--color-urgent)}
+  .context,.credit {font-size:var(--text-sm);line-height:1.5;color:var(--color-text-muted);margin-top:16px}
+  @media(min-width:840px){.guide-header,.eligibility {grid-template-columns:minmax(0,3fr) minmax(320px,2fr)}}
+  @media(max-width:839px){
+    .dates .stamp {width:60px;top:-20px}
+    .guide-header h1 {margin:14px 0}
+    .guide-header p {font-size:1rem;line-height:1.44}
+    .label {font-size:.78rem;gap:7px}
+  }
+</style>

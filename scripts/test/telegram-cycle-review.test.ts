@@ -265,3 +265,39 @@ test('missing, mismatched or unsafe previews never turn an old tap into a public
     assert.deepEqual(h.calls.map(c=>c.method),['sendMessage']);
   }
 });
+
+test('supplemental cited groups appear before publication and malformed groups are rejected',async()=>{
+  const item={text:'Gather your records.',source:'Official page',url:record.official_url};
+  const guide={...stepsGuide,preparation:[item],documents:[item],beforeFunding:[item]};
+  const h=harness(),initial=await h.initial();
+  h.options.reply={status:'approved',card:{...record,application_guide:guide}};
+  assert.equal((await h.trigger(press(choose(initial,'Approve')))).status,200);
+  const text=h.calls.find(c=>c.method==='editMessageText')!.body.text;
+  for(const heading of ['Preparation','Documents','Before funding']) assert.ok(text.includes(heading));
+  assert.equal(text.match(/Gather your records\. · Official page/g)?.length,3);
+  assert.ok(text.indexOf('Before funding')<text.indexOf('Before publishing'));
+  for(const bad of [[],[null],[{...item,url:'https://wrong.example.org/'}],[item,{...item,text:'GATHER YOUR RECORDS.'}],Array(5).fill(item)]) {
+    const x=harness(),m=await x.initial();
+    x.options.preview={...record,application_guide:{...stepsGuide,documents:bad}};
+    assert.equal((await x.trigger(press('V'+choose(m,'Approve').slice(1)))).status,503);
+    assert.deepEqual(x.decisions,[]);
+  }
+});
+
+test('the final review links each reference to the exact supporting page, including after emoji',async()=>{
+  const label='Reference #3 · eligibility',url='https://learn.example.org/course/eligibility';
+  const guide={...stepsGuide,documents:[{text:'Prepare your ID 📄',source:label,url:record.official_url}]};
+  const h=harness(), initial=await h.initial();
+  h.options.reply={status:'approved',card:{...record,guide_sources:{[label]:url},application_guide:guide}};
+  assert.equal((await h.trigger(press(choose(initial,'Approve')))).status,200);
+  const card=h.calls.find(c=>c.method==='editMessageText')!.body as Message & {entities:{offset:number;length:number;type:string;url?:string}[]};
+  const target=card.entities.find(e=>e.type==='text_link' && e.url===url);
+  assert.ok(target);
+  assert.equal(card.text.slice(target.offset,target.offset+target.length),label);
+  for(const invalid of [{},{[label]:'http://learn.example.org/old'}]) {
+    const x=harness(),m=await x.initial();
+    x.options.preview={...record,application_guide:guide,guide_sources:invalid};
+    assert.equal((await x.trigger(press('V'+choose(m,'Approve').slice(1)))).status,503);
+    assert.deepEqual(x.decisions,[]);
+  }
+});

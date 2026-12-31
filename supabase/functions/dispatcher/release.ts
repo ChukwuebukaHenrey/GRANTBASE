@@ -27,7 +27,7 @@ export async function checkRelease(db: SupabaseClient) {
         { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { 'Cache-Control': 'no-cache' } });
       return response.ok ? response.text() : null;
     }, {
-      timeoutMs: 0,
+      staging: true, timeoutMs: 0,
       async loadApproved(id) {
         const { data, error } = await db.from('publication_version').select('snapshot').eq('id', id).single();
         return error ? null : data.snapshot;

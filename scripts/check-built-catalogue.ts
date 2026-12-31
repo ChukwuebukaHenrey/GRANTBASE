@@ -1,3 +1,5 @@
+import { renderedGuideMatches } from '../packages/catalogue/src/verify.ts';
+import { needsStagingFeeReview } from '../packages/catalogue/src/staging-listing.ts';
 import { applicationGuide } from '../packages/catalogue/src/application-guide.ts';
 // Runs in apps/site, after Astro and before Pagefind indexes a release.
 import { readFileSync, existsSync } from 'node:fs';
@@ -19,7 +21,10 @@ if (rows.length || existsSync(meta)) {
     const html = read('dist' + cyclePath(doc) + '.html');
     const { hash, version } = readVersionMeta(html);
     const actions = html.match(/\bdata-step="\d+"/g)?.length ?? 0;
-    if (hash !== snapshot_hash || version !== Number(doc.version_id) || actions !== applicationGuide(doc)?.steps.length)
+    const guide = applicationGuide(doc);
+    const gated = process.env.SITE_ORIGIN === 'https://grantbase-staging.pages.dev' && needsStagingFeeReview(doc);
+    if (hash !== snapshot_hash || version !== Number(doc.version_id) || actions !== guide?.steps.length ||
+        !renderedGuideMatches(html, guide, gated))
       throw Error('Missing or stale listing instructions: ' + cyclePath(doc));
     steps += actions;
   }
