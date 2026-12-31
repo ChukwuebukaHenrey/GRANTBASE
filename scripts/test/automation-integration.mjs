@@ -42,15 +42,17 @@ const cfg = { enabled:true, admin:'12345', token:'312345:'+nonce(), secret:nonce
 const source = 'https://learn.example.org/scholarship';
 const deadline = new Date(Date.now()+45*86400000).toISOString().slice(0,10);
 const sent = [];
+const edits = [];
 async function fixture(url, options) {
   if (url === source) return new Response('<h1>Example University Scholarship</h1><p>Open to Nigerian students in all fields of study.</p>'+
     '<p>Full tuition and a monthly stipend.</p><p>Application deadline: '+deadline+'</p><p>No application fee.</p>',
     {headers:{'Content-Type':'text/html'}});
   const method = url.split('/').pop();
   assert.equal(url, 'https://api.telegram.org/bot'+cfg.token+'/'+method);
-  assert.ok(['sendMessage','answerCallbackQuery','editMessageReplyMarkup'].includes(method));
+  assert.ok(['sendMessage','answerCallbackQuery','editMessageReplyMarkup','editMessageText'].includes(method));
   if (method === 'sendMessage') sent.push(JSON.parse(options.body));
-  return Response.json({ok:true,result:true});
+  if (method === 'editMessageText') edits.push(JSON.parse(options.body));
+  return Response.json({ok:true,result:method==='sendMessage'?{message_id:13}:true});
 }
 
 try {
@@ -71,7 +73,7 @@ try {
     insert into public.source(name,organisation_id,url,kind,is_primary,permission_status,permission_basis,permission_note)
       values ('Scholarship page',:'org','${source}','official_page',true,'allowed','written_permission','Offline synthetic page') returning id as src \\gset
     select app.enable_scholarship_page(:'src');`);
-  for (let i=0; i<2; i++) {
+  async function dispatch() {
     const request = JSON.parse(await sql('select app.enqueue_scholarship_tick() as rid \\gset\nselect to_jsonb(r) from pg_temp.requests r where id=:rid;'));
     assert.equal(new URL(request.url).pathname, '/functions/v1/automation/tick');
     const tick = () => automation(new Request(cfg.origin+'/automation/tick',{method:'POST',headers:request.headers}), cfg,rpc,fixture);
@@ -79,6 +81,9 @@ try {
     assert.equal(result.status,200);
     assert.deepEqual(await result.json(),{processed:1});
     assert.equal((await tick()).status,403);
+  }
+  for (let i=0; i<2; i++) {
+    await dispatch();
     assert.equal(sent.length,i);
   }
   assert.equal(sent[0].chat_id,cfg.admin);
@@ -86,10 +91,10 @@ try {
   const approve = sent[0].reply_markup.inline_keyboard.flat().find(b=>b.text==='Approve');
   assert.ok(approve && Buffer.byteLength(approve.callback_data)<=64, 'Expected a Telegram-compatible approval');
   assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'0');
-  const callback = () => automation(new Request(cfg.origin+'/automation/telegram',{method:'POST',
+  const callback = (data=approve.callback_data) => automation(new Request(cfg.origin+'/automation/telegram',{method:'POST',
     headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':cfg.secret},
     body:JSON.stringify({callback_query:{id:'one',from:{id:12345,is_bot:false},message:{message_id:12,
-      chat:{id:12345,type:'private'},from:{id:312345,is_bot:true}},data:approve.callback_data}})}),cfg,rpc,fixture);
+      chat:{id:12345,type:'private'},from:{id:312345,is_bot:true}},data}})}),cfg,rpc,fixture);
   assert.equal((await callback()).status,200);
   assert.equal((await callback()).status,200);
   assert.deepEqual(decisions.map(d=>d.status),['published','already_decided']);
@@ -100,6 +105,51 @@ try {
   assert.equal(await sql(`select count(*) from public.publication_version where cycle_id='${cycle_id}' and build_status='pending';`),'1');
   assert.equal(await sql(`select count(*) from public.outbox where channel='build' and status='pending' and payload->>'reason'='publish ${cycle_id}';`),'1');
   console.log('PASS: cron ticket → HTML → Telegram card → approval → one publication, canonical URL and build despite replay');
+  await sql(`savepoint manual_review;
+    delete from public.outbox where channel='build';
+    select t.mk8(1438,null);
+    update public.cycle set open_when_checked=true where id=t.c8(1438);
+    insert into public.cycle_evidence(cycle_id,field,url,quote,retrieved_at)
+      values(t.c8(1438),'open_status','https://lifecycle.example.org/p1438',
+        'Registration is open to Nigerian engineering students.',now()-interval '10 days');
+    select app.queue_cycle_review(t.c8(1438),'Check the engineering intake.','test-review');
+    select app.queue_cycle_review(t.c8(1438),'Check the engineering intake.','test-review');`);
+  assert.equal(await sql("select count(*) from app.scholarship_job where kind='review' and finished_at is null;"),'1');
+  await dispatch();
+  assert.equal(sent.length,2);
+  const review=sent[1].reply_markup.inline_keyboard.flat();
+  assert.equal(review.find(b=>b.text==='Official page')?.url,'https://lifecycle.example.org/p1438');
+  assert.match(sent[1].text,/Check the engineering intake/);
+  assert.ok(!review.some(b=>b.text.includes('Publish')));
+  const first=review.find(b=>b.text==='Approve')?.callback_data;
+  assert.ok(first);
+  assert.equal((await callback(first)).status,200);
+  assert.equal(await sql("select status from app.cycle_review where cycle_id=t.c8(1438);"),'approved');
+  assert.equal(await sql("select count(*) from public.v_public_cycle where cycle_id=t.c8(1438);"),'0');
+  assert.equal(await sql("select count(*) from public.outbox where channel='build';"),'0');
+  assert.equal(await sql("select verified_at is null from public.organisation where official_domain='lifecycle.example.org';"),'t');
+  const confirm=edits.at(-1).reply_markup.inline_keyboard.flat().find(b=>b.text==='Verified · Publish')?.callback_data;
+  assert.ok(confirm);
+  assert.equal((await callback(confirm)).status,200);
+  assert.equal((await callback(confirm)).status,200);
+  const receipt=edits.at(-1);
+  assert.match(receipt.text,/published to staging/i);
+  assert.deepEqual(edits.at(-2),receipt);
+  assert.equal(await sql("select status from app.cycle_review where cycle_id=t.c8(1438);"),'published');
+  assert.equal(await sql("select count(*) from public.v_public_cycle where cycle_id=t.c8(1438);"),'1');
+  assert.equal(await sql("select count(*) from public.publication_version where cycle_id=t.c8(1438);"),'1');
+  assert.equal(await sql("select count(*) from public.outbox where channel='build' and status='pending';"),'1');
+  assert.equal(await sql(`select verified_at is not null and verified_by='00000000-0000-0000-0000-0000000000a1'
+    from public.organisation where official_domain='lifecycle.example.org';`),'t');
+  await sql("select app.queue_cycle_review(t.c8(1438),'Skip published entries.','test-notice');");
+  await dispatch();
+  assert.equal(sent.length,3);
+  const notice=sent[2].reply_markup.inline_keyboard.flat();
+  assert.ok(!notice.some(b=>b.callback_data));
+  assert.deepEqual(notice.map(b=>b.url),receipt.reply_markup.inline_keyboard.flat().map(b=>b.url));
+  assert.equal(await sql("select count(*) from app.cycle_review where cycle_id=t.c8(1438);"),'1');
+  await sql('rollback to savepoint manual_review;');
+  console.log('PASS: existing draft → one private card → Approve (hidden) → Verified (organiser and listing) → single build on replay');
   // Use the same local Postgres transaction and real Edge router. Fake only the clock and provider HTTP.
   await sql(`\\i db/staging-research.sql
     create or replace function app.research_now() returns timestamp language sql stable as $$

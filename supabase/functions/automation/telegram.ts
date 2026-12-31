@@ -1,4 +1,5 @@
-import {styled} from './format.ts';
+import {button,styled} from './format.ts';
+import {cycleDecision} from './cycle-review.ts';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
@@ -15,13 +16,10 @@ export function validSettings(c: Settings) {
     && Number.isSafeInteger(Number(c.admin)) && /^[\w-]{32,256}$/.test(c.secret)
     && /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(c.origin);
 }
-export function button(action:string, label:string, id:string, key:string) {
-  const encoded = Buffer.from(id.replaceAll('-',''),'hex').toString('base64url');
-  return { text: label, callback_data: [action,encoded,key].join('.') };
-}
+export {button};
 function unpack(data: unknown) {
   if (typeof data !== 'string') return null;
-  const m = /^([parndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
+  const m = /^([ARVparndiosfxuvw0-4])\.([\w-]{22})\.([\w-]{32})$/.exec(data);
   if (!m) return null;
   const id = Buffer.from(m[2],'base64url');
   if (id.toString('base64url') !== m[2]) return null;
@@ -99,8 +97,13 @@ export function telegramClient(token: string, fetcher:typeof fetch):Telegram {
       method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
     });
-    if (!res.ok) throw Error('Telegram unavailable');
     const data = await res.json();
+    // A webhook retry may edit a message whose previous response was lost.
+    if (method==='editMessageText' && res.status===400 && data?.error_code===400
+      && /^Bad Request: message is not modified\b/.test(data.description)) return true;
+    if (method==='answerCallbackQuery' && res.status===400 && data?.error_code===400
+      && /^Bad Request: query is too old and response timeout expired or query ID is invalid$/.test(data.description)) return false;
+    if (!res.ok) throw Error('Telegram unavailable');
     if (data?.ok !== true) throw Error('Telegram rejected the request');
     return data.result;
   };
@@ -168,7 +171,9 @@ export async function callback(req: Request, cfg: Settings, rpc: Rpc, send: Tele
   });
   try {
     const args={p_id:id,p_nonce_hash:sha(key),p_chat_hash:sha(cfg.admin)};
-    if (/^[sfxuvw0-4]$/.test(action)) {
+    if (action==='A' || action==='R' || action==='V') {
+      await cycleDecision(action,args,key,cfg,rpc,send,msg.message_id,q.id);
+    } else if (/^[sfxuvw0-4]$/.test(action)) {
       const outcome=await rpc('decide_owner_link',{...args,p_action:action});
       if (!['queued','denied','declined'].includes(String(outcome))) throw Error('Missing decision');
       await Promise.allSettled([ack(outcome==='queued'?'Saved. Rechecking the source.':outcome==='declined'?'Declined.':'Expired or already processed.'),
