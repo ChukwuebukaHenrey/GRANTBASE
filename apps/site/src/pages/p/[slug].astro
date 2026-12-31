@@ -161,8 +161,8 @@ const statusBadge = closed
         <details id="fit" open>
           <summary>{canAssess ? 'Check my fit' : 'Organiser requirements'}</summary>
           <div class="requirements">
-            <p>{guide?.watchOut || 'Confirm all requirements with the organiser before you apply.'}</p>
-            <a href={requirementsUrl} rel="nofollow noopener noreferrer">{feeReview ? 'Review the official requirements' : 'Check the official page'} <span aria-hidden="true">↗</span></a>
+            <p>{guide ? audience : 'Confirm all requirements with the organiser before you apply.'}</p>
+            <a href={requirementsUrl} rel="nofollow noopener noreferrer">{feeReview ? 'Review the official requirements' : 'Check the official page'}</a>
           </div>
           {canAssess && <div data-fit={d.cycle_id}>
             <p>Check my fit needs JavaScript in your browser. Until then, read the requirements on the official page before you apply.</p>

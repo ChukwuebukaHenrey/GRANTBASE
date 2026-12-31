@@ -1,0 +1,28 @@
+---
+interface Props {
+  title: string;
+  notes: { text:string; url:string; source:string }[];
+  feeReview: boolean;
+}
+const {title, notes, feeReview} = Astro.props;
+---
+<div class="guide-notes">
+  <h3>{title}</h3>
+  <ul>
+    {notes.map(note => <li data-guide-note>
+      <span>{note.text}</span>
+      {feeReview ? <small>{note.source}</small> :
+        <a href={note.url} rel="nofollow noopener noreferrer">{note.source}</a>}
+    </li>)}
+  </ul>
+</div>
+<style>
+  .guide-notes h3 {margin:0 0 8px;font-size:1.06rem;font-weight:600;letter-spacing:-.02em}
+  ul {margin:0;padding:0;list-style:none}
+  li {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;column-gap:10px;line-height:1.44}
+  li::before {content:'';width:8px;height:8px;background:var(--color-brand);border-radius:50%;margin-top:.48em}
+  li + li {margin-top:6px}
+  a, small {grid-column:2;font-size:var(--text-sm);overflow-wrap:anywhere}
+  a {display:block;align-content:center;min-height:var(--tap-min);width:fit-content;max-width:100%}
+  small {color:var(--color-text-muted);margin-block:7px}
+</style>

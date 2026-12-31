@@ -3,13 +3,14 @@ import {button, styled} from './format.ts';
 import type {Rpc, Settings, Telegram} from './telegram.ts';
 
 export type LiveNotice = {title:string; official_url:string; slug:string; cycle_id:string};
+type GuideItem = {text:string;source:string;url:string};
 export type ReviewCard = LiveNotice & {
   id:string; organisation:string; org_domain:string; verify_org:boolean;
   prompt:string|null; summary:string; deadline:string; held:boolean;
   open_when_checked:boolean; proof:string|null; proof_url:string|null;
   apply_url:string|null; guide_url?:string|null; extra_url?:string|null;
   fee_required:boolean|null; fee_note:string|null;
-  application_guide?:{summary:string;route:string;watchOut:string;steps:{text:string;source:string;url:string}[]}|null;
+  application_guide?:{summary:string;route:string;watchOut:string;steps:GuideItem[];preparation?:GuideItem[];documents?:GuideItem[];beforeFunding?:GuideItem[]}|null;
 };
 const line=(s:string)=>s.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
 
@@ -55,10 +56,23 @@ export function reviewMessage(c:ReviewCard,key:string,cfg:Settings,approved=fals
       ![guide.summary,guide.route,guide.watchOut].every(s=>s?.trim()) ||
       !guide.steps.every(s=>s.url===c.official_url && s.text?.trim() && s.source?.trim()))
       throw Error('Incomplete application guide');
+    const groups = [
+      ['Preparation', guide.preparation], ['Documents', guide.documents],
+      ['Before funding', guide.beforeFunding],
+    ] as const;
+    for (const [, items] of groups) {
+      if (items !== undefined && (!Array.isArray(items) || items.length < 1 || items.length > 4 ||
+        !items.every(item => item && item.url === c.official_url && typeof item.text === 'string' && item.text.trim() &&
+          typeof item.source === 'string' && item.source.trim()) ||
+        new Set(items.map(item => item.text.trim().toLowerCase())).size !== items.length)) throw Error('Incomplete application guide');
+    }
     lines.push('How to apply',line(guide.summary),'Route · '+line(guide.route),
       ...guide.steps.map((step,i)=>(i+1)+'. '+line(step.text)+' · '+line(step.source)),
-      'Conditions · '+line(guide.watchOut),'',
-      'Compare each step with the official page. Use Give feedback if anything is wrong.','');
+      'Conditions · '+line(guide.watchOut),'');
+    for (const [label, items] of groups) if (items) {
+      lines.push(label, ...items.map(item => '• '+line(item.text)+' · '+line(item.source)), '');
+    }
+    lines.push('Compare each step with the official page. Use Give feedback if anything is wrong.','');
     lines.push('Before publishing');
     if (c.proof) lines.push('Confirm this wording is still on the '+(c.proof_url===c.official_url?'official':'evidence')+' page.', '“'+line(c.proof)+'”','');
     if (c.verify_org) lines.push('This also verifies '+line(c.org_domain)+' for '+line(c.organisation)+'.');

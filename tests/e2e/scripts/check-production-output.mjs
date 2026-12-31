@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { MARKER } from '../lib/fixture.mjs';
 
-const markers = [MARKER, '(TEST)', 'Fixture Foundation', '[TEST FIXTURE]', 'fixture-test.supabase.co', 'e2e-home', 'e2e-inline'];
+const markers = [MARKER, '/guides/tef-2027', '(TEST)', 'Fixture Foundation', '[TEST FIXTURE]', 'fixture-test.supabase.co', 'e2e-home', 'e2e-inline'];
 for (const dir of ['apps/site/dist', 'apps/site/public']) {
   const files = readdirSync(dir, { recursive: true }).filter(file => /\.(html|json|js|txt|xml)$/.test(file));
   if (dir === 'apps/site/dist' && !files.some(file => file.endsWith('.html'))) {

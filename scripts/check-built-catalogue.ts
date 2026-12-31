@@ -19,7 +19,11 @@ if (rows.length || existsSync(meta)) {
     const html = read('dist' + cyclePath(doc) + '.html');
     const { hash, version } = readVersionMeta(html);
     const actions = html.match(/\bdata-step="\d+"/g)?.length ?? 0;
-    if (hash !== snapshot_hash || version !== Number(doc.version_id) || actions !== applicationGuide(doc)?.steps.length)
+    const guide = applicationGuide(doc);
+    const notes = html.match(/\bdata-guide-note\b/g)?.length ?? 0;
+    const expected = (guide?.preparation?.length ?? 0) + (guide?.documents?.length ?? 0) + (guide?.beforeFunding?.length ?? 0);
+    if (hash !== snapshot_hash || version !== Number(doc.version_id) || actions !== guide?.steps.length ||
+        notes !== expected || !html.includes('Before you apply'))
       throw Error('Missing or stale listing instructions: ' + cyclePath(doc));
     steps += actions;
   }

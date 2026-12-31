@@ -2,11 +2,16 @@ import { createHash } from 'node:crypto';
 import type { PublicDoc } from './index.ts';
 import { verifiedGuides } from './verified-guides.ts';
 
+type Instruction = { text: string; source: string; url: string };
+const sections = ['steps','preparation','documents','beforeFunding'] as const;
 type Guide = {
+  preparation?: Instruction[];
+  documents?: Instruction[];
+  beforeFunding?: Instruction[];
   route: string;
   summary: string;
   watchOut: string;
-  steps: { text: string; source: string; url: string }[];
+  steps: Instruction[];
 };
 
 function permitted(url: string) {
@@ -48,23 +53,30 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
   if (doc.status !== 'published' || !permitted(doc.official_url)) return null;
   const guide = doc.application_guide;
   if (guide) {
-    if (!present(guide.route) || !present(guide.summary) || !present(guide.watchOut) ||
-        !Array.isArray(guide.steps) || guide.steps.length < 2 || guide.steps.length > 8 ||
-        !guide.steps.every(s => s?.url === doc.official_url && present(s.text) && present(s.source)) ||
-        new Set(guide.steps.map(s => s.text.trim().toLowerCase())).size !== guide.steps.length) return null;
-    const { route, summary, watchOut, steps } = guide;
-    // Telegram review steps are submitted against the official page. Deep links
-    // can only come from the ordered public evidence in that same snapshot.
-    const linked=[];
-    for (const step of steps) {
-      if (!step.source.startsWith('Reference #')) { linked.push(step); continue; }
-      const ref=/^Reference #([1-9]\d*) · (.+)$/.exec(step.source);
-      if (!ref) return null;
-      const citation=doc.evidence?.[Number(ref[1])-1];
-      if (!citation || !evidenceHash(citation) || citation.field.replaceAll('_',' ')!==ref[2]) return null;
-      linked.push({...step,url:citation.url});
+    const { route, summary, watchOut } = guide;
+    if (!present(route) || !present(summary) || !present(watchOut)) return null;
+    const result: Guide = { route, summary, watchOut, steps: [] };
+    for (const section of sections) {
+      const items = guide[section];
+      if (section !== 'steps' && items === undefined) continue;
+      if (!Array.isArray(items) || items.length < (section === 'steps' ? 2 : 1) ||
+          items.length > (section === 'steps' ? 8 : 4)) return null;
+      const linked: Instruction[] = [];
+      for (const item of items) {
+        if (item?.url !== doc.official_url || !present(item.text) || !present(item.source)) return null;
+        const { text, source, url } = item;
+        // Deep links must come from the ordered references in this snapshot.
+        if (!source.startsWith('Reference #')) { linked.push({text, source, url}); continue; }
+        const ref = /^Reference #([1-9]\d*) · (.+)$/.exec(source);
+        if (!ref) return null;
+        const citation = doc.evidence?.[Number(ref[1])-1];
+        if (!citation || !evidenceHash(citation) || citation.field.replaceAll('_',' ') !== ref[2]) return null;
+        linked.push({text, source, url:citation.url});
+      }
+      if (new Set(linked.map(s => s.text.trim().toLowerCase())).size !== linked.length) return null;
+      result[section] = linked;
     }
-    return { route, summary, watchOut, steps:linked };
+    return result;
   }
   const entry = verifiedGuides[doc.programme_slug];
   if (!entry || entry.version !== doc.version_id || entry.fingerprint !== guideFingerprint(doc)) return null;
@@ -74,12 +86,22 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
     const citation = doc.evidence?.[index];
     return citation?.field.split('.')[0] === 'eligibility';
   })) return null;
-  const steps: Guide['steps'] = [];
-  for (const step of entry.steps) {
-    const citation = doc.evidence?.[step.evidence];
-    if (!citation) return null;
-    steps.push({ text: step.text, url: citation.url, source: new URL(citation.url).hostname.replace(/^www\./, '') + ' · ' +
-      (citation.field === 'other' ? 'details' : citation.field.split('.')[0]) + ' #' + (step.evidence + 1) });
+  const { route, summary, watchOut } = entry;
+  const result: Guide & { audience?: string } = {
+    ...(entry.audience && { audience: entry.audience.text }), route, summary, watchOut, steps: [],
+  };
+  for (const section of sections) {
+    const items = entry[section];
+    if (!items) continue;
+    const linked: Instruction[] = [];
+    for (const item of items) {
+      const citation = doc.evidence?.[item.evidence];
+      if (!citation || !present(item.text)) return null;
+      const field = citation.field === 'other' ? 'details' : citation.field.split('.')[0].replaceAll('_', ' ');
+      linked.push({ text:item.text, url:citation.url,
+        source:new URL(citation.url).hostname.replace(/^www\./, '') + ' · ' + field + ' #' + (item.evidence + 1) });
+    }
+    result[section] = linked;
   }
-  return steps.length < 2 ? null : { ...(entry.audience && { audience: entry.audience.text }), route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
+  return result.steps.length < 2 ? null : result;
 }

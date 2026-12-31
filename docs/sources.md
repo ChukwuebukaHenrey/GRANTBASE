@@ -133,3 +133,15 @@ The [registered GitHub API jobs](../db/staging-api-sources.sql) last succeeded o
 - Keep all four on hold. Before a human renews an entry, verify the exact training page, current availability to Nigerian students, prerequisite accounts, any cost and the student route. Never derive open registration from repository activity.
 
 The broader [seed list](research/SOURCES_LANDSCAPE.md) is unapproved, including publishers outside this register. Stop on a new host, narrower terms, expired rights, changed fingerprints, denied access, a new application route or any missing attribution. A failed request cannot establish that an opportunity closed. Reassess before resuming.
+
+## TEF preparation guide · 31 December 2026
+
+This staging article is independent of the open catalogue. It uses original writing, existing GrantBase illustrations and links to public first-party pages. No recurring collection permission is recorded.
+
+| Page | Public access | Editorial use |
+| --- | --- | --- |
+| [TEFConnect home](https://tefconnect.com/home) | [Robots](https://tefconnect.com/robots.txt) allows the home page. Application, profile, dashboard, programme overview and API paths are excluded. | Manual. The 2027 card lists 1 January and 1 March, with no reliable WAT cutoff hour. The application FAQ says there is no registration charge. Do not treat the calendar as proof of opening. |
+| [Programme guide](https://www.tonyelumelufoundation.org/tef-entrepreneurship-programme) | [Robots](https://www.tonyelumelufoundation.org/robots.txt) allows the public guide. | Manual. Use the application, investment readiness and seed capital sections to distinguish initial documents from payment checks. |
+| [Programme terms](https://www.tonyelumelufoundation.org/terms-conditions) | Same Foundation host. The eligibility and submission rules govern applicants. | Manual. The terms limit business age to three years while the guide allows five. Never submit on an applicant’s behalf. Keep the discrepancy visible until the 2027 rules settle it. |
+
+The [ReviceMyCV example](https://jobs.revicemycv.com/job/tony-elumelu-foundation-entrepreneurship-programme) was used only to compare structure. It supplies no facts, commercial recommendations or text to the guide. A future active cycle needs a fresh official check and a human publication decision.
