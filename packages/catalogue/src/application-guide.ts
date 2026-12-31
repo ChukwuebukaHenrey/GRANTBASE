@@ -57,7 +57,9 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
   }
   const entry = verifiedGuides[doc.programme_slug];
   if (!entry || entry.version !== doc.version_id || entry.fingerprint !== guideFingerprint(doc)) return null;
-  if (!present(entry.audience.text) || !entry.audience.evidence.length || !entry.audience.evidence.every(index => {
+  if (entry.audience === null) {
+    if (doc.evidence?.some(e => e.field.split('.')[0] === 'eligibility')) return null;
+  } else if (!present(entry.audience.text) || !entry.audience.evidence.length || !entry.audience.evidence.every(index => {
     const citation = doc.evidence?.[index];
     return citation?.field.split('.')[0] === 'eligibility';
   })) return null;
@@ -68,5 +70,5 @@ export function applicationGuide(doc: PublicDoc & { application_guide?: Guide })
     steps.push({ text: step.text, url: citation.url, source: new URL(citation.url).hostname.replace(/^www\./, '') + ' · ' +
       (citation.field === 'other' ? 'details' : citation.field.split('.')[0]) + ' #' + (step.evidence + 1) });
   }
-  return steps.length < 2 ? null : { audience: entry.audience.text, route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
+  return steps.length < 2 ? null : { ...(entry.audience && { audience: entry.audience.text }), route: entry.route, summary: entry.summary, watchOut: entry.watchOut, steps };
 }

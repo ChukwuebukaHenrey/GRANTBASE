@@ -50,6 +50,7 @@ test('an editorial guide is bound to the actual cycle, version, destinations and
       [evidence[0],{...evidence[1],url:url+'?edited'}],
     ]) assert.equal(applicationGuide({...doc,evidence:changed}),null);
     const entry = verifiedGuides[doc.programme_slug];
+    assert.ok(entry.audience);
     assert.equal(applicationGuide(doc)?.audience, entry.audience.text);
     for (const invalid of [[], [1], [0,2]]) {
       entry.audience.evidence = invalid;
@@ -63,14 +64,31 @@ test('an editorial guide is bound to the actual cycle, version, destinations and
   } finally { delete verifiedGuides[doc.programme_slug]; }
 });
 
+test('no eligibility statement is shown when only opening and application evidence exist', () => {
+  const current={...doc,evidence:doc.evidence!.map(e=>({...e,field:'open_status'}))};
+  const entry=verifiedGuides[doc.programme_slug]={version:42,fingerprint:guideFingerprint(current)!,route,summary,watchOut,
+    audience:null,steps:steps.map(({text},evidence)=>({text,evidence}))};
+  try {
+    assert.deepEqual(applicationGuide(current)?.steps.map(s=>s.text),steps.map(s=>s.text));
+    assert.equal(applicationGuide(current)?.audience,undefined);
+    verifiedGuides[doc.programme_slug]={...entry,audience:{text:'All students',evidence:[0]}};
+    assert.equal(applicationGuide(current),null);
+    verifiedGuides[doc.programme_slug]={...entry,fingerprint:guideFingerprint(doc)!};
+    assert.equal(applicationGuide(doc),null);
+  } finally { delete verifiedGuides[doc.programme_slug]; }
+});
+
 test('every editorial record names distinct actions and has review evidence', () => {
   const all=Object.values(verifiedGuides);
   assert.ok(all.length>0);
+  assert.deepEqual(Object.keys(verifiedGuides).filter(k=>!verifiedGuides[k].audience),['3mtt-nigeria-fellow-training']);
   for (const guide of all) {
     assert.match(guide.fingerprint,/^[\w-]{43}$/);
     assert.ok(guide.route.trim() && guide.summary.trim() && guide.watchOut.trim());
-    assert.ok(guide.audience.text.trim().length > 10 && guide.audience.text.length <= 160);
-    assert.ok(guide.audience.evidence.length && guide.audience.evidence.every(i => Number.isInteger(i) && i >= 0));
+    if (guide.audience) {
+      assert.ok(guide.audience.text.trim().length > 10 && guide.audience.text.length <= 160);
+      assert.ok(guide.audience.evidence.length && guide.audience.evidence.every(i => Number.isInteger(i) && i >= 0));
+    }
     assert.ok(guide.steps.length>=2);
     assert.equal(new Set(guide.steps.map(s=>s.text)).size,guide.steps.length);
     for(const s of guide.steps) assert.ok(s.text.trim().length>10 && Number.isInteger(s.evidence) && s.evidence>=0);
